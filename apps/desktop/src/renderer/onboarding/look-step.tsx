@@ -1,4 +1,4 @@
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
@@ -102,7 +102,7 @@ const styles = create({
   },
   place: {
     width: "100%",
-    borderRadius: space.s3,
+    borderRadius: radius.card,
     boxShadow: `0 ${space.s3} ${space.s8} ${role.bgScrim}`,
   },
   ratio: (width: number, height: number) => ({

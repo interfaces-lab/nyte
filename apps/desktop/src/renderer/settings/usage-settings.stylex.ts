@@ -1,4 +1,4 @@
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, keyframes } from "@stylexjs/stylex";
 import { motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { settings } from "../theme/schema.stylex.ts";
@@ -29,7 +29,7 @@ export const usageStyles = create({
     rowGap: space.s2,
   },
   headCopy: { flex: "1 1 240px", minWidth: 0 },
-  actions: { display: "flex", alignItems: "center", gap: space.s2 },
+  actions: { display: "flex", alignItems: "center", gap: gap.controls },
   card: {
     position: "relative",
     display: "flex",
@@ -82,14 +82,14 @@ export const usageStyles = create({
     color: role.contentSecondary,
   },
   tipRowActive: { color: role.contentPrimary, fontWeight: type.weightMedium },
-  tipKey: { display: "flex", alignItems: "baseline", gap: space.s1_5, minWidth: 0 },
+  tipKey: { display: "flex", alignItems: "baseline", gap: gap.icon, minWidth: 0 },
   tipName: { maxWidth: 220, whiteSpace: "normal", overflowWrap: "anywhere" },
   tipRule: { height: 1, marginBlock: space.s0_5, backgroundColor: role.strokeQuaternary },
   swatch: {
     flexShrink: 0,
     width: 8,
     height: 8,
-    borderRadius: 2,
+    borderRadius: radius.indicator,
     backgroundColor: role.fillPrimary,
   },
   swatchLit: { backgroundColor: role.chartSeries },
@@ -103,7 +103,7 @@ export const usageStyles = create({
     minWidth: 0,
     height: 4,
     overflow: "clip",
-    borderRadius: 2,
+    borderRadius: radius.pill,
     backgroundColor: role.fillTertiary,
   },
   fill: {
@@ -112,7 +112,7 @@ export const usageStyles = create({
     insetInlineStart: 0,
     width: "100%",
     transformOrigin: "left center",
-    backgroundColor: role.contentSecondary,
+    backgroundColor: role.fillPrimary,
     transitionProperty: "transform, background-color",
     transitionDuration: {
       default: motion.durationNormal,
@@ -159,7 +159,7 @@ export const usageStyles = create({
   },
   noticeIcon: { flexShrink: 0, marginBlockStart: space.px, color: role.contentAccent },
   noticeCopy: { flex: 1, minWidth: 0, paddingBlockStart: space.px },
-  pinned: { display: "inline-flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
+  pinned: { display: "inline-flex", alignItems: "center", gap: gap.icon, minWidth: 0 },
   pinnedName: { overflowWrap: "anywhere", color: role.contentPrimary },
   pinIcon: { flexShrink: 0, color: role.contentSecondary },
 });

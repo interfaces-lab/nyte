@@ -1,5 +1,5 @@
 import { create } from "@stylexjs/stylex";
-import { glyph, media, row, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, glyph, media, row, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { diffView } from "../theme/schema.stylex.ts";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 
@@ -36,7 +36,7 @@ export const diffStyles = create({
     zIndex: 5,
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     width: "100%",
     minHeight: row.heightLg,
     margin: 0,
@@ -73,11 +73,9 @@ export const diffStyles = create({
     overflow: "hidden",
     color: role.contentSecondary,
     fontFamily: type.fontSans,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
     whiteSpace: "nowrap",
   },
-  stackStats: { flexShrink: 0, fontSize: type.fontBase, lineHeight: type.leadingBase },
+  stackStats: { flexShrink: 0 },
   body: { minWidth: 0, overflow: "auto", maxHeight: diffView.previewMaxHeight },
   patch: {
     display: "block",

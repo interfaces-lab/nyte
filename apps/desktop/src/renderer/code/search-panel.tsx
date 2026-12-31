@@ -7,7 +7,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
 import { intent, surfaceTheme } from "@nyte-ai/ui/surface-theme";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { Toggle } from "@nyte-ai/ui/toggle";
@@ -568,7 +568,7 @@ export function SearchPanel({
           )}
           <div {...props(styles.detailsToggle)}>
             {!detailsOpen && filter !== undefined && (
-              <span title={filter} {...props(styles.summary, styles.filter, truncate)}>
+              <span title={filter} {...props(text.sm, styles.summary, styles.filter, truncate)}>
                 {filter}
               </span>
             )}
@@ -606,7 +606,7 @@ export function SearchPanel({
               />
             </>
           )}
-          <span aria-live="polite" {...props(styles.summary)}>
+          <span aria-live="polite" {...props(text.sm, styles.summary)}>
             {counted}
           </span>
         </div>
@@ -654,13 +654,13 @@ export function SearchPanel({
                   aria-label={`${file.path}, ${plural(file.matches.length, "result")}`}
                   aria-expanded={open}
                   onClick={() => fold(file.path, !open)}
-                  xstyle={styles.fileHeader}
+                  xstyle={[text.sm, styles.fileHeader]}
                 >
                   <Icon name={open ? "chevron-down" : "chevron-right"} size="2xs" />
                   <FileTypeIcon path={file.path} />
                   <span {...props(styles.fileName, truncate)}>{name}</span>
-                  <span {...props(styles.fileDir, truncate)}>{directory}</span>
-                  <span {...props(styles.count)}>{file.matches.length}</span>
+                  <span {...props(text.sm, styles.fileDir, truncate)}>{directory}</span>
+                  <span {...props(text.sm, styles.count)}>{file.matches.length}</span>
                 </Row.Primary>
                 {replaces && (
                   <ReplaceActions
@@ -751,7 +751,7 @@ function MatchText({
   readonly becomes: string | undefined;
 }): ReactElement {
   return (
-    <span {...props(styles.matchText)}>
+    <span {...props(text.sm, styles.matchText)}>
       <span {...props(styles.before, becomes !== undefined && styles.beforeReplaced)}>
         <span>{preview.before}</span>
       </span>
@@ -865,8 +865,6 @@ const styles = create({
   filter: { flex: 1, minWidth: 0 },
   summary: {
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   list: {
@@ -877,7 +875,7 @@ const styles = create({
     overflowY: "auto",
     paddingInline: space.s1_5,
     paddingBlockEnd: space.s2,
-    gap: space.s1_5,
+    gap: gap.stack,
   },
   group: {
     display: "flex",
@@ -888,8 +886,6 @@ const styles = create({
   fileHeader: {
     gap: space.s1_5,
     color: role.contentPrimary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontWeight: type.weightMedium,
   },
   fileName: { flexShrink: 0, maxWidth: "60%" },
@@ -897,14 +893,10 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   count: {
     flexShrink: 0,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   matchRow: {
@@ -915,8 +907,6 @@ const styles = create({
     flex: 1,
     minWidth: 0,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     whiteSpace: "pre",
   },
   before: {

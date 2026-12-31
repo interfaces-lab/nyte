@@ -11,7 +11,7 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, inset, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
@@ -289,7 +289,7 @@ const styles = create({
     flexShrink: 0,
     height: control.heightMd,
     minWidth: 0,
-    paddingInline: space.s2,
+    paddingInline: inset.rowInline,
     overflowX: "auto",
     overflowY: "hidden",
   },

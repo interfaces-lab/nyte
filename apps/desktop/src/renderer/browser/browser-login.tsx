@@ -7,6 +7,7 @@ import { Input } from "@nyte-ai/ui/input";
 import { PasswordField } from "@nyte-ai/ui/password-field";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { browserBridge } from "./browser-bridge.ts";
 import { dismissLogin } from "./browser-surfaces.ts";
 
@@ -16,12 +17,10 @@ const styles = create({
   host: {
     overflowWrap: "anywhere",
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontFamily: type.fontMono,
   },
   field: { display: "flex", flexDirection: "column", gap: space.s1 },
-  label: { color: role.contentSecondary, fontSize: type.fontSm, lineHeight: type.leadingSm },
+  label: { color: role.contentSecondary },
 });
 
 interface LoginDialogProps {
@@ -54,14 +53,14 @@ export function LoginDialog({ surface, host, realm }: LoginDialogProps): ReactEl
       <Dialog.Popup xstyle={styles.popup}>
         <Dialog.Title>Sign in</Dialog.Title>
         <Dialog.Description>
-          <span {...props(styles.host)}>{host}</span>
+          <span {...props(text.sm, styles.host)}>{host}</span>
           {realm === ""
             ? " asks for a username and password."
             : ` asks for a username and password for “${realm}”.`}
         </Dialog.Description>
         <form {...props(styles.form)} onSubmit={submit}>
           <label {...props(styles.field)}>
-            <span {...props(styles.label)}>Username</span>
+            <span {...props(text.sm, styles.label)}>Username</span>
             <Input
               autoFocus
               type="text"
@@ -72,7 +71,7 @@ export function LoginDialog({ surface, host, realm }: LoginDialogProps): ReactEl
             />
           </label>
           <div {...props(styles.field)}>
-            <label htmlFor={passwordId} {...props(styles.label)}>
+            <label htmlFor={passwordId} {...props(text.sm, styles.label)}>
               Password
             </label>
             <PasswordField

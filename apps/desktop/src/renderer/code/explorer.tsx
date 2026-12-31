@@ -6,8 +6,8 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@nyte-ai/ui/context-menu";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { inset, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import type { FileTree as FileTreeModel } from "@nyte-ai/ui/trees";
 import { FileTree, useFileTree } from "@nyte-ai/ui/trees/react";
 import { createConfirmHandle } from "@nyte-ai/ui/alert-dialog";
@@ -509,7 +509,7 @@ export function Explorer({
   return (
     <div {...props(styles.root)}>
       {snapshot.failure !== null && (
-        <div role="alert" {...props(styles.failure)}>
+        <div role="alert" {...props(text.sm, styles.failure)}>
           {snapshot.failure}
         </div>
       )}
@@ -735,8 +735,8 @@ const styles = create({
     flexDirection: "column",
     alignItems: "flex-start",
     gap: space.s2,
-    paddingBlock: space.s2,
-    paddingInline: space.s3,
+    paddingBlock: inset.cardBlock,
+    paddingInline: inset.cardInline,
   },
   emptyCopy: { margin: 0, color: role.contentTertiary },
   truncated: {
@@ -747,9 +747,8 @@ const styles = create({
     textWrap: "pretty",
   },
   failure: {
-    paddingBlock: space.s2,
-    paddingInline: space.s3,
+    paddingBlock: inset.cardBlock,
+    paddingInline: inset.cardInline,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
   },
 });

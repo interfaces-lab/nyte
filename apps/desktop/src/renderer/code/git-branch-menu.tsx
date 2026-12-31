@@ -8,7 +8,7 @@ import { Input } from "@nyte-ai/ui/input";
 import { Popover } from "@nyte-ai/ui/popover";
 import { Row } from "@nyte-ai/ui/row";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
@@ -267,7 +267,7 @@ export function GitBranchMenu({
                         </Row.Leading>
                         <Row.Label>{branch.name}</Row.Label>
                         <Row.Meta>
-                          <span {...props(styles.commitMeta)}>
+                          <span {...props(text.sm, styles.commitMeta)}>
                             {branch.upstream ?? branch.commit.slice(0, 7)}
                           </span>
                         </Row.Meta>
@@ -334,7 +334,7 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: space.s2,
+    gap: gap.controls,
     paddingBlock: space.s1_5,
     paddingInlineStart: space.s3,
     paddingInlineEnd: space.s1_5,
@@ -382,8 +382,6 @@ const styles = create({
     whiteSpace: "nowrap",
     color: role.contentTertiary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   empty: {
     margin: 0,

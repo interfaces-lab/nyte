@@ -9,6 +9,7 @@ import { Icon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { MorphText } from "../../shared/morph-text.tsx";
 import { activityStyles } from "../shimmer.stylex.ts";
 import { toolCardStyles } from "./tool-card.stylex.ts";
@@ -31,7 +32,6 @@ const styles = create({
     gap: space.s1_5,
     minWidth: 0,
     color: role.contentSecondary,
-    lineHeight: type.leadingBase,
     overflowWrap: "anywhere",
     userSelect: "text",
   },
@@ -90,6 +90,7 @@ function PlanList({ steps }: { readonly steps: readonly PlanStep[] }): ReactElem
           // oxlint-disable-next-line react/no-array-index-key -- a step has no ID and keeps no state; a plan that changes redraws it in place
           key={index}
           {...props(
+            text.base,
             styles.step,
             step.status === "done" && styles.done,
             step.status === "active" && styles.active,

@@ -13,7 +13,7 @@ import {
 } from "@nyte-ai/canvas/protocol";
 import type { CanvasModule, CanvasState } from "@nyte-ai/canvas/protocol";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useFileOpener } from "../shared/open-file-context.ts";
 import type { OpenFile } from "../shared/open-file-context.ts";
@@ -27,7 +27,7 @@ const styles = create({
   figure: {
     display: "flex",
     flexDirection: "column",
-    gap: space.s1_5,
+    gap: gap.stack,
     width: "100%",
     marginBlock: space.s2_5,
     marginInline: 0,
@@ -55,7 +55,7 @@ const styles = create({
   status: {
     display: "flex",
     alignItems: "baseline",
-    gap: space.s2,
+    gap: gap.controls,
     margin: 0,
     color: role.contentSecondary,
     overflowWrap: "anywhere",
@@ -64,7 +64,7 @@ const styles = create({
     flexShrink: 0,
     width: 6,
     height: 6,
-    borderRadius: "50%",
+    borderRadius: radius.pill,
     backgroundColor: role.bgInteractiveStrong,
   },
 });

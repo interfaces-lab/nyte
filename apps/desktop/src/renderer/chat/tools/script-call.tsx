@@ -85,7 +85,9 @@ export function ScriptCallView({
         )
       }
     >
-      <pre {...props(toolCardStyles.mono, styles.code)}>{typeof code === "string" && code}</pre>
+      <pre {...props(text.code, toolCardStyles.mono, styles.code)}>
+        {typeof code === "string" && code}
+      </pre>
     </ToolCard>
   );
 }

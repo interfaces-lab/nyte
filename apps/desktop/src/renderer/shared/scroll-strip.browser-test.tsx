@@ -1,4 +1,5 @@
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
 import "../theme/tokens.stylex.ts";
@@ -38,7 +39,9 @@ export async function run(): Promise<string> {
   const root = createRoot(host);
   root.render(
     <TooltipProvider>
-      <WorkbenchTabStrip viewKey={VIEW} />
+      <ControlScope size="sm">
+        <WorkbenchTabStrip viewKey={VIEW} />
+      </ControlScope>
     </TooltipProvider>,
   );
   await wait(200);

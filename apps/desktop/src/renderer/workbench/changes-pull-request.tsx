@@ -9,7 +9,7 @@ import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { button, control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { button, control, gap, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -94,7 +94,7 @@ const styles = create({
   trigger: {
     display: "flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     minWidth: 0,
     paddingBlock: space.s0_5,
     borderRadius: radius.control,

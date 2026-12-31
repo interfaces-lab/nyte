@@ -1,5 +1,5 @@
 import { create, keyframes } from "@stylexjs/stylex";
-import { layer, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, layer, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, motion, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
 
 const USER_PROMPT_PADDING_BLOCK = 8;
@@ -113,7 +113,7 @@ export const turnStyles = create({
   userEdit: {
     display: "flex",
     flexDirection: "column",
-    gap: space.s1_5,
+    gap: gap.stack,
     width: "100%",
     minWidth: 0,
   },
@@ -121,7 +121,5 @@ export const turnStyles = create({
     minWidth: 0,
     paddingInlineStart: space.s1,
     color: role.contentSecondary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
   },
 });

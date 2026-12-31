@@ -17,9 +17,18 @@ import { Input } from "@nyte-ai/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import {
+  control,
+  gap,
+  inset,
+  media,
+  radius,
+  space,
+  target,
+} from "@nyte-ai/ui/styles/schema.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { composes } from "../lib/composing.ts";
 import { dropAt } from "../layout/drop.ts";
@@ -124,20 +133,17 @@ const styles = create({
     alignItems: "center",
     minWidth: 0,
     height: "100%",
-    paddingBlock: space.s0_5,
-    paddingInline: space.s1_5,
+    paddingBlock: inset.chipBlock,
+    paddingInline: inset.chipInline,
     borderRadius: radius.control,
     fontFamily: type.fontSans,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-    letterSpacing: type.letterBase,
     cursor: appearance.cursorInteractive,
     whiteSpace: "nowrap",
   },
   content: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     minWidth: 0,
     maskImage: "var(--_tab-content-mask)",
   },
@@ -154,7 +160,7 @@ const styles = create({
   actions: {
     display: "flex",
     alignItems: "center",
-    gap: space.s0_5,
+    gap: gap.toolbar,
     flexShrink: 0,
   },
   leading: {
@@ -453,7 +459,7 @@ export function WorkbenchTabStrip({
         <span {...props(styles.item, styles.leading)}>
           <Tooltip>
             <TooltipTrigger
-              {...props(focus.ring, styles.tab)}
+              {...props(text.base, focus.ring, styles.tab)}
               onClick={() =>
                 workbench.dispatch(viewKey, {
                   kind: narrowStage(frame) ? "toggle" : "toggle-maximized",
@@ -497,7 +503,6 @@ export function WorkbenchTabStrip({
                       aria-label={`Rename ${label}`}
                       autoFocus
                       focusRing={false}
-                      size="sm"
                       xstyle={styles.rename}
                       value={renaming.draft}
                       onFocus={(event) => event.currentTarget.select()}
@@ -538,7 +543,7 @@ export function WorkbenchTabStrip({
                     aria-label={label}
                     aria-controls={`${viewKey}-panel-${tab.id}`}
                     aria-keyshortcuts={MOVE_SHORTCUTS}
-                    xstyle={styles.tab}
+                    xstyle={[text.base, styles.tab]}
                     onClick={() => pressTab(shownTab)}
                     onKeyDown={(event) => {
                       const by = readMoveStep(event);
@@ -646,7 +651,6 @@ export function WorkbenchTabStrip({
                     <MenuTrigger
                       render={
                         <Button
-                          size="sm"
                           iconOnly
                           icon="chevron-down"
                           aria-label="More tabs"
@@ -687,7 +691,6 @@ export function WorkbenchTabStrip({
                   <MenuTrigger
                     render={
                       <Button
-                        size="sm"
                         iconOnly
                         icon="plus"
                         aria-label="New workbench tab"

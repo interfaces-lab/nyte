@@ -2,7 +2,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { Dialog } from "@nyte-ai/ui/dialog";
 import { Icon } from "@nyte-ai/ui/icon";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { media, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -28,7 +28,7 @@ const styles = create({
     height: 40,
     padding: 0,
     borderStyle: "none",
-    borderRadius: "50%",
+    borderRadius: radius.pill,
     color: {
       default: role.contentSecondary,
       ":hover": { [media.hover]: role.contentPrimary },
@@ -50,10 +50,7 @@ const styles = create({
   },
   title: {
     margin: 0,
-    fontSize: type.font3xl,
     fontWeight: type.weightSemibold,
-    lineHeight: type.leading3xl,
-    letterSpacing: "-0.8px",
     textWrap: "balance",
   },
   version: {
@@ -68,8 +65,6 @@ const styles = create({
   error: {
     margin: `${space.s3} 0 0`,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
 });
 
@@ -102,7 +97,7 @@ export function AboutDialog({
         <span aria-hidden {...props(styles.icon)}>
           <Icon name="moon" size="lg" />
         </span>
-        <Dialog.Title xstyle={styles.title}>{info.name}</Dialog.Title>
+        <Dialog.Title xstyle={[text["3xl"], styles.title]}>{info.name}</Dialog.Title>
         <Dialog.Description xstyle={[text.lg, styles.version]}>
           Version {info.version}
         </Dialog.Description>
@@ -111,7 +106,7 @@ export function AboutDialog({
           <span aria-live="polite">{copyStatus === "copied" ? "Copied" : "Copy version info"}</span>
         </Button>
         {copyStatus === "failed" && (
-          <p role="alert" {...props(intent.danger, styles.error)}>
+          <p role="alert" {...props(text.base, intent.danger, styles.error)}>
             Couldn't copy version info. Try again.
           </p>
         )}

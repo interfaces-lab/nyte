@@ -3,8 +3,9 @@ import type { ReactElement } from "react";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { errorMessage } from "../../shared/error-message.ts";
 import { useMutation } from "../lib/use-mutation.ts";
 
@@ -20,8 +21,6 @@ const styles = create({
   text: {
     margin: 0,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     textWrap: "pretty",
   },
 });
@@ -52,7 +51,7 @@ export function WithheldNotice({
 
   return (
     <div role="status" {...props(styles.notice)}>
-      <p {...props(styles.text)}>
+      <p {...props(text.sm, styles.text)}>
         This folder isn’t trusted, so Git runs without its {words.format(withheld)}.
         {filters && " Files can show as changed when they aren’t."}
       </p>

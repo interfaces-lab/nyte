@@ -13,6 +13,7 @@ import { PaneLayout, usePane, usePaneActions, usePaneLayout } from "../layout/pa
 import type { PaneLayoutHandle } from "../layout/pane-layout.tsx";
 import { ResizeHandle } from "@nyte-ai/ui/resizable";
 import type { ResizeStep } from "@nyte-ai/ui/resizable";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { listGroups } from "../layout/tree.ts";
 import type { PaneNode } from "../layout/tree.ts";
 import {
@@ -82,6 +83,7 @@ function GroupHeader({ viewKey }: { readonly viewKey: WorkbenchViewKey }): React
                       value={slot}
                       aria-controls={`${viewKey}-panel-${slot}`}
                       xstyle={[
+                        text.sm,
                         workbenchStyles.groupTab,
                         slot === pane.activeTab && workbenchStyles.groupTabActive,
                       ]}

@@ -1,10 +1,12 @@
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ProviderStatus } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
+import { Card } from "@nyte-ai/ui/card";
 import { Icon } from "@nyte-ai/ui/icon";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { toast } from "@nyte-ai/ui/toast";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { shownHost, thisComputer } from "../lib/hosts-bridge.ts";
@@ -69,13 +71,12 @@ export function AgentUpdateControl({
   const start = useAgentUpdate(connection);
 
   if (update.runs !== true) {
-    return <CopyButton label="Update command" value={update.command} text="Copy Command" pill />;
+    return <CopyButton label="Update command" value={update.command} text="Copy Command" />;
   }
 
   return (
     <Button
       variant="outline"
-      pill
       loading={start.isPending || update.state === "waiting" || update.state === "running"}
       onClick={() => start.mutate(agent)}
     >
@@ -102,12 +103,11 @@ export function AgentUpdates({
     <section aria-label="Agent updates" {...props(settingsPatterns.section)}>
       <div {...props(styles.sectionBar)}>
         <div {...props(settingsPatterns.sectionHeader, styles.sectionBarTitle)}>
-          <h2 {...props(settingsPatterns.sectionTitle)}>Agent Updates</h2>
+          <h2 {...props(text.base, settingsPatterns.sectionTitle)}>Agent Updates</h2>
         </div>
         {agents.length > 1 && (
           <Button
             variant="outline"
-            pill
             onClick={() => {
               for (const agent of agents) if (agent.update?.runs === true) start.mutate(agent);
             }}
@@ -116,7 +116,7 @@ export function AgentUpdates({
           </Button>
         )}
       </div>
-      <div {...props(settingsPatterns.group)}>
+      <Card variant="filled" padding={0} gap={0} xstyle={settingsPatterns.groupClip}>
         {agents.map(
           (agent) =>
             agent.update !== undefined && (
@@ -138,7 +138,7 @@ export function AgentUpdates({
               />
             ),
         )}
-      </div>
+      </Card>
     </section>
   );
 }

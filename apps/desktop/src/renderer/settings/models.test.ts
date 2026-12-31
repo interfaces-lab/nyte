@@ -3,11 +3,10 @@ import { testRenderer } from "../../../test/renderer.ts";
 
 interface Look {
   readonly name: string;
-  readonly round: boolean;
   readonly paint: string;
 }
 
-test("every button and dropdown on the Models page is the same outline pill", async () => {
+test("every button and dropdown on the Models page has the same paint", async () => {
   const controls = await testRenderer<readonly Look[]>(
     new URL("./models.browser-test.tsx", import.meta.url),
   );
@@ -23,7 +22,6 @@ test("every button and dropdown on the Models page is the same outline pill", as
     "Change Key…",
     "Manage…",
   ]);
-  expect(controls.filter(({ round }) => !round)).toEqual([]);
   const [first] = controls;
 
   expect(controls.filter(({ paint }) => paint !== first?.paint)).toEqual([]);

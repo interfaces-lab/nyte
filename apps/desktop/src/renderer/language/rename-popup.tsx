@@ -3,7 +3,7 @@ import type { EditorPopupAnchor } from "@nyte-ai/ui/editor/popup";
 import { Input } from "@nyte-ai/ui/input";
 import { Popover } from "@nyte-ai/ui/popover";
 import { Row } from "@nyte-ai/ui/row";
-import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -148,7 +148,7 @@ export function RenamePopoverCard({
 
 const styles = create({
   checkedNote: { margin: 0, color: role.contentSecondary, textWrap: "pretty" },
-  renamePopup: { display: "flex", flexDirection: "column", gap: space.s1_5, padding: space.s1_5 },
+  renamePopup: { display: "flex", flexDirection: "column", gap: gap.stack, padding: space.s1_5 },
   renameNote: { maxWidth: menu.width },
   renameNoteText: { margin: 0, paddingInline: space.s1 },
   renameProblem: {

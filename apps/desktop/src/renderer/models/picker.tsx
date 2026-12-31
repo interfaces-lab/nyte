@@ -26,7 +26,7 @@ import {
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui/preview-card";
 import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, glyph, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { ModelCatalog, ModelOption, ModelMode, ModelThinkingLevel } from "@nyte-ai/sdk/view";
@@ -138,7 +138,7 @@ const styles = create({
   settings: { width: PARAMETER_WIDTH, minWidth: PARAMETER_WIDTH, maxWidth: PARAMETER_WIDTH },
   card: { width: `min(${menu.width}, var(--available-width))` },
   cardBody: { display: "flex", flexDirection: "column", gap: space.s2, overflowWrap: "anywhere" },
-  cardHead: { display: "flex", flexDirection: "column", gap: space.s0_5 },
+  cardHead: { display: "flex", flexDirection: "column", gap: gap.text },
   cardName: { fontWeight: type.weightMedium },
   cardLine: { color: role.contentSecondary },
   cardMeta: { color: role.contentTertiary },

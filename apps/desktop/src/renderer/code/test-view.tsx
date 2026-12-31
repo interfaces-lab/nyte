@@ -340,7 +340,7 @@ export function FailureNotes({
                 <SendFailureButton failure={failure} size="xs" />
               </span>
             </div>
-            <pre {...props(styles.message)}>{failure.message}</pre>
+            <pre {...props(text.sm, styles.message)}>{failure.message}</pre>
             {failure.cut !== undefined && (
               <span {...props(text.sm, styles.quiet)}>
                 {plural(failure.cut, "more line")} not shown
@@ -378,7 +378,7 @@ const styles = create({
     height: glyph.xs,
     scale: "0.75",
   },
-  stateTinted: { color: role.strokeAccent },
+  stateTinted: { color: role.contentAccent },
   faces: { display: "inline-grid", placeItems: "center" },
   face: { display: "inline-flex", gridArea: "1 / 1" },
   resting: {
@@ -433,8 +433,6 @@ const styles = create({
     overflow: "auto",
     color: role.contentPrimary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     userSelect: "text",

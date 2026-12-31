@@ -6,9 +6,10 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { Button } from "@nyte-ai/ui/button";
 import { preloadHighlighter } from "@nyte-ai/ui/diffs";
 import { FileTypeIconSprite } from "@nyte-ai/ui/file-type-icon";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { PIERRE_EDITOR_HIGHLIGHTER_OPTIONS } from "@nyte-ai/ui/worker-pool";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useGitFeed } from "@nyte-ai/sdk/react";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openPreview, opensInBrowser } from "../browser/browser-kind.ts";
@@ -50,8 +51,6 @@ const styles = create({
   dirty: {
     flexShrink: 0,
     color: role.contentSecondary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
   },
   body: {
     position: "relative",
@@ -67,8 +66,6 @@ const styles = create({
   empty: {
     padding: space.s5,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
 });
 
@@ -180,7 +177,7 @@ export function EditorPanel({
   );
 
   const fileView = activeFile?.dirty === true && (
-    <span aria-label="Unsaved changes" {...props(styles.dirty)}>
+    <span aria-label="Unsaved changes" {...props(text.xs, styles.dirty)}>
       ●
     </span>
   );
@@ -313,7 +310,7 @@ export function EditorPanel({
             />
           </div>
           {copyError !== undefined && (
-            <div role="alert" {...props(styles.empty)}>
+            <div role="alert" {...props(text.sm, styles.empty)}>
               Could not copy path. {copyError}
             </div>
           )}

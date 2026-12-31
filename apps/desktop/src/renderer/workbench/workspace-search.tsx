@@ -1,4 +1,14 @@
-import { glyph, input, media, radius, row, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import {
+  gap,
+  glyph,
+  input,
+  inset,
+  media,
+  radius,
+  row,
+  space,
+  target,
+} from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useEffect, useId, useState } from "react";
 import type { ReactElement } from "react";
@@ -193,7 +203,7 @@ const styles = create({
     padding: space.s2,
     flexShrink: 0,
   },
-  toolbar: { display: "flex", alignItems: "center", gap: space.s2, minWidth: 0 },
+  toolbar: { display: "flex", alignItems: "center", gap: gap.controls, minWidth: 0 },
   searchField: {
     "--_search-options-opacity": {
       default: "0",
@@ -251,13 +261,11 @@ const styles = create({
   fileHeading: {
     display: "flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     margin: 0,
     minHeight: workbench.headingHeight,
-    paddingInline: space.s2,
+    paddingInline: inset.rowInline,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
     fontWeight: type.weightRegular,
   },
   path: { minWidth: 0 },
@@ -306,7 +314,7 @@ const styles = create({
     textOverflow: "ellipsis",
     backgroundColor: role.fillSecondary,
     color: role.contentPrimary,
-    borderRadius: 2,
+    borderRadius: radius.indicator,
   },
   zeroMatch: { display: "inline-block", width: 2, backgroundColor: role.bgInteractiveStrong },
 });
@@ -453,7 +461,7 @@ function WorkspaceSearchResults({
       </div>
       {result.files.map((file) => (
         <section key={file.path} aria-label={file.displayPath}>
-          <h3 {...props(styles.fileHeading)}>
+          <h3 {...props(text.base, styles.fileHeading)}>
             <Icon name="file" size="md" />
             <span title={file.displayPath} {...props(truncate, styles.path)}>
               {file.displayPath}

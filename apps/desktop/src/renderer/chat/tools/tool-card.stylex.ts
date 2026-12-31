@@ -1,6 +1,6 @@
 import { create } from "@stylexjs/stylex";
-import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { control, glyph, inset, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 
 const COLOR = {
   transitionProperty: "color, background-color",
@@ -48,10 +48,6 @@ export const toolCardStyles = create({
   aside: { flexShrink: 0, color: role.contentTertiary, fontVariantNumeric: "tabular-nums" },
   mono: {
     margin: 0,
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    lineHeight: type.leadingSm,
-    letterSpacing: "normal",
     color: role.contentSecondary,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
@@ -77,8 +73,8 @@ export const toolCardStyles = create({
     width: "100%",
     minWidth: 0,
     minHeight: control.heightMd,
-    paddingBlock: space.s1,
-    paddingInline: space.s2,
+    paddingBlock: inset.rowBlock,
+    paddingInline: inset.rowInline,
     color: role.contentSecondary,
     whiteSpace: "nowrap",
     userSelect: "none",

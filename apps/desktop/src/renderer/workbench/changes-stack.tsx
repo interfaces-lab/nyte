@@ -580,9 +580,9 @@ function StackHeader({
           <FileTypeIcon path={path} />
         </span>
         <Collapsible.Chevron size="xs" xstyle={diffStyles.stackHeaderChevron} />
-        <span {...props(diffStyles.stackPath, styles.path)}>{path}</span>
+        <span {...props(text.base, diffStyles.stackPath, styles.path)}>{path}</span>
         {(added > 0 || removed > 0) && (
-          <span {...props(diffStyles.stackStats)}>
+          <span {...props(text.base, diffStyles.stackStats)}>
             <ChangeStats added={added} removed={removed} />
           </span>
         )}

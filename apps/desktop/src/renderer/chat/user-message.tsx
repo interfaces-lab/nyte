@@ -1,6 +1,6 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { Row } from "@nyte-ai/ui/row";
 import { BubbleContent } from "@nyte-ai/ui/bubble";
@@ -349,7 +349,7 @@ export function UserMessageView(view: UserMessageViewProps): ReactElement {
                   render={
                     <span
                       role="alert"
-                      {...props(intent.danger, truncate, turnStyles.userEditError)}
+                      {...props(text.xs, intent.danger, truncate, turnStyles.userEditError)}
                     >
                       {edit.error}
                     </span>

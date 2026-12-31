@@ -25,7 +25,6 @@ export const signInStyles = create({
     flexShrink: 0,
     color: role.contentPrimary,
     fontFamily: type.fontMono,
-    letterSpacing: "0.12em",
     userSelect: "all",
     whiteSpace: "nowrap",
   },

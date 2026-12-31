@@ -4,6 +4,7 @@ import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from "react"
 import type { ReactElement, ReactNode, RefObject } from "react";
 import type { IdChat } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
@@ -428,33 +429,33 @@ export function TaskTray<T extends Task>({
       {(tasks.length > 0 || detail !== undefined) && (
         <>
           <ReleaseOnEmpty root={root} onRelease={onRelease} />
-          <Button
-            variant="outline"
-            pill
-            size="sm"
-            title={title}
-            aria-description={`${title}, ${pillCounts(tasks)}`}
-            aria-controls={trayId}
-            aria-expanded={open}
-            onClick={() => {
-              if (open) {
-                close();
+          <ControlScope shape="pill" size="sm">
+            <Button
+              variant="outline"
+              title={title}
+              aria-description={`${title}, ${pillCounts(tasks)}`}
+              aria-controls={trayId}
+              aria-expanded={open}
+              onClick={() => {
+                if (open) {
+                  close();
 
-                return;
-              }
+                  return;
+                }
 
-              stop.reset();
-              onOpen();
-            }}
-          >
-            <Icon name={icon} size="sm" label={title} />
-            <span {...props(styles.pillCount)}>{String(tasks.length)}</span>
-            {state !== "done" && (
-              <span {...props(styles.pillMark)}>
-                <TaskGlyph state={state} job={tasks.some((task) => task.kind === "job")} />
-              </span>
-            )}
-          </Button>
+                stop.reset();
+                onOpen();
+              }}
+            >
+              <Icon name={icon} size="sm" label={title} />
+              <span {...props(styles.pillCount)}>{String(tasks.length)}</span>
+              {state !== "done" && (
+                <span {...props(styles.pillMark)}>
+                  <TaskGlyph state={state} job={tasks.some((task) => task.kind === "job")} />
+                </span>
+              )}
+            </Button>
+          </ControlScope>
         </>
       )}
       <Tray

@@ -1,7 +1,7 @@
 import type { CanvasDraftView, CanvasDrawn, CanvasView, IdChat } from "@nyte-ai/sdk/server";
 import type { CanvasPart } from "@nyte-ai/sdk/view";
 import { create, props } from "@stylexjs/stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Suspense, use, useDeferredValue, useState } from "react";
@@ -26,7 +26,7 @@ const styles = create({
   header: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     minWidth: 0,
     color: role.contentSecondary,
   },

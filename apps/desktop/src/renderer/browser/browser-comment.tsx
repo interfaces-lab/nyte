@@ -4,11 +4,11 @@ import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
 import { Textarea } from "@nyte-ai/ui/input";
 import { Popover } from "@nyte-ai/ui/popover";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { ADD_TO_CHAT_LABEL } from "../shared/add-to-chat.ts";
 
 const styles = create({
-  popup: { display: "flex", width: 300, flexDirection: "column", gap: space.s1_5 },
+  popup: { display: "flex", width: 300, flexDirection: "column", gap: gap.stack },
   input: { width: "100%", minWidth: 0 },
   actions: { display: "flex", justifyContent: "flex-end", gap: space.s1 },
 });

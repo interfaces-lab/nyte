@@ -5,7 +5,7 @@ import { Row } from "@nyte-ai/ui/row";
 import { VirtualList } from "@nyte-ai/ui/virtual-list";
 import { Tooltip, TooltipTrigger, TooltipContent } from "@nyte-ai/ui/tooltip";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
 import { editorSettings, useEditorSetting } from "../lib/editor-settings.ts";
@@ -49,7 +49,7 @@ export function FileOutline({
       </Tooltip>
       <Collapsible.Panel xstyle={styles.panel}>
         {file === undefined || symbols.length === 0 ? (
-          <p {...props(styles.empty)}>
+          <p {...props(text.sm, styles.empty)}>
             {file === undefined ? "Open a file to see its outline" : "No symbols"}
           </p>
         ) : (
@@ -118,7 +118,5 @@ const styles = create({
     paddingInline: space.s2_5,
     paddingBlock: space.s2,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
 });

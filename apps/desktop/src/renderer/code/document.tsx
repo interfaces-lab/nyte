@@ -15,6 +15,7 @@ import { space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { use, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
@@ -479,14 +480,14 @@ function DocumentSession(
   }, [connection, folder, path, outside, language, started]);
 
   if (load.kind === "loading") {
-    return <div {...props(styles.loading)}>Loading…</div>;
+    return <div {...props(text.sm, styles.loading)}>Loading…</div>;
   }
 
   if (load.kind === "error") {
     return (
       <div role="alert" {...props(styles.error)}>
-        <p {...props(styles.errorPath)}>{path}</p>
-        <p {...props(styles.errorMessage)}>{load.message}</p>
+        <p {...props(text.sm, styles.errorPath)}>{path}</p>
+        <p {...props(text.smRelaxed, styles.errorMessage)}>{load.message}</p>
         <Button size="sm" variant="outline" onClick={input.onRetry}>
           Try Again
         </Button>
@@ -883,8 +884,6 @@ const styles = create({
     justifyContent: "center",
     flex: 1,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   code: {
     "--diffs-min-number-column-width": "initial",
@@ -910,16 +909,12 @@ const styles = create({
     maxWidth: 420,
     color: role.contentPrimary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     overflowWrap: "break-word",
   },
   errorMessage: {
     margin: 0,
     maxWidth: 420,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingBase,
     overflowWrap: "break-word",
     textWrap: "pretty",
   },

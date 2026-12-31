@@ -1,4 +1,4 @@
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create } from "@stylexjs/stylex";
 import { settings } from "./schema.stylex.ts";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
@@ -7,10 +7,7 @@ export const settingsPatterns = create({
   pageTitle: {
     margin: 0,
     color: role.contentPrimary,
-    fontSize: type.font2xl,
     fontWeight: type.weightMedium,
-    lineHeight: type.leading2xl,
-    letterSpacing: 0,
   },
   section: {
     display: "flex",
@@ -27,23 +24,13 @@ export const settingsPatterns = create({
   sectionTitle: {
     margin: 0,
     color: role.contentPrimary,
-    fontSize: settings.sectionTitleFont,
     fontWeight: type.weightSemibold,
-    lineHeight: settings.sectionTitleLeading,
   },
   sectionDescription: {
     margin: 0,
     color: role.contentSecondary,
-    fontSize: settings.descriptionFont,
-    lineHeight: settings.descriptionLeading,
   },
-  group: {
-    display: "flex",
-    flexDirection: "column",
-    overflow: "clip",
-    borderRadius: radius.card,
-    backgroundColor: role.bgMutedTranslucent,
-  },
+  groupClip: { overflow: "clip" },
   preview: {
     position: "relative",
     marginBlockStart: settings.rowPaddingInline,
@@ -62,14 +49,12 @@ export const settingsPatterns = create({
   note: {
     margin: 0,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     textWrap: "pretty",
   },
   actions: {
     display: "flex",
     flex: "none",
-    gap: space.s2,
+    gap: gap.controls,
     marginInlineStart: "auto",
   },
   rowRule: {
@@ -117,7 +102,7 @@ export const settingsPatterns = create({
   rowCopy: {
     display: "flex",
     flexDirection: "column",
-    gap: space.s0_5,
+    gap: gap.text,
     width: {
       default: "auto",
       "@media (max-width: 500px)": "100%",
@@ -135,17 +120,12 @@ export const settingsPatterns = create({
   rowTitle: {
     overflow: "hidden",
     color: role.contentPrimary,
-    fontSize: type.fontBase,
     fontWeight: type.weightRegular,
-    lineHeight: type.leadingBase,
-    letterSpacing: type.letterBase,
     textOverflow: "ellipsis",
   },
   rowDescription: {
     color: role.contentSecondary,
-    fontSize: settings.descriptionFont,
     fontWeight: type.weightRegular,
-    lineHeight: settings.descriptionLeading,
     overflowWrap: "break-word",
   },
   rowControl: {

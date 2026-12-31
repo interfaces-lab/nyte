@@ -44,7 +44,6 @@ export function RenameTitle({
       aria-label={`Rename ${title}`}
       autoFocus
       focusRing={false}
-      size="sm"
       xstyle={xstyle}
       value={draft}
       onFocus={(event) => event.currentTarget.select()}

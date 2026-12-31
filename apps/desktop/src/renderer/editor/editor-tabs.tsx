@@ -12,6 +12,7 @@ import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { fittingTabs, pixels, useTabRoom } from "../shared/tab-fit.ts";
 import type { TabRoom } from "../shared/tab-fit.ts";
 import type { WorkbenchTabId, WorkbenchViewKey } from "../workbench/model.ts";
@@ -82,7 +83,7 @@ export function EditorTabs(input: {
                   aria-label={`${file.displayPath}${file.dirty ? ", unsaved changes" : ""}`}
                   title={file.displayPath}
                   draggable
-                  xstyle={styles.tab}
+                  xstyle={[text.base, styles.tab]}
                   onDragStart={(event) => {
                     event.dataTransfer.setData("text/plain", file.displayPath);
                     setWorkbenchDrag([

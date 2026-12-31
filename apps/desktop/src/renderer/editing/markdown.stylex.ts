@@ -29,8 +29,7 @@ export const markdownStyles = create({
     marginBlock: space.s1,
     marginInline: 0,
     color: role.contentQuaternary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingXs,
+    fontFamily: type.fontMono,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     userSelect: "text",
@@ -50,8 +49,6 @@ export const markdownStyles = create({
     maxWidth: "100%",
     borderCollapse: "separate",
     borderSpacing: 0,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
   cell: {
     paddingBlock: `calc((${table.rowHeight} - ${type.leadingBase}) / 2)`,
@@ -66,7 +63,5 @@ export const markdownStyles = create({
     backgroundColor: role.bgMutedTranslucent,
     color: role.contentSecondary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
 });

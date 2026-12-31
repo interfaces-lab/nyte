@@ -208,13 +208,7 @@ export function ServerCard({
         }
       >
         {controls && server.status === "stopped" && (
-          <Button
-            variant="solid"
-            tone="primary"
-            pill
-            loading={busy}
-            onClick={() => act.mutate("start")}
-          >
+          <Button variant="solid" tone="primary" loading={busy} onClick={() => act.mutate("start")}>
             Start
           </Button>
         )}
@@ -223,7 +217,6 @@ export function ServerCard({
             <Button
               variant={outdated ? "solid" : "outline"}
               tone={outdated ? "primary" : undefined}
-              pill
               disabled={busy}
               onClick={() => act.mutate("restart")}
             >
@@ -233,7 +226,6 @@ export function ServerCard({
               <Button
                 variant="outline"
                 tone="danger"
-                pill
                 disabled={busy}
                 onClick={() => act.mutate("stop")}
               >

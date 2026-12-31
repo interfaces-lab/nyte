@@ -325,7 +325,7 @@ function Rail({
       )}
 
       <section {...props(workbenchStyles.railSection)}>
-        <div {...props(workbenchStyles.railHeading)}>
+        <div {...props(text.sm, workbenchStyles.railHeading)}>
           <span {...props(workbenchStyles.railHeadingText)}>{`On ${basename(folder)}`}</span>
           {chat === undefined && readout === undefined && collapse}
         </div>

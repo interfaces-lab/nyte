@@ -16,6 +16,7 @@ import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { activityStyles } from "../shimmer.stylex.ts";
@@ -88,9 +89,6 @@ const styles = create({
     paddingBottom: space.s1_5,
     color: role.contentSecondary,
     fontFamily: type.fontMono,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingSm,
-    letterSpacing: "normal",
     fontVariantNumeric: "tabular-nums",
     userSelect: "text",
   },
@@ -286,7 +284,7 @@ export function ShellCallView({
       <CommandCode tokens={tokens} withMenu={withMenu} />
       {output !== "" && <pre {...props(styles.output)}>{output}</pre>}
       {durationMs !== undefined && (
-        <span {...props(styles.facts)}>{formatStepDuration(durationMs)}</span>
+        <span {...props(text.xsRelaxed, styles.facts)}>{formatStepDuration(durationMs)}</span>
       )}
     </>
   );

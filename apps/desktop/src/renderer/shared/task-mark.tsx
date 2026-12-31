@@ -17,13 +17,12 @@ const styles = create({
     boxSizing: "border-box",
     width: 8,
     height: 8,
-    borderRadius: radius.pill,
     flexShrink: 0,
     pointerEvents: "none",
   },
   spinner: { width: glyph.md, height: glyph.md, color: role.contentSecondary },
   icon: { width: glyph.sm, height: glyph.sm, color: role.contentSecondary },
-  unread: { backgroundColor: role.contentAccent },
+  unread: { borderRadius: radius.pill, backgroundColor: role.contentAccent },
 });
 
 function stateStyle(state: TaskState) {

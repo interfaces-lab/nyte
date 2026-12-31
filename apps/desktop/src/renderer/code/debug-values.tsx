@@ -393,10 +393,10 @@ function ValueLine({
   return (
     <Row interactive revealActions title={title} xstyle={styles.line(depth)}>
       {onOpenChange === undefined ? (
-        <span {...props(styles.lineBody, styles.leaf)}>{label}</span>
+        <span {...props(text.sm, styles.lineBody, styles.leaf)}>{label}</span>
       ) : (
         <Row.Primary aria-expanded={open} onClick={() => onOpenChange(open !== true)}>
-          <span {...props(styles.lineBody)}>
+          <span {...props(text.sm, styles.lineBody)}>
             <span {...props(styles.chevron)}>
               <Icon name={open === true ? "chevron-down" : "chevron-right"} size="2xs" />
             </span>

@@ -1,6 +1,7 @@
 import { Button } from "@nyte-ai/ui/button";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { Tabs } from "@nyte-ai/ui/tabs";
+import { Toggle } from "@nyte-ai/ui/toggle";
+import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { props } from "@stylexjs/stylex";
 import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsView, WorkspacesWorkspace } from "@nyte-ai/sdk/server";
@@ -292,22 +293,20 @@ function Segmented<Value extends string>({
   readonly onChange: (value: Value) => void;
 }): ReactElement {
   return (
-    <Tabs.Root
-      variant="segmented"
-      value={value}
-      onValueChange={(next) => {
-        const option = options.find((candidate) => candidate.value === next);
+    <ToggleGroup
+      aria-label={label}
+      value={[value]}
+      onValueChange={(values) => {
+        const option = options.find((candidate) => candidate.value === values.at(-1));
 
         if (option !== undefined) onChange(option.value);
       }}
     >
-      <Tabs.List aria-label={label}>
-        {options.map((option) => (
-          <Tabs.Tab key={option.value} value={option.value}>
-            {option.label}
-          </Tabs.Tab>
-        ))}
-      </Tabs.List>
-    </Tabs.Root>
+      {options.map((option) => (
+        <Toggle key={option.value} value={option.value} size="sm">
+          {option.label}
+        </Toggle>
+      ))}
+    </ToggleGroup>
   );
 }

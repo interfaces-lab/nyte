@@ -79,9 +79,9 @@ export function CallStack({
           aria-current={current ? "true" : undefined}
           onClick={() => choose(frame)}
         >
-          <Row.Label xstyle={styles.mono}>{frame.function}</Row.Label>
+          <Row.Label xstyle={[text.sm, styles.mono]}>{frame.function}</Row.Label>
           <Row.Meta>
-            <span {...props(styles.location)}>{place}</span>
+            <span {...props(text.sm, styles.location)}>{place}</span>
           </Row.Meta>
         </Row.Primary>
       </Row>
@@ -158,9 +158,9 @@ export function CallStack({
                     }
                   }}
                 >
-                  <Row.Label xstyle={styles.mono}>{thread.name}</Row.Label>
+                  <Row.Label xstyle={[text.sm, styles.mono]}>{thread.name}</Row.Label>
                   <Row.Meta>
-                    <span {...props(styles.location)}>
+                    <span {...props(text.sm, styles.location)}>
                       {thread.reason === undefined ? place : `${place}, ${thread.reason}`}
                     </span>
                   </Row.Meta>

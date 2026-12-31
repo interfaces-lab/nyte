@@ -1,4 +1,4 @@
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 
@@ -22,7 +22,7 @@ export const secretCardStyles = create({
     display: "flex",
     flex: "1 1 auto",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     minWidth: 0,
     margin: 0,
     color: role.contentPrimary,
@@ -35,7 +35,7 @@ export const secretCardStyles = create({
   lifetime: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
   },
   caution: {
     display: "inline-flex",

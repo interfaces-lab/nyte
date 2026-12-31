@@ -40,7 +40,6 @@ export const conversation = defineConsts({
   rowGap: "var(--nyte-conversation-row-gap)",
   rowMinHeight: "var(--nyte-conversation-row-min-height)",
   edgeFade: "var(--nyte-conversation-edge-fade)",
-  letterSpacing: "-0.018em",
   composerNewChatRadius: "var(--nyte-composer-new-chat-radius)",
   composerExpandedRadius: "var(--nyte-composer-expanded-radius)",
   composerFooterSegmentMaxWidth: "var(--nyte-composer-footer-segment-max-width)",
@@ -95,10 +94,6 @@ export const settings = defineConsts({
   cardGap: "var(--nyte-settings-card-gap)",
   rowPadding: "var(--nyte-settings-row-padding)",
   rowMinHeight: "var(--nyte-settings-row-min-height)",
-  sectionTitleFont: "var(--nyte-settings-section-title-font-size)",
-  sectionTitleLeading: "var(--nyte-settings-section-title-line-height)",
-  descriptionFont: "var(--nyte-settings-description-font-size)",
-  descriptionLeading: "var(--nyte-settings-description-line-height)",
   rowPaddingInline: "var(--nyte-settings-row-padding-inline)",
   controlMaxWidth: "var(--nyte-settings-control-max-width)",
 });

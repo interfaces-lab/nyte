@@ -5,7 +5,7 @@ import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { chatModelChoice, placeName, taskStateForChat } from "@nyte-ai/sdk/view";
 import { Icon } from "@nyte-ai/ui/icon";
 import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui/preview-card";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -24,7 +24,7 @@ const styles = create({
   card: {
     display: "flex",
     flexDirection: "column",
-    gap: space.s1_5,
+    gap: gap.stack,
   },
   title: { fontWeight: type.weightMedium },
   detail: {

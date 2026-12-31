@@ -1,4 +1,4 @@
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, inset, radius } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 
@@ -12,8 +12,8 @@ export const approvalCardStyles = create({
     margin: 0,
     maxHeight: 160,
     overflow: "auto",
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2,
+    paddingBlock: inset.boxBlock,
+    paddingInline: inset.boxInline,
     borderWidth: 1,
     borderStyle: "solid",
     borderColor: role.strokeQuaternary,
@@ -26,7 +26,7 @@ export const approvalCardStyles = create({
   form: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     minWidth: 0,
   },
   input: {

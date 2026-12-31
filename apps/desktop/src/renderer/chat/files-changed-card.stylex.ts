@@ -1,5 +1,5 @@
 import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 
 export const filesChangedStyles = create({
@@ -17,9 +17,6 @@ export const filesChangedStyles = create({
     borderRadius: radius.card,
     backgroundColor: role.bgElevated,
     color: role.contentPrimary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-    letterSpacing: type.letterBase,
   },
   header: {
     display: "flex",
@@ -50,9 +47,6 @@ export const filesChangedStyles = create({
       ":active": role.fillSecondary,
     },
     color: role.contentSecondary,
-  },
-  fileName: {
-    letterSpacing: "0.005em",
   },
   patchNote: {
     margin: 0,

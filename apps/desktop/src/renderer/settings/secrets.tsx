@@ -4,9 +4,9 @@ import type { SecretsSecret } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import type { IconName } from "@nyte-ai/ui/icon";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
@@ -52,7 +52,7 @@ export function SavedSecretsSection({
     <SettingsSection>
       {(saved?.length === 0 || (saved === undefined && late)) && (
         <div role="status" {...ROW_MARK} {...props(settingsPatterns.rowRule, settingsPatterns.row)}>
-          <span {...props(settingsPatterns.rowDescription)}>
+          <span {...props(text.sm, settingsPatterns.rowDescription)}>
             {saved !== undefined
               ? "No saved secrets"
               : open
@@ -67,7 +67,7 @@ export function SavedSecretsSection({
           icon="key"
           name={secret.name}
           value={
-            <span {...props(truncate, styles.value, styles.lifetime)}>
+            <span {...props(text.base, truncate, styles.value, styles.lifetime)}>
               {describeExpiry(
                 secret.expires_at === undefined ? null : Date.parse(secret.expires_at),
               )}
@@ -108,7 +108,7 @@ function ListRow({
 }): ReactElement {
   return (
     <div {...ROW_MARK} {...props(settingsPatterns.rowRule, styles.variable)}>
-      <span {...props(styles.name)}>
+      <span {...props(text.code, styles.name)}>
         {icon !== undefined && (
           <span {...props(styles.lock)}>
             <Icon name={icon} size="xs" />
@@ -117,7 +117,7 @@ function ListRow({
         <span {...props(truncate, styles.shrink)}>{name}</span>
       </span>
       {value}
-      <span {...props(styles.folder)}>{folder}</span>
+      <span {...props(text.smRelaxed, styles.folder)}>{folder}</span>
       <span {...props(styles.actions)}>{children}</span>
     </div>
   );
@@ -151,30 +151,23 @@ const styles = create({
     gridArea: "name",
     display: "flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     minWidth: 0,
     color: role.contentPrimary,
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    lineHeight: type.leadingBase,
     userSelect: "text",
   },
   value: {
     gridArea: "value",
     minWidth: 0,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
   folder: {
     gridArea: "folder",
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingBase,
     whiteSpace: "nowrap",
   },
   actions: { gridArea: "actions", display: "flex", gap: space.s1 },
-  lifetime: { display: "flex", alignItems: "center", gap: space.s1_5 },
+  lifetime: { display: "flex", alignItems: "center", gap: gap.icon },
   lock: { display: "inline-flex", flexShrink: 0, color: role.contentSecondary },
   shrink: { minWidth: 0 },
 });

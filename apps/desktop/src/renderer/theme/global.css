@@ -15,6 +15,13 @@
   initial-value: 0px;
 }
 
+/* Chromium reads a calc() in overflow-clip-margin as 0, so the inset is a length before it gets there. */
+@property --nyte-shell-card-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 @property --nyte-shell-flush {
   syntax: "<number>";
   inherits: true;

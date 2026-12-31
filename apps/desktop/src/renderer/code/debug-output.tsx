@@ -96,7 +96,7 @@ function OutputLine({
 }): ReactElement {
   switch (line.kind) {
     case "printed":
-      return <pre {...props(styles.printed)}>{line.text}</pre>;
+      return <pre {...props(text.sm, styles.printed)}>{line.text}</pre>;
     case "cut":
       return <p {...props(text.sm, styles.outputNote)}>{line.text}</p>;
     case "hit":
@@ -105,7 +105,7 @@ function OutputLine({
           <Button size="2xs" variant="ghost" onClick={() => onSelect(line.path, line.line)}>
             {placeLabel(line.path, line.line)}
           </Button>
-          <span {...props(styles.printed)}>{line.text}</span>
+          <span {...props(text.sm, styles.printed)}>{line.text}</span>
         </div>
       );
     case "value":
@@ -121,14 +121,14 @@ function OutputLine({
 function ValueOutput({ value }: { readonly value: DebugValue }): ReactElement {
   return (
     <div {...props(styles.evaluated)}>
-      <span {...props(styles.printed, styles.quiet)}>{value.expression}</span>
+      <span {...props(text.sm, styles.printed, styles.quiet)}>{value.expression}</span>
       {value.error === undefined ? (
-        <span {...props(styles.printed)}>
+        <span {...props(text.sm, styles.printed)}>
           {value.value}
           {value.cut !== undefined && <span {...props(styles.quiet)}>… +{value.cut} bytes</span>}
         </span>
       ) : (
-        <span {...props(intent.danger, styles.printed, styles.bad)}>{value.error}</span>
+        <span {...props(text.sm, intent.danger, styles.printed, styles.bad)}>{value.error}</span>
       )}
     </div>
   );

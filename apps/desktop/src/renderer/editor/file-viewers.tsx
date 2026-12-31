@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Button } from "@nyte-ai/ui/button";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
@@ -43,13 +43,11 @@ export const viewerStyles = create({
   status: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     flexShrink: 0,
     minHeight: control.heightMd,
     paddingInline: space.s2_5,
     color: role.contentSecondary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingSm,
   },
   statusText: { flex: 1, minWidth: 0 },
 });
@@ -70,7 +68,7 @@ function MediaFrame(input: {
   return (
     <div {...viewerRoot(input.active)}>
       <div {...props(viewerStyles.image)}>{input.children}</div>
-      <div {...props(viewerStyles.status)}>
+      <div {...props(text.xsRelaxed, viewerStyles.status)}>
         <span {...props(truncate, viewerStyles.statusText)}>{input.details}</span>
       </div>
     </div>

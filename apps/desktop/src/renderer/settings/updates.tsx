@@ -112,7 +112,6 @@ function UpdateAction({ updates }: { readonly updates: ShellUpdates }): ReactEle
   if (updates.staged !== undefined || state.kind === "ready") {
     return (
       <Button
-        pill
         variant="solid"
         tone="primary"
         loading={restart.isPending}
@@ -126,7 +125,6 @@ function UpdateAction({ updates }: { readonly updates: ShellUpdates }): ReactEle
 
   return (
     <Button
-      pill
       variant="outline"
       disabled={find.isPending || state.kind === "checking" || state.kind === "downloading"}
       onClick={() => find.mutate()}

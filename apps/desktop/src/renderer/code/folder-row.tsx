@@ -2,7 +2,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
@@ -25,7 +25,7 @@ export function FolderRow({
         <MenuTrigger
           render={
             <Button size="sm" variant="ghost" xstyle={styles.menu}>
-              <span {...props(styles.name, truncate)}>{name}</span>
+              <span {...props(text.base, styles.name, truncate)}>{name}</span>
               <Icon name="chevron-down" size="xs" />
             </Button>
           }
@@ -90,8 +90,6 @@ const styles = create({
   },
   name: {
     color: role.contentPrimary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
     fontWeight: type.weightSemibold,
     minWidth: 0,
   },

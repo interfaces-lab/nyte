@@ -5,6 +5,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { createPdfPages } from "./pdf-pages.ts";
 import type { Anchor } from "./pdf-pages.ts";
 import type { PageSize, PdfFile } from "./pdfjs.ts";
@@ -49,8 +50,6 @@ const styles = create({
     minHeight: control.heightMd,
     paddingInline: space.s2_5,
     color: role.contentSecondary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   failure: {
@@ -62,8 +61,6 @@ const styles = create({
     gap: space.s1,
     padding: space.s4,
     color: role.contentSecondary,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingSm,
     textAlign: "center",
     overflowWrap: "anywhere",
     backgroundColor: role.bgBase,
@@ -123,7 +120,7 @@ export function PdfViewer(input: {
           />
         )}
       </div>
-      <div {...props(styles.status)}>
+      <div {...props(text.xsRelaxed, styles.status)}>
         <span {...props(styles.position)}>
           {input.file === undefined
             ? "Opening…"
@@ -211,7 +208,7 @@ function PdfPages(input: {
             )}
           >
             {failure !== undefined && (
-              <div {...props(styles.failure)}>
+              <div {...props(text.xsRelaxed, styles.failure)}>
                 <span {...props(styles.failureTitle)}>This page could not be drawn.</span>
                 <span>{failure}</span>
               </div>

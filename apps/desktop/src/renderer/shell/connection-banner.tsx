@@ -1,7 +1,7 @@
 import type { Connection, Fit } from "@nyte-ai/sdk/connect";
 import { useConnectionState } from "@nyte-ai/sdk/react";
 import { Loader } from "@nyte-ai/ui/loader";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { inset, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -104,7 +104,7 @@ const styles = create({
     justifyContent: "center",
     gap: space.s3,
     flexShrink: 0,
-    paddingBlock: space.s2,
+    paddingBlock: inset.cardBlock,
     color: role.contentPrimary,
   },
   lines: { display: "flex", flexDirection: "column" },

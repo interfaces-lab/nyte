@@ -1,8 +1,9 @@
 import { Button } from "@nyte-ai/ui/button";
+import { Card } from "@nyte-ai/ui/card";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { row, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { inset, radius, row, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -51,7 +52,7 @@ const styles = create({
   row: {
     width: "100%",
     minHeight: row.heightLg,
-    paddingBlock: space.s1,
+    paddingBlock: inset.rowBlock,
     "--_row-padding-inline": space.s2,
   },
   inner: { flex: 1, minWidth: 0 },
@@ -87,7 +88,7 @@ const styles = create({
     position: "relative",
     flex: 1,
     height: 4,
-    borderRadius: 2,
+    borderRadius: radius.pill,
     backgroundColor: role.fillTertiary,
   },
   quarter: {
@@ -102,9 +103,8 @@ const styles = create({
     insetBlockStart: "50%",
     width: 6,
     height: 12,
-    borderRadius: 1,
     transform: "translate(-50%, -50%)",
-    backgroundColor: role.contentSecondary,
+    backgroundColor: role.fillPrimary,
   },
   markerLit: { backgroundColor: role.chartSeries },
   listTick: {
@@ -112,7 +112,7 @@ const styles = create({
     insetBlockStart: "50%",
     width: 2,
     height: 12,
-    borderRadius: 1,
+    borderRadius: radius.pill,
     transform: "translate(-50%, -50%)",
     backgroundColor: role.contentQuaternary,
   },
@@ -499,7 +499,14 @@ export function ShareRows({
 
   return (
     <div {...props(styles.table)}>
-      <div role="table" aria-label={`Spend by ${noun}`} {...props(settingsPatterns.group)}>
+      <Card
+        role="table"
+        aria-label={`Spend by ${noun}`}
+        variant="filled"
+        padding={0}
+        gap={0}
+        xstyle={settingsPatterns.groupClip}
+      >
         {shown.map((item) => (
           <div key={item.key} role="row" {...props(settingsPatterns.rowRule, styles.shareRow)}>
             <span role="cell" {...props(styles.shareName)}>
@@ -524,7 +531,7 @@ export function ShareRows({
             </span>
           </div>
         ))}
-      </div>
+      </Card>
       {rows.length > 6 && (
         <Button
           variant="ghost"

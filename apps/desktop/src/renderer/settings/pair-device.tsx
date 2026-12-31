@@ -7,7 +7,7 @@ import { Button } from "@nyte-ai/ui/button";
 import { Dialog } from "@nyte-ai/ui/dialog";
 import { Icon } from "@nyte-ai/ui/icon";
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -223,7 +223,7 @@ function PairDevice({
               {request.login !== undefined && (
                 <span {...props(text.sm, styles.address)}>{request.login}</span>
               )}
-              <span aria-label={`Code ${request.code}`} {...props(styles.code)}>
+              <span aria-label={`Code ${request.code}`} {...props(text["2xl"], styles.code)}>
                 {`${request.code.slice(0, 3)} ${request.code.slice(3)}`}
               </span>
               <span {...props(styles.answers)}>
@@ -358,18 +358,17 @@ const styles = create({
   },
   tilePending: {
     colorScheme: null,
-    color: role.fillSecondary,
     backgroundColor: role.fillTertiary,
   },
   qr: { width: "100%", height: "100%" },
   ink: { fill: "none", stroke: "currentColor" },
   fill: { fill: "currentColor" },
   failure: { margin: 0, color: role.contentSecondary, textAlign: "center", textWrap: "pretty" },
-  identity: { display: "flex", flexDirection: "column", alignItems: "center", gap: space.s0_5 },
+  identity: { display: "flex", flexDirection: "column", alignItems: "center", gap: gap.text },
   name: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     color: role.contentPrimary,
     fontWeight: type.weightMedium,
   },
@@ -387,8 +386,6 @@ const styles = create({
   },
   code: {
     fontFamily: type.fontMono,
-    fontSize: type.font2xl,
-    lineHeight: type.leading2xl,
     fontWeight: type.weightSemibold,
     fontVariantNumeric: "tabular-nums",
     color: role.contentPrimary,

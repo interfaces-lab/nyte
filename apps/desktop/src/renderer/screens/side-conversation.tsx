@@ -21,7 +21,7 @@ export function SideConversation({
   return (
     <ChatScreen
       {...host.screen}
-      modelsView={host.screen.modelsView && modelsFor(host.screen.modelsView, { kind: "chat" })}
+      modelsView={host.screen.modelsView && modelsFor(host.screen.modelsView, { kind: "code" })}
       connection={connection}
       chatId={chat}
       sideOf={parent}

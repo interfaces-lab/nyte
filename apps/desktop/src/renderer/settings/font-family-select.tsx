@@ -128,7 +128,7 @@ export function FontFamilySelect<T extends string>({
           if (next !== null) onValueChange(next);
         }}
       >
-        <SelectTrigger pill aria-label={label} xstyle={settingsStyles.valueField}>
+        <SelectTrigger aria-label={label} xstyle={settingsStyles.valueField}>
           <SelectValue>
             <span {...props(styles.preview)} style={{ fontFamily: selected?.fontFamily }}>
               {selected?.label ?? value}

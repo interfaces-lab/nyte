@@ -1,7 +1,7 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Input } from "@nyte-ai/ui/input";
 import { PasswordField } from "@nyte-ai/ui/password-field";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap } from "@nyte-ai/ui/styles/schema.stylex";
 import { Switch } from "@nyte-ai/ui/switch";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
@@ -348,6 +348,6 @@ function SecretField({ setting, onApply }: FieldProps): ReactElement {
 }
 
 const styles = create({
-  form: { display: "flex", alignItems: "center", gap: space.s2, width: "100%" },
+  form: { display: "flex", alignItems: "center", gap: gap.controls, width: "100%" },
   input: { flex: 1, minWidth: 0 },
 });

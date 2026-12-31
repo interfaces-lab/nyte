@@ -2,7 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { useConnectionState } from "@nyte-ai/sdk/react";
 import { Button } from "@nyte-ai/ui/button";
 import { Loader } from "@nyte-ai/ui/loader";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
@@ -99,5 +99,10 @@ const styles = create({
     justifyContent: "center",
     padding: space.s6,
   },
-  waiting: { display: "flex", alignItems: "center", gap: space.s2, color: role.contentSecondary },
+  waiting: {
+    display: "flex",
+    alignItems: "center",
+    gap: gap.controls,
+    color: role.contentSecondary,
+  },
 });

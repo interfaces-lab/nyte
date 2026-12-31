@@ -10,7 +10,7 @@ import type { EditorPopupAnchor } from "@nyte-ai/ui/editor/popup";
 import { Loader } from "@nyte-ai/ui/loader";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { inset, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { defaultUrlTransform, Markdown } from "@nyte-ai/ui/words/react";
@@ -639,7 +639,6 @@ const styles = create({
     backgroundColor: role.bgMutedTranslucent,
     color: { default: role.contentPrimary, ":is(a code)": "inherit" },
     fontFamily: type.fontMono,
-    fontSize: type.fontXs,
   },
   docCodeFrame: {
     position: "relative",
@@ -653,8 +652,8 @@ const styles = create({
   },
   docCodePre: {
     margin: 0,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2,
+    paddingBlock: inset.boxBlock,
+    paddingInline: inset.boxInline,
     color: role.contentPrimary,
     fontWeight: type.weightRegular,
     whiteSpace: "pre",
@@ -703,7 +702,7 @@ const DOC_COMPONENTS: Components = {
   blockquote: styledTag("blockquote", props(styles.docBlockquote).className),
   hr: styledTag("hr", props(styles.docRule).className),
   a: transformDocLink,
-  inlineCode: styledTag("code", props(styles.docCode).className),
+  inlineCode: styledTag("code", props(text.xs, styles.docCode).className),
   ul: styledTag("ul", props(styles.docList).className),
   ol: styledTag("ol", props(styles.docList).className),
   li: styledTag("li", props(styles.docListItem).className),

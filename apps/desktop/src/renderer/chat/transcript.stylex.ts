@@ -41,7 +41,6 @@ export const transcriptStyles = create({
     marginInline: "auto",
     paddingInline: conversation.gutter,
     paddingBlockStart: space.s4,
-    letterSpacing: conversation.letterSpacing,
     paddingBlockEnd:
       "calc(round(down, min(114px, (100cqb - var(--_dock-height, 0px)) * 0.17), 2px) + var(--_dock-height, 0px))",
   },

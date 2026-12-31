@@ -1,4 +1,4 @@
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create } from "@stylexjs/stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { settings } from "../theme/schema.stylex.ts";
@@ -24,34 +24,13 @@ export const modelsSettingsStyles = create({
     paddingBlock: space.s0_5,
     whiteSpace: "normal",
   },
-  providerBadge: {
-    display: "inline-flex",
-    alignItems: "center",
-    paddingInline: space.s1_5,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: role.strokeQuaternary,
-    borderRadius: radius.indicator,
-    backgroundColor: role.bgMutedTranslucent,
-    color: role.contentSecondary,
-    fontWeight: type.weightRegular,
-  },
-  controls: { display: "inline-flex", alignItems: "center", gap: space.s2 },
-  modelPanel: {
-    display: "flex",
-    flexDirection: "column",
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderStyle: "solid",
-    borderColor: role.strokeQuaternary,
-    backgroundColor: role.bgBase,
-  },
+  controls: { display: "inline-flex", alignItems: "center", gap: gap.controls },
   modelPanelHeader: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
     flexWrap: "wrap",
-    gap: space.s2,
+    gap: gap.controls,
     paddingInline: space.s3,
     paddingBlock: space.s2,
     color: role.contentSecondary,
@@ -85,7 +64,7 @@ export const modelsSettingsStyles = create({
   },
   modelHidden: { color: role.contentTertiary },
   modelMeta: { flexShrink: 0, color: role.contentTertiary },
-  keyForm: { display: "flex", flexDirection: "column", gap: space.s1_5 },
+  keyForm: { display: "flex", flexDirection: "column", gap: gap.stack },
   keyHint: { color: role.contentSecondary },
   alert: { color: role.contentSecondary },
 });

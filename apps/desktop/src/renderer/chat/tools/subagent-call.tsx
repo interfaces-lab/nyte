@@ -8,7 +8,7 @@ import { truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
-import { control, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import {
@@ -120,7 +120,7 @@ const styles = create({
     display: "flex",
     flex: "1 1 0",
     flexDirection: "column",
-    gap: space.s0_5,
+    gap: gap.text,
     minWidth: 0,
   },
   titleRow: { display: "flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },

@@ -43,7 +43,7 @@ import { GitResult, gitResultShows } from "../shared/git-result.tsx";
 import { refreshVcs, usePullRequestPushBlocker } from "./git.ts";
 import type { GitStatus } from "./git.ts";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import type { BranchReadout } from "./change-scopes.ts";
@@ -220,7 +220,7 @@ const styles = create({
     flexShrink: 0,
     padding: space.s2,
   },
-  actions: { display: "flex", alignItems: "center", gap: space.s2, minWidth: 0 },
+  actions: { display: "flex", alignItems: "center", gap: gap.controls, minWidth: 0 },
   branchField: { flex: 1 },
   primary: { flexGrow: 1, flexShrink: 1, minWidth: 0 },
   note: {

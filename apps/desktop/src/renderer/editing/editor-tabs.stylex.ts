@@ -1,5 +1,5 @@
 import { create } from "@stylexjs/stylex";
-import { control, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, media, radius, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { tab as tabSize } from "../theme/schema.stylex.ts";
 
@@ -66,16 +66,13 @@ export const editorTabStyles = create({
     forcedColorAdjust: { default: null, "[data-active]": "none" },
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     minWidth: 0,
     height: "100%",
     paddingBlock: space.s0_5,
     paddingInline: space.s1,
     borderRadius: radius.control,
     fontFamily: type.fontSans,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
-    letterSpacing: type.letterBase,
     cursor: appearance.cursorInteractive,
     whiteSpace: "nowrap",
   },
@@ -99,7 +96,7 @@ export const editorTabStyles = create({
     display: "flex",
     alignItems: "center",
     flexShrink: 0,
-    gap: space.s0_5,
+    gap: gap.toolbar,
     marginInlineStart: "auto",
   },
   path: { whiteSpace: "normal", overflowWrap: "anywhere" },

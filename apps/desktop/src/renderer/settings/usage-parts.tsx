@@ -85,7 +85,7 @@ export function SectionHead({
   return (
     <div {...props(styles.head)}>
       <div {...props(settingsPatterns.sectionHeader, styles.headCopy)}>
-        <h2 {...props(settingsPatterns.sectionTitle)}>{title}</h2>
+        <h2 {...props(text.base, settingsPatterns.sectionTitle)}>{title}</h2>
       </div>
       {children !== undefined && <div {...props(styles.actions)}>{children}</div>}
     </div>

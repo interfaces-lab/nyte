@@ -87,7 +87,9 @@ export function BreakpointList({
         >
           {others.map((row) => (
             <Row key={`${row.path}:${String(row.line)}`} revealActions>
-              <Row.Label xstyle={styles.mono}>{placeLabel(row.path, row.line)}</Row.Label>
+              <Row.Label xstyle={[text.sm, styles.mono]}>
+                {placeLabel(row.path, row.line)}
+              </Row.Label>
               <Row.Meta>
                 {row.bound
                   ? chats
@@ -134,7 +136,7 @@ export function BreakpointList({
                 onClick={() => onSelect(breakpoint.path, breakpoint.line)}
               >
                 <BreakpointGlyph breakpoint={breakpoint} status={status} />
-                <Row.Label xstyle={styles.mono}>
+                <Row.Label xstyle={[text.sm, styles.mono]}>
                   {placeLabel(breakpoint.path, breakpoint.line)}
                 </Row.Label>
                 <span {...props(text.sm, styles.quiet, truncate)}>{said}</span>

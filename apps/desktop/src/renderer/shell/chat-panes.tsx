@@ -402,7 +402,6 @@ function ChatPaneHeader({
       {parent !== undefined && (
         <span {...props(styles.control)}>
           <Button
-            size="sm"
             iconOnly
             icon="arrow-left"
             aria-label="Back to parent chat"
@@ -530,7 +529,7 @@ function PaneChatMenu({
       <span {...props(styles.control)}>
         <Menu>
           <MenuTrigger
-            render={<Button size="sm" iconOnly icon="more-horizontal" aria-label="Chat Actions" />}
+            render={<Button iconOnly icon="more-horizontal" aria-label="Chat Actions" />}
           />
           <MenuContent align="start" aria-label={`${title} actions`}>
             {items}

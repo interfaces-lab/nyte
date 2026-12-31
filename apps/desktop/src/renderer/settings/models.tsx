@@ -4,7 +4,7 @@ import { settingValue } from "@nyte-ai/sdk/view";
 import type { ModelCatalog } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
 import { Dialog } from "@nyte-ai/ui/dialog";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { create, props } from "@stylexjs/stylex";
@@ -20,7 +20,7 @@ import { Notice } from "./usage-parts.tsx";
 const SEARCH_PROVIDER = "web.search.provider";
 
 const styles = create({
-  controls: { display: "inline-flex", alignItems: "center", gap: space.s2, minWidth: 0 },
+  controls: { display: "inline-flex", alignItems: "center", gap: gap.controls, minWidth: 0 },
   dialog: { width: 520, maxWidth: "calc(100vw - 48px)" },
   secrets: { width: 640, maxWidth: "calc(100vw - 48px)" },
   key: { display: "flex", flexDirection: "column", gap: space.s3 },
@@ -89,7 +89,6 @@ function WebSearchRow({
         {key !== undefined && (
           <Button
             variant="outline"
-            pill
             onClick={() => {
               setRefused(undefined);
               setKeying(true);
@@ -153,7 +152,7 @@ function SavedSecretsRow({ connection }: { readonly connection: Connection }): R
         count === undefined ? undefined : count === 0 ? "None saved" : `${String(count)} saved`
       }
     >
-      <Button variant="outline" pill onClick={() => setManaging(true)}>
+      <Button variant="outline" onClick={() => setManaging(true)}>
         Manage…
       </Button>
       {managing && (

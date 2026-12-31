@@ -4,6 +4,7 @@ import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -44,7 +45,7 @@ function FileRow({
               <Row.Leading xstyle={filesChangedStyles.fileIcon}>
                 <FileTypeIcon path={file.path} />
               </Row.Leading>
-              <Row.Label xstyle={filesChangedStyles.fileName}>{basename(file.path)}</Row.Label>
+              <Row.Label>{basename(file.path)}</Row.Label>
               <ChangeStats added={file.added} removed={file.removed} />
             </Row.Primary>
           }
@@ -67,7 +68,7 @@ export function FilesChangedCard({
   const shown = collapsed ? files.slice(0, VISIBLE_FILES - 1) : files;
 
   return (
-    <section aria-label={title} {...props(filesChangedStyles.card)}>
+    <section aria-label={title} {...props(text.base, filesChangedStyles.card)}>
       <div {...props(filesChangedStyles.header)}>
         <span {...props(filesChangedStyles.title)}>{title}</span>
         {onOpenChanges !== undefined && (

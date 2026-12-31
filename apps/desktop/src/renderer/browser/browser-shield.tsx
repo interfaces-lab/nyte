@@ -13,7 +13,8 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { browserBridge } from "./browser-bridge.ts";
 
 const styles = create({
@@ -21,9 +22,6 @@ const styles = create({
     display: "inline-flex",
     alignItems: "center",
     gap: space.s1,
-    fontSize: type.fontCode,
-    lineHeight: type.leadingCode,
-    fontFamily: type.fontMono,
     fontVariantNumeric: "tabular-nums",
   },
   off: { color: role.contentTertiary },
@@ -61,7 +59,7 @@ export function ShieldMenu({ surface, state, onChanged }: ShieldMenuProps): Reac
       <MenuTrigger
         render={
           <Button aria-haspopup="menu" title={summary}>
-            <span {...props(styles.badge, !active && styles.off)}>
+            <span {...props(text.code, styles.badge, !active && styles.off)}>
               <Icon name="shield" size="xs" />
               {active ? String(state.blocked) : state.blocking === "paused" ? "paused" : "off"}
             </span>

@@ -1,9 +1,9 @@
 import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { layer, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { appearance, role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { gap, layer, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { appearance, role, shadow } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
@@ -24,7 +24,7 @@ export function DragGhost({
   return (
     <div
       aria-hidden="true"
-      {...props(styles.dragGhost, styles.dragGhostAt(at.x, at.y), hairline.ringAfter)}
+      {...props(text.sm, styles.dragGhost, styles.dragGhostAt(at.x, at.y), hairline.ringAfter)}
     >
       {tab.kind === "terminal" ? (
         <Icon name="console" size="sm" />
@@ -46,7 +46,7 @@ const styles = create({
     zIndex: layer.dragPreview,
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     maxWidth: 220,
     paddingBlock: space.s1,
     paddingInline: space.s2,
@@ -54,8 +54,6 @@ const styles = create({
     backgroundColor: role.popupMaterial,
     backdropFilter: appearance.popupMaterialFilter,
     color: role.contentPrimary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     pointerEvents: "none",
     userSelect: "none",
   },

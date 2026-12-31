@@ -2,7 +2,7 @@ import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import type { GitActionResult } from "@nyte-ai/sdk/view";
 import { Button, ButtonLink } from "@nyte-ai/ui/button";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -13,7 +13,7 @@ const styles = create({
     display: "flex",
     flexDirection: "column",
     flex: 1,
-    gap: space.s0_5,
+    gap: gap.text,
     minWidth: 0,
     color: role.contentSecondary,
     overflowWrap: "anywhere",

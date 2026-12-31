@@ -6,7 +6,9 @@ import { useEffectEvent, useRef, useState } from "react";
 import type { ReactElement, RefObject } from "react";
 import { toast } from "@nyte-ai/ui/toast";
 import { Icon } from "@nyte-ai/ui/icon";
+import { Badge } from "@nyte-ai/ui/badge";
 import { Button } from "@nyte-ai/ui/button";
+import { Card } from "@nyte-ai/ui/card";
 import {
   Menu,
   MenuContent,
@@ -118,7 +120,7 @@ function ModelList({
   const hidden = listed.filter((option) => option.listing === "hidden");
 
   return (
-    <div {...props(styles.modelPanel)}>
+    <Card variant="outline" padding={0} gap={0}>
       <div {...props(text.sm, styles.modelPanelHeader)}>
         <span>Starred models appear first</span>
         {listed.length > 1 && (
@@ -192,7 +194,7 @@ function ModelList({
           );
         })}
       </ul>
-    </div>
+    </Card>
   );
 }
 
@@ -524,7 +526,7 @@ export function ProviderRow({
       title={
         <span {...props(styles.providerTitle)}>
           {provider.name}
-          {badge !== undefined && <span {...props(text.sm, styles.providerBadge)}>{badge}</span>}
+          {badge !== undefined && <Badge>{badge}</Badge>}
         </span>
       }
       detail={
@@ -541,7 +543,6 @@ export function ProviderRow({
         unknown ? undefined : attempt !== undefined && attempt.method === "browser" ? (
           <Button
             variant="outline"
-            pill
             loading={attempt.cancelling}
             onClick={() => cancelLogin(provider.id)}
           >
@@ -562,7 +563,7 @@ export function ProviderRow({
               <Menu>
                 <MenuTrigger
                   render={
-                    <Button variant="outline" pill loading={login.isPending} disabled={busy}>
+                    <Button variant="outline" loading={login.isPending} disabled={busy}>
                       {connect}
                       <span {...props(srOnly)}>
                         {agent ? " to " : " "}
@@ -588,7 +589,6 @@ export function ProviderRow({
             ) : (
               <Button
                 variant="outline"
-                pill
                 loading={login.isPending}
                 disabled={logout.isPending}
                 aria-expanded={apiKey !== undefined ? keyFormOpen : undefined}
@@ -622,7 +622,6 @@ export function ProviderRow({
             {browsable && (
               <Button
                 variant="outline"
-                pill
                 aria-expanded={modelsOpen}
                 onClick={() => {
                   setRenameOpen(false);
@@ -745,7 +744,7 @@ export function ProvidersSettings({
       ? installableAgents.filter(({ id }) => !catalog.providers.some((each) => each.id === id))
       : [];
   const rows = (providers: typeof catalog.providers): ReactElement => (
-    <div {...props(settingsPatterns.group)}>
+    <Card variant="filled" padding={0} gap={0} xstyle={settingsPatterns.groupClip}>
       {providers.map((provider) => (
         <ProviderRow
           key={provider.id}
@@ -765,13 +764,13 @@ export function ProvidersSettings({
           title={<span {...props(styles.providerTitle)}>{agent.name}</span>}
           detail="Not found on this Mac"
           control={
-            <Button variant="outline" pill onClick={() => openExternal(agent.url)}>
+            <Button variant="outline" onClick={() => openExternal(agent.url)}>
               Install…<span {...props(srOnly)}> {agent.name}</span>
             </Button>
           }
         />
       ))}
-    </div>
+    </Card>
   );
 
   const found = [...groups.harnesses, ...groups.agents];
@@ -805,11 +804,10 @@ export function ProvidersSettings({
       <section aria-label="Providers" {...props(settingsPatterns.section)}>
         <div {...props(styles.sectionBar)}>
           <div {...props(settingsPatterns.sectionHeader, styles.sectionBarTitle)}>
-            <h2 {...props(settingsPatterns.sectionTitle)}>Providers</h2>
+            <h2 {...props(text.base, settingsPatterns.sectionTitle)}>Providers</h2>
           </div>
           <Button
             variant="outline"
-            pill
             icon="plus"
             disabled={addable.length === 0}
             onClick={() => setFinding(true)}

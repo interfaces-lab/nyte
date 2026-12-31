@@ -16,7 +16,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { ServerError } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
@@ -563,6 +563,7 @@ function TextFileEditor({
       />
       <div
         {...props(
+          text.xsRelaxed,
           visible && (!documentView || saveText !== "" || errorText !== "")
             ? viewerStyles.status
             : srOnly,

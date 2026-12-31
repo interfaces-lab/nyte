@@ -1,5 +1,6 @@
 import type { ImportsSession } from "@nyte-ai/sdk/server";
 import { Sparkline } from "@nyte-ai/ui/chart";
+import { Card } from "@nyte-ai/ui/card";
 import { CheckboxField } from "@nyte-ai/ui/checkbox";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -8,6 +9,7 @@ import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { Switch } from "@nyte-ai/ui/switch";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { Text } from "@nyte-ai/ui/text";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import { providerIcon } from "../models/picker-state.ts";
@@ -81,7 +83,7 @@ export function ChatsStep({
       </SettingsSection>
       <section {...props(settingsPatterns.section)}>
         <div {...props(settingsStyles.titleRow)}>
-          <h2 {...props(settingsPatterns.sectionTitle)}>Folders</h2>
+          <h2 {...props(text.base, settingsPatterns.sectionTitle)}>Folders</h2>
           <Tabs.Root
             variant="segmented"
             value={picks.range}
@@ -97,9 +99,9 @@ export function ChatsStep({
           </Tabs.Root>
         </div>
         {folders.length === 0 ? (
-          <p {...props(settingsPatterns.note, styles.pad)}>No chats in this range.</p>
+          <p {...props(text.sm, settingsPatterns.note, styles.pad)}>No chats in this range.</p>
         ) : (
-          <div {...props(settingsPatterns.group)}>
+          <Card variant="filled" padding={0} gap={0} xstyle={settingsPatterns.groupClip}>
             {folders.map((folder) => {
               const on = !picks.left.has(folder.path);
 
@@ -131,7 +133,7 @@ export function ChatsStep({
                 </div>
               );
             })}
-          </div>
+          </Card>
         )}
         {stuck.length > 0 && (
           <Collapsible.Root>
@@ -140,7 +142,7 @@ export function ChatsStep({
               {count(stuck.length, "chat", "chats")} left out
             </Collapsible.Trigger>
             <Collapsible.Panel>
-              <p {...props(settingsPatterns.note, styles.pad)}>
+              <p {...props(text.sm, settingsPatterns.note, styles.pad)}>
                 They ran in folders that are gone, in temporary folders, or in Nyte&rsquo;s own
                 handoffs, so they can&rsquo;t go on here.
               </p>

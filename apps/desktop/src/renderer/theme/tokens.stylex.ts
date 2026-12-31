@@ -14,10 +14,6 @@ export const sidebarMotion = defineVars({
 
 export const settingsDensity = defineVars({
   "--nyte-settings-row-padding": "8px 16px",
-  "--nyte-settings-section-title-font-size": "var(--nyte-font-size-base)",
-  "--nyte-settings-section-title-line-height": "var(--nyte-line-height-base)",
-  "--nyte-settings-description-font-size": "var(--nyte-font-size-sm)",
-  "--nyte-settings-description-line-height": "var(--nyte-line-height-sm)",
 });
 
 export const layout = defineVars({

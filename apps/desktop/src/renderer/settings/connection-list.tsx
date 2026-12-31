@@ -1,5 +1,5 @@
 import { intent } from "@nyte-ai/ui/surface-theme";
-import { avatar, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { avatar, gap, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
@@ -66,7 +66,7 @@ const styles = create({
     display: "inline-flex",
     flexWrap: "wrap",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     flex: "none",
   },
 });
@@ -102,7 +102,7 @@ export function ConnectionMenu({
     <Menu>
       <MenuTrigger
         render={
-          <Button variant="outline" pill loading={loading} disabled={disabled}>
+          <Button variant="outline" loading={loading} disabled={disabled}>
             <span {...props(srOnly)}>{label}: </span>
             Connected
             <Icon name="chevron-down" size="xs" />
@@ -132,9 +132,9 @@ export function FactRow({
       <span {...props(styles.fact)}>
         {glyph !== undefined && <span {...props(styles.factGlyph)}>{glyph}</span>}
         <span {...props(settingsPatterns.rowCopy)}>
-          <span {...props(settingsPatterns.rowTitle)}>{title}</span>
+          <span {...props(text.base, settingsPatterns.rowTitle)}>{title}</span>
           {detail !== undefined && (
-            <span {...props(settingsPatterns.rowDescription)}>{detail}</span>
+            <span {...props(text.sm, settingsPatterns.rowDescription)}>{detail}</span>
           )}
         </span>
       </span>
@@ -162,7 +162,7 @@ export function ConnectionRow({
       <span {...props(styles.body)}>
         <span {...props(text.base, truncate, styles.title)}>{title}</span>
         {detail !== undefined && (
-          <span {...props(settingsPatterns.rowDescription, styles.detail)}>{detail}</span>
+          <span {...props(text.sm, settingsPatterns.rowDescription, styles.detail)}>{detail}</span>
         )}
       </span>
       {control !== undefined && <span {...props(styles.control)}>{control}</span>}

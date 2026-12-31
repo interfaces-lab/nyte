@@ -66,7 +66,6 @@ function DefaultAppRow(): ReactElement | null {
       {found?.kind !== "nyte" && (
         <Button
           variant="outline"
-          pill
           disabled={found === undefined || claim.isPending}
           onClick={() => claim.mutate()}
         >

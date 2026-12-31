@@ -5,6 +5,7 @@ import { PreviewCard, PreviewCardContent, PreviewCardTrigger } from "@nyte-ai/ui
 import { control, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import {
@@ -99,7 +100,6 @@ export const toolLineStyles = create({
     ...COLOR_TRANSITION,
   },
   strong: { color: "var(--_action)", ...COLOR_TRANSITION },
-  code: { fontFamily: type.fontMono, fontSize: type.fontCode, letterSpacing: "normal" },
   outcome: { flexShrink: 0, color: role.contentSecondary },
   chevron: {
     color: "var(--_chevron-color)",
@@ -121,9 +121,6 @@ export const toolLineStyles = create({
     backgroundColor: role.bgMutedTranslucent,
     color: role.contentSecondary,
     fontFamily: type.fontMono,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingSm,
-    letterSpacing: "normal",
     whiteSpace: "pre-wrap",
     wordBreak: "break-word",
     userSelect: "text",
@@ -140,9 +137,6 @@ export const toolLineStyles = create({
     paddingInline: space.s1,
     color: role.contentSecondary,
     fontFamily: type.fontMono,
-    fontSize: type.fontXs,
-    lineHeight: type.leadingSm,
-    letterSpacing: "normal",
     whiteSpace: "pre-wrap",
     wordBreak: "break-word",
   },
@@ -274,9 +268,7 @@ function ToolLineRow({
       {hasDetails && (
         <span {...props(toolLineStyles.details)}>
           {copy.name !== undefined && (
-            <span
-              {...props(toolLineStyles.strong, toolClass.kind === "search" && toolLineStyles.code)}
-            >
+            <span {...props(toolLineStyles.strong, toolClass.kind === "search" && text.code)}>
               {copy.name}
             </span>
           )}
@@ -340,11 +332,11 @@ function ToolLineRow({
           <Collapsible.Chevron size="xs" xstyle={toolLineStyles.chevron} />
         </PreviewCardTrigger>
         <PreviewCardContent side="bottom" align="start" sideOffset={8} xstyle={toolLineStyles.card}>
-          <div {...props(toolLineStyles.cardText)}>{excerptText(excerpt)}</div>
+          <div {...props(text.xsRelaxed, toolLineStyles.cardText)}>{excerptText(excerpt)}</div>
         </PreviewCardContent>
       </PreviewCard>
       <Collapsible.Panel data-tool-body role="region" aria-label="Tool output">
-        <div data-nyte-scrollport {...props(toolLineStyles.output)}>
+        <div data-nyte-scrollport {...props(text.xsRelaxed, toolLineStyles.output)}>
           <ToolOutputText raw={raw} excerpt={excerpt} />
         </div>
       </Collapsible.Panel>

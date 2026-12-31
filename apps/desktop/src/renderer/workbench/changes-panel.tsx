@@ -29,7 +29,8 @@ import {
 import type { GitComparison, RevertTarget } from "@nyte-ai/sdk/view";
 import { WithheldNotice } from "./withheld-notice.tsx";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import {
   branchReadout,
   changesRepository,
@@ -118,8 +119,6 @@ const styles = create({
     paddingBlock: space.s1_5,
     paddingInline: space.s3,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     textWrap: "pretty",
   },
   empty: {
@@ -132,8 +131,6 @@ const styles = create({
     minHeight: 0,
     padding: space.s5,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     textAlign: "center",
     textWrap: "pretty",
   },
@@ -524,7 +521,10 @@ function ChangesPanelView({
         onOpenLink={onOpenLink}
       />
       {rows.length === 0 ? (
-        <div role={emptyState.detail === undefined ? "status" : "alert"} {...props(styles.empty)}>
+        <div
+          role={emptyState.detail === undefined ? "status" : "alert"}
+          {...props(text.sm, styles.empty)}
+        >
           {emptyState.icon !== undefined && <Icon name={emptyState.icon} size="lg" />}
           {emptyState.text}
           {emptyState.detail !== undefined && (
@@ -605,12 +605,12 @@ function ChangesPanelView({
         />
       )}
       {workingScope && (snapshot.data?.more ?? 0) > 0 && (
-        <div role="status" {...props(styles.unmarked)}>
+        <div role="status" {...props(text.sm, styles.unmarked)}>
           {unlistedNote(snapshot.data?.more ?? 0, snapshot.data?.more_staged ?? 0)}
         </div>
       )}
       {markNotice.scope === activeScopeValue && markNotice.text !== "" && (
-        <div role="status" {...props(styles.unmarked)}>
+        <div role="status" {...props(text.sm, styles.unmarked)}>
           {markNotice.text}
         </div>
       )}

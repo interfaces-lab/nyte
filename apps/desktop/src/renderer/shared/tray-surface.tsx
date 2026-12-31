@@ -1,7 +1,7 @@
 import { Card } from "@nyte-ai/ui/card";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { create, props } from "@stylexjs/stylex";
 import type { StyleXStyles } from "@stylexjs/stylex";
@@ -18,10 +18,8 @@ const styles = create({
     paddingBlock: space.s3,
     paddingInline: tray.paddingInline,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
-  actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.s2 },
+  actions: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: gap.controls },
   end: { marginInlineStart: "auto" },
   status: {
     margin: 0,
@@ -58,7 +56,7 @@ export function TrayCard({
 }: Omit<ComponentProps<"div">, "className" | "style"> & {
   readonly xstyle?: StyleXStyles;
 }): ReactElement {
-  return <div {...rest} {...props(styles.card, xstyle)} />;
+  return <div {...rest} {...props(text.base, styles.card, xstyle)} />;
 }
 
 export function TrayActions({

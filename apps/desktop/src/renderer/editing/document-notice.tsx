@@ -1,7 +1,8 @@
 import { Button } from "@nyte-ai/ui/button";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
 import type { DocumentState } from "./document-session.ts";
@@ -34,7 +35,7 @@ export function DocumentNotice({
   if (message === undefined) return null;
 
   return (
-    <div role="alert" {...props(styles.notice, hairline.blockEnd)}>
+    <div role="alert" {...props(text.sm, styles.notice, hairline.blockEnd)}>
       <span {...props(styles.message)}>{message}</span>
       {state.conflict && (
         <span {...props(styles.actions)}>
@@ -63,10 +64,8 @@ const styles = create({
     paddingBlock: space.s1,
     paddingInline: space.s3,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     flexShrink: 0,
   },
   message: { minWidth: 0, overflowWrap: "anywhere" },
-  actions: { display: "flex", alignItems: "center", gap: space.s2 },
+  actions: { display: "flex", alignItems: "center", gap: gap.controls },
 });

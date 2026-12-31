@@ -313,7 +313,7 @@ const Table = Node.create({
   renderHTML: () => [
     "div",
     { "data-nyte-scrollport": "", class: css(props(markdownStyles.tableWrap, hairline.ring)) },
-    ["table", { class: css(props(markdownStyles.table)) }, ["tbody", 0]],
+    ["table", { class: css(props(text.base, markdownStyles.table)) }, ["tbody", 0]],
   ],
   addKeyboardShortcuts: () => ({
     Tab: ({ editor }) => goToNextCell(1)(editor.state, editor.view.dispatch),
@@ -450,7 +450,9 @@ const RawBlock = Node.create({
       "pre",
       {
         "data-markdown-raw": comment ? "comment" : String(node.attrs["kind"]),
-        class: css(props(text.code, comment ? markdownStyles.comment : markdownStyles.raw)),
+        class: css(
+          comment ? props(text.xs, markdownStyles.comment) : props(text.code, markdownStyles.raw),
+        ),
       },
       source,
     ];
@@ -465,7 +467,7 @@ const RawInline = Node.create({
   addAttributes: () => ({ source: kept("") }),
   renderHTML: ({ node }) => [
     "code",
-    { class: css(props(markdownStyles.rawInline)) },
+    { class: css(props(text.sm, markdownStyles.rawInline)) },
     String(node.attrs["source"]),
   ],
   renderText: ({ node }) => String(node.attrs["source"]),

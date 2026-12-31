@@ -155,8 +155,8 @@ function RemoteAddress({
     >
       {address !== undefined ? (
         <>
-          <CopyButton label="Address" value={address} pill />
-          <Button pill variant="solid" tone="primary" onClick={onPair}>
+          <CopyButton label="Address" value={address} />
+          <Button variant="solid" tone="primary" onClick={onPair}>
             Pair Device…
           </Button>
         </>
@@ -194,7 +194,6 @@ function TailscaleSection({
       <FactRow glyph={<TailscaleMark />} title={title} detail={detail}>
         {status.state === "needs_login" && authUrl !== undefined && (
           <Button
-            pill
             variant="solid"
             tone="primary"
             disabled={pending}
@@ -204,12 +203,7 @@ function TailscaleSection({
           </Button>
         )}
         {signedIn && (
-          <Button
-            pill
-            variant="outline"
-            disabled={pending}
-            onClick={() => setConfirmingSignOut(true)}
-          >
+          <Button variant="outline" disabled={pending} onClick={() => setConfirmingSignOut(true)}>
             Sign Out…
           </Button>
         )}
@@ -330,7 +324,6 @@ function PairedDevices({ connection }: { readonly connection: Connection }): Rea
           }
         >
           <Button
-            pill
             variant="outline"
             disabled={unpair.isPending}
             onClick={() => setUnpairing({ key: device.key, name: device.name })}

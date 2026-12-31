@@ -11,7 +11,7 @@ import type { CodeViewLineSelection, FileDiffMetadata } from "@nyte-ai/ui/diffs"
 import { CodeView } from "@nyte-ai/ui/diffs/react";
 import type { CodeViewReactOptions } from "@nyte-ai/ui/diffs/react";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, inset, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -240,11 +240,11 @@ const styles = create({
   header: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     boxSizing: "border-box",
     width: "100%",
     height: HEADER_HEIGHT,
-    paddingInline: space.s2,
+    paddingInline: inset.rowInline,
     backgroundColor: role.bgBase,
     color: role.contentSecondary,
   },

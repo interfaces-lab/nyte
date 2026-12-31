@@ -1,7 +1,7 @@
 import type { CanvasDrawn, CanvasIslandView } from "@nyte-ai/sdk/server";
 import type { IslandSegment } from "@nyte-ai/sdk/view";
 import { CodeBlock } from "@nyte-ai/ui/markdown";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -17,7 +17,7 @@ import { keptFrame, useKeptVersion } from "./transcript-canvas.tsx";
 
 const styles = create({
   root: { display: "flow-root", minWidth: 0 },
-  fallback: { display: "flex", flexDirection: "column", gap: space.s1_5, minWidth: 0 },
+  fallback: { display: "flex", flexDirection: "column", gap: gap.stack, minWidth: 0 },
   note: {
     margin: 0,
     color: role.contentSecondary,

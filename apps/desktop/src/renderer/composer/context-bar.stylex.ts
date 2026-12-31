@@ -1,5 +1,5 @@
-import { control, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { control, gap, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 import { conversation } from "../theme/schema.stylex.ts";
 
@@ -24,8 +24,6 @@ export const contextBarStyles = create({
     borderBlockStyle: "solid",
     borderBlockColor: "transparent",
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingBase,
   },
   controlLayout: {
     minWidth: 0,
@@ -65,10 +63,10 @@ export const contextBarStyles = create({
     color: role.contentTertiary,
   },
   dialog: { width: "min(400px, calc(100vw - 48px))" },
-  dialogBody: { display: "flex", flexDirection: "column", gap: space.s4 },
-  dialogField: { display: "flex", flexDirection: "column", gap: space.s1_5 },
+  dialogBody: { display: "flex", flexDirection: "column", gap: gap.section },
+  dialogField: { display: "flex", flexDirection: "column", gap: gap.stack },
   dialogLabel: { color: role.contentSecondary },
   dialogHint: { margin: 0, color: role.contentTertiary },
   dialogError: { margin: 0, overflowWrap: "anywhere" },
-  dialogFooter: { display: "flex", justifyContent: "flex-end", gap: space.s2 },
+  dialogFooter: { display: "flex", justifyContent: "flex-end", gap: gap.controls },
 });

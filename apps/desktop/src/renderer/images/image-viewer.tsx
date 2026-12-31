@@ -4,7 +4,7 @@ import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.style
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { Loader } from "@nyte-ai/ui/loader";
 import { focus, srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
@@ -32,8 +32,8 @@ const styles = create({
     cursor: "zoom-in",
     verticalAlign: "middle",
   },
-  loading: { display: "flex", alignItems: "center", gap: space.s2, paddingInline: space.s2 },
-  status: { flex: 1, display: "flex", alignItems: "center", gap: space.s2 },
+  loading: { display: "flex", alignItems: "center", gap: gap.controls, paddingInline: space.s2 },
+  status: { flex: 1, display: "flex", alignItems: "center", gap: gap.controls },
 });
 
 export interface ImageMarkup {

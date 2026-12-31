@@ -1,5 +1,5 @@
 import { create } from "@stylexjs/stylex";
-import { control, media, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, media, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { conversation } from "../../theme/schema.stylex.ts";
 import { appearance, motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 
@@ -54,7 +54,7 @@ export const stepGroupStyles = create({
   calls: {
     display: "flex",
     flexDirection: "column",
-    gap: space.s1_5,
+    gap: gap.stack,
     paddingBlockStart: space.s1_5,
   },
   earlier: { alignSelf: "flex-start" },

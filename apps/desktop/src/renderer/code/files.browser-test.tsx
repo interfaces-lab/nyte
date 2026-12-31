@@ -250,7 +250,7 @@ async function clickInTree() {
 
   await press("F2", { keyCode: 113 });
   const field = await until(
-    () => document.querySelector<HTMLInputElement>('input[aria-label="New name"]'),
+    () => row("main.ts")?.querySelector<HTMLInputElement>("input[data-item-rename-input]"),
     "the field for a new name",
   );
   const named = field.value;

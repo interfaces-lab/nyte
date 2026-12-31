@@ -4,7 +4,7 @@ import type { ReactElement } from "react";
 import { formatStepDuration, toolFacts } from "@nyte-ai/sdk/view";
 import type { ToolPart } from "@nyte-ai/sdk/view";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { inset, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { ToolCard, ToolMark, ToolVerb, brandName } from "./tool-card.tsx";
@@ -31,8 +31,8 @@ const styles = create({
   value: { margin: 0 },
   output: {
     maxHeight: 160,
-    paddingBlock: space.s1_5,
-    paddingInline: space.s2,
+    paddingBlock: inset.boxBlock,
+    paddingInline: inset.boxInline,
     overflowY: "auto",
     borderRadius: radius.indicator,
     backgroundColor: role.bgMutedTranslucent,
@@ -83,8 +83,10 @@ export function McpCallView({
             <dl {...props(text.sm, styles.fields)}>
               {args.map(([key, value]) => (
                 <Fragment key={key}>
-                  <dt {...props(toolCardStyles.mono, styles.key)}>{key}</dt>
-                  <dd {...props(toolCardStyles.mono, styles.value)}>{JSON.stringify(value)}</dd>
+                  <dt {...props(text.code, toolCardStyles.mono, styles.key)}>{key}</dt>
+                  <dd {...props(text.code, toolCardStyles.mono, styles.value)}>
+                    {JSON.stringify(value)}
+                  </dd>
                 </Fragment>
               ))}
             </dl>
@@ -99,7 +101,7 @@ export function McpCallView({
               role="region"
               aria-label="Tool output"
               data-nyte-scrollport
-              {...props(toolCardStyles.mono, styles.output)}
+              {...props(text.code, toolCardStyles.mono, styles.output)}
             >
               <ToolOutputText raw={output} excerpt={outputExcerpt(output)} />
             </div>

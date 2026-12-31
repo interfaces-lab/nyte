@@ -12,7 +12,7 @@ import {
 import { Slider } from "@nyte-ai/ui/slider";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, glyph, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -831,7 +831,7 @@ const styles = create({
     display: "flex",
     flexDirection: "column",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.stack,
     minWidth: 0,
     borderRadius: radius.card,
     outlineStyle: { default: "none", ":has(:focus-visible)": "solid" },
@@ -854,7 +854,7 @@ const styles = create({
   },
   thumbOn: {
     outlineStyle: "solid",
-    outlineColor: role.bgInteractiveStrong,
+    outlineColor: role.strokeAccent,
   },
   emptyThumb: {
     alignItems: "center",
@@ -903,7 +903,7 @@ const styles = create({
     whiteSpace: "nowrap",
   },
   tileNameOn: { color: role.contentPrimary },
-  controls: { display: "inline-flex", alignItems: "center", gap: space.s2 },
+  controls: { display: "inline-flex", alignItems: "center", gap: gap.controls },
   well: {
     display: "inline-flex",
     borderRadius: radius.indicator,
@@ -941,7 +941,7 @@ const styles = create({
     borderRadius: radius.pill,
     outlineStyle: "none",
     outlineWidth: 2,
-    outlineColor: role.contentSecondary,
+    outlineColor: role.strokeAccent,
     outlineOffset: 2,
   },
   dotOn: { outlineStyle: "solid" },

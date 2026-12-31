@@ -26,7 +26,7 @@ import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Textarea } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
-import { row, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, row, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
@@ -434,7 +434,7 @@ export function ChangesPanel({
     const action = title === "Staged" ? "unstage" : "stage";
 
     return (
-      <div {...props(styles.sectionHeader)}>
+      <div {...props(text.sm, styles.sectionHeader)}>
         <span {...props(styles.sectionTitle)}>
           <span>{title}</span>
           <span {...props(styles.count)}>{count}</span>
@@ -451,7 +451,7 @@ export function ChangesPanel({
   if (!git.read && git.failure === null) return <div {...props(styles.root)} />;
 
   if (repository === null && git.failure === null) {
-    return <p {...props(styles.empty)}>Not a Git repository</p>;
+    return <p {...props(text.sm, styles.empty)}>Not a Git repository</p>;
   }
 
   const syncSummary = formatSyncSummary(ahead, behind);
@@ -477,7 +477,9 @@ export function ChangesPanel({
                 {branchName}
               </span>
             )}
-            {syncSummary.length > 0 && <span {...props(styles.syncBadge)}>{syncSummary}</span>}
+            {syncSummary.length > 0 && (
+              <span {...props(text.sm, styles.syncBadge)}>{syncSummary}</span>
+            )}
           </div>
           <div {...props(styles.repoActions)}>
             {(ahead > 0 || git.unpublished) && (
@@ -552,7 +554,7 @@ export function ChangesPanel({
         <>
           <div {...props(styles.headerInset)}>{sectionHeader("Changes", git.unlisted)}</div>
           {git.failure === null && (
-            <p {...props(styles.empty)}>
+            <p {...props(text.sm, styles.empty)}>
               {git.outside.length === 0
                 ? "Working tree is clean"
                 : `No changes in ${baseName(folder)}`}
@@ -628,7 +630,7 @@ export function ChangesPanel({
                       <FileTypeIcon path={file.path} />
                       <Row.Label>
                         {baseName(file.path)}
-                        {place !== "" && <span {...props(styles.place)}>{place}</span>}
+                        {place !== "" && <span {...props(text.sm, styles.place)}>{place}</span>}
                       </Row.Label>
                     </Row.Primary>
                     <Row.Actions>
@@ -645,7 +647,9 @@ export function ChangesPanel({
                         onClick={() => openDiscard(entry)}
                       />
                     </Row.Actions>
-                    <span {...props(surfaceTheme[badge.tint], styles.badge)}>{badge.letter}</span>
+                    <span {...props(text.sm, surfaceTheme[badge.tint], styles.badge)}>
+                      {badge.letter}
+                    </span>
                   </Row>
                 );
               }}
@@ -841,8 +845,6 @@ const styles = create({
   syncBadge: {
     flexShrink: 0,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   repoActions: {
@@ -854,7 +856,7 @@ const styles = create({
   commitBox: {
     display: "flex",
     flexDirection: "column",
-    gap: space.s1_5,
+    gap: gap.stack,
     paddingInline: space.s2,
     flexShrink: 0,
   },
@@ -867,14 +869,12 @@ const styles = create({
     height: row.heightMd,
     paddingInline: space.s1_5,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontWeight: type.weightMedium,
   },
   sectionTitle: {
     display: "flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     minWidth: 0,
   },
   headerInset: { paddingInline: space.s1_5 },
@@ -890,8 +890,6 @@ const styles = create({
     flexShrink: 0,
     color: role.contentAccent,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontWeight: type.weightMedium,
   },
   empty: {
@@ -899,8 +897,6 @@ const styles = create({
     paddingBlock: space.s3,
     paddingInline: space.s3,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     textWrap: "pretty",
   },
   note: {
@@ -913,6 +909,5 @@ const styles = create({
   place: {
     marginInlineStart: space.s1_5,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
   },
 });

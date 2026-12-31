@@ -48,7 +48,7 @@ export function DebugPanel({
     (shown?.ending === true && program !== undefined && underDebugger(program));
 
   return (
-    <section aria-label="Debug" {...FOCUS_PANEL} {...props(styles.root, hairline.blockStart)}>
+    <section aria-label="Debug" {...FOCUS_PANEL} {...props(styles.root)}>
       <header {...props(styles.header, hairline.blockEnd)}>
         <div {...props(styles.headerStart)}>
           <span {...props(text.sm, styles.heading)}>Debug</span>
@@ -299,7 +299,7 @@ function ProgramBody({
   return (
     <>
       {stopped && stop.message !== undefined && (
-        <p role="alert" {...props(intent.danger, styles.message, hairline.blockEnd)}>
+        <p role="alert" {...props(text.sm, intent.danger, styles.message, hairline.blockEnd)}>
           {stop.message}
         </p>
       )}

@@ -1,4 +1,4 @@
-import { space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space, target } from "@nyte-ai/ui/styles/schema.stylex";
 import { FileTree, useFileTree } from "@nyte-ai/ui/trees/react";
 import { create, props } from "@stylexjs/stylex";
 import { useId, useLayoutEffect, useRef, useState } from "react";
@@ -55,7 +55,7 @@ const styles = create({
   search: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     boxSizing: "border-box",
     minHeight: workbench.headerHeight,
     paddingBlock: workbench.headerPaddingBlock,
@@ -96,8 +96,6 @@ const styles = create({
     justifyContent: "center",
     padding: space.s5,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     textAlign: "center",
     textWrap: "pretty",
   },
@@ -312,7 +310,7 @@ export function ChangesSidebar({
         />
       </div>
       {shownPaths.length === 0 && (
-        <div role="status" {...props(styles.empty)}>
+        <div role="status" {...props(text.sm, styles.empty)}>
           No files match this filter
         </div>
       )}

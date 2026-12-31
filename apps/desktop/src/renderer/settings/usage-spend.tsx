@@ -1,5 +1,5 @@
 import { Card } from "@nyte-ai/ui/card";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -21,10 +21,7 @@ const styles = create({
     ...figure,
     margin: 0,
     color: role.contentPrimary,
-    fontSize: type.font2xl,
     fontWeight: type.weightSemibold,
-    lineHeight: type.leading2xl,
-    letterSpacing: "-0.01em",
   },
   meta: { ...figure, margin: 0, color: role.contentTertiary },
   changeArrow: { color: role.contentAccent },
@@ -41,7 +38,7 @@ const styles = create({
     borderBlockStartStyle: "solid",
     borderBlockStartColor: role.strokeQuaternary,
   },
-  stat: { display: "flex", flexDirection: "column", gap: space.s0_5, minWidth: 0 },
+  stat: { display: "flex", flexDirection: "column", gap: gap.text, minWidth: 0 },
   statLabel: { color: role.contentTertiary },
   statValue: { ...figure, margin: 0, color: role.contentPrimary, fontWeight: type.weightMedium },
   statMeta: { ...figure, margin: 0, color: role.contentTertiary },
@@ -65,7 +62,7 @@ export function SpendCard({
         <span {...props(text.sm, styles.label)}>
           {cost ? "Spent" : "Used"}, {rangeLabel}
         </span>
-        <p {...props(styles.amount)}>
+        <p {...props(text["2xl"], styles.amount)}>
           {cost ? formatUsd(usage.amount) : `${formatTokens(usage.amount)} tokens`}
         </p>
         {usage.change !== undefined && (

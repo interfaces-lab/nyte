@@ -20,7 +20,7 @@ import {
 import { Popover } from "@nyte-ai/ui/popover";
 import { Row } from "@nyte-ai/ui/row";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, inset, menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -825,14 +825,18 @@ const styles = create({
   completionMeta: { maxWidth: 160, color: role.contentTertiary },
   match: { color: role.contentAccent, fontWeight: type.weightSemibold },
   deprecated: { textDecorationLine: "line-through", color: role.contentTertiary },
-  empty: { paddingBlock: space.s2, paddingInline: space.s3, color: role.contentSecondary },
+  empty: {
+    paddingBlock: inset.cardBlock,
+    paddingInline: inset.cardInline,
+    color: role.contentSecondary,
+  },
   locationsMenu: { maxWidth: "min(640px, var(--available-width))" },
   locationsAbove: { height: `min(${String(LOCATIONS_ROOM)}px, var(--available-height))` },
   locationsHeader: { display: "inline-flex", alignItems: "center", gap: space.s1_5 },
   locationsCount: { color: role.contentTertiary, fontVariantNumeric: "tabular-nums" },
   locationSnippet: { display: "block", maxWidth: 360, whiteSpace: "pre" },
   actionsMenu: { maxWidth: "min(480px, var(--available-width))" },
-  applying: { display: "inline-flex", alignItems: "center", gap: space.s1_5 },
+  applying: { display: "inline-flex", alignItems: "center", gap: gap.icon },
   signatureRow: { display: "flex", alignItems: "flex-start", gap: space.s1_5, minWidth: 0 },
   overloads: {
     display: "inline-flex",
@@ -855,7 +859,7 @@ const styles = create({
     textDecorationThickness: "from-font",
     textUnderlinePosition: "from-font",
   },
-  callRow: { display: "inline-flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
+  callRow: { display: "inline-flex", alignItems: "center", gap: gap.icon, minWidth: 0 },
   checkedNote: { margin: 0, color: role.contentSecondary, textWrap: "pretty" },
   locationsNote: { paddingBlock: menu.itemPaddingBlock, paddingInline: menu.itemPaddingInline },
 });

@@ -1,4 +1,5 @@
 import { Button } from "@nyte-ai/ui/button";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { props } from "@stylexjs/stylex";
@@ -21,23 +22,18 @@ export function ScrollToBottom({
       data-scroll-shown="false"
       {...props(transcriptStyles.scrollButton)}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="outline"
-              pill
-              iconOnly
-              aria-label={label}
-              tabIndex={-1}
-              onClick={onClick}
-            >
-              <Icon name="arrow-down" size="sm" />
-            </Button>
-          }
-        />
-        <TooltipContent side="top">{label}</TooltipContent>
-      </Tooltip>
+      <ControlScope shape="pill" size="md">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button variant="outline" iconOnly aria-label={label} tabIndex={-1} onClick={onClick}>
+                <Icon name="arrow-down" size="sm" />
+              </Button>
+            }
+          />
+          <TooltipContent side="top">{label}</TooltipContent>
+        </Tooltip>
+      </ControlScope>
       {unread && <span {...props(transcriptStyles.scrollUnread)} />}
     </div>
   );

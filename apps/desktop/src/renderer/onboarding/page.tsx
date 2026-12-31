@@ -1,4 +1,5 @@
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import type { ReactElement, ReactNode } from "react";
 import { settings } from "../theme/schema.stylex.ts";
@@ -22,8 +23,8 @@ export function PageHeader({
 }): ReactElement {
   return (
     <header {...props(styles.header)}>
-      <h1 {...props(settingsPatterns.pageTitle)}>{title}</h1>
-      <p {...props(settingsPatterns.sectionDescription, styles.lead)}>{lead}</p>
+      <h1 {...props(text["2xl"], settingsPatterns.pageTitle)}>{title}</h1>
+      <p {...props(text.sm, settingsPatterns.sectionDescription, styles.lead)}>{lead}</p>
     </header>
   );
 }

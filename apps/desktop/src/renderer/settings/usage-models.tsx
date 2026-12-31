@@ -1,7 +1,7 @@
 import { Icon } from "@nyte-ai/ui/icon";
 import { Row } from "@nyte-ai/ui/row";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -137,17 +137,19 @@ const cards = create({
       ":hover": { [media.hover]: role.fillTertiary },
     },
   },
-  cardBody: { flexDirection: "column", alignItems: "stretch", gap: space.s1_5 },
+  cardBody: { flexDirection: "column", alignItems: "stretch", gap: gap.stack },
   cardPinned: { "--_row-fill": role.fillSecondary },
   watermark: {
     position: "absolute",
     zIndex: -1,
     insetInlineEnd: space.s4,
     insetBlockEnd: space.s6,
+    // oxlint-disable-next-line nyte-design/color-role-property -- the watermark glyph is a surface behind the card, fainter than any content stair
     color: role.fillSecondary,
     transform: "scale(3.5)",
     pointerEvents: "none",
   },
+  // oxlint-disable-next-line nyte-design/color-role-property -- the lit watermark is the same surface glyph, one fill step stronger
   watermarkLit: { color: role.fillPrimary },
   top: { display: "flex", alignItems: "center", gap: space.s1_5, minWidth: 0 },
   rank: { ...figure, color: role.contentTertiary },
@@ -170,7 +172,7 @@ const cards = create({
     height: space.s4,
     marginBlockStart: space.s0_5,
   },
-  sparkBar: { flex: "1 1 0", minHeight: 1, borderRadius: 1, backgroundColor: role.fillPrimary },
+  sparkBar: { flex: "1 1 0", minHeight: 1, backgroundColor: role.fillPrimary },
   sparkLit: { backgroundColor: role.chartSeries },
 });
 

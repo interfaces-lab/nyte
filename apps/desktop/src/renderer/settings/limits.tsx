@@ -6,7 +6,7 @@ import { planAccounts } from "@nyte-ai/sdk/view";
 import type { AccountLimits, LimitMeter } from "@nyte-ai/sdk/view";
 import { Icon } from "@nyte-ai/ui/icon";
 import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -69,7 +69,7 @@ const styles = create({
     flex: 1,
     height: 4,
     overflow: "clip",
-    borderRadius: 2,
+    borderRadius: radius.pill,
     backgroundColor: role.fillTertiary,
   },
   fill: {
@@ -78,7 +78,7 @@ const styles = create({
     insetInlineStart: 0,
     width: "100%",
     transformOrigin: "left center",
-    backgroundColor: role.contentSecondary,
+    backgroundColor: role.bgInteractiveStrong,
     transitionProperty: "transform",
     transitionDuration: {
       default: motion.durationNormal,
@@ -92,7 +92,7 @@ const styles = create({
     insetBlock: 1,
     width: 1.5,
     transform: "translateX(-50%)",
-    borderRadius: 1,
+    borderRadius: radius.pill,
     backgroundColor: role.contentPrimary,
   },
   value: {

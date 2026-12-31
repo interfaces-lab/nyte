@@ -1,5 +1,13 @@
 import { create } from "@stylexjs/stylex";
-import { control, media, radius, row, space, target } from "@nyte-ai/ui/styles/schema.stylex";
+import {
+  control,
+  inset,
+  media,
+  radius,
+  row,
+  space,
+  target,
+} from "@nyte-ai/ui/styles/schema.stylex";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
 import { workbench } from "./tokens.stylex.ts";
 import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
@@ -58,8 +66,6 @@ export const workbenchStyles = create({
     paddingInlineStart: workbench.headingInset,
     paddingInlineEnd: workbench.rowPaddingInline,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   railHeadingText: {
     flex: 1,
@@ -156,11 +162,9 @@ export const workbenchStyles = create({
     minWidth: 0,
     maxWidth: workbench.tabWidthMax,
     height: control.heightSm,
-    paddingInline: space.s1_5,
+    paddingInline: inset.chipInline,
     borderRadius: radius.control,
     fontFamily: type.fontSans,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     whiteSpace: "nowrap",
     cursor: appearance.cursorInteractive,
     backgroundColor: {

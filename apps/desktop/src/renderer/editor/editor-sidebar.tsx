@@ -1,6 +1,6 @@
 import { PanelToggleIcon } from "@nyte-ai/ui/icon";
 import { Toggle } from "@nyte-ai/ui/toggle";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useState } from "react";
 import type { ReactElement, RefObject } from "react";
@@ -26,7 +26,7 @@ const styles = create({
     zIndex: 1,
     display: "flex",
     alignItems: "center",
-    gap: space.s0_5,
+    gap: gap.toolbar,
     height: control.heightXl,
   },
   sidebarBody: { display: "flex", flexDirection: "column", flex: 1, minWidth: 0, minHeight: 0 },

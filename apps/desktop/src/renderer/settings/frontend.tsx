@@ -65,7 +65,6 @@ function FrontendChoices({ current }: { readonly current: ShellFrontend }): Reac
           {current.kind !== "default" && (
             <Button
               variant="outline"
-              pill
               disabled={change.isPending}
               onClick={() => change.mutate({ kind: "default" })}
             >
@@ -82,7 +81,6 @@ function FrontendChoices({ current }: { readonly current: ShellFrontend }): Reac
         >
           <Button
             variant="outline"
-            pill
             disabled={change.isPending}
             onClick={() => change.mutate({ kind: "build" })}
           >
@@ -117,7 +115,7 @@ function FrontendChoices({ current }: { readonly current: ShellFrontend }): Reac
                   setUrl(value);
                 }}
               />
-              <Button type="submit" variant="outline" pill disabled={disabled}>
+              <Button type="submit" variant="outline" disabled={disabled}>
                 Connect
               </Button>
             </Stack>

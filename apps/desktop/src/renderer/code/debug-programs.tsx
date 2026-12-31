@@ -101,7 +101,7 @@ export function MissingAdapter({
         not installed. {build === null ? "" : build.detail}
       </p>
       {build === null ? (
-        <code {...props(styles.code)}>{row.message}</code>
+        <code {...props(text.sm, styles.code)}>{row.message}</code>
       ) : (
         <Button
           size="sm"

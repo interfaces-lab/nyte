@@ -1,6 +1,6 @@
 import { create, props, when } from "@stylexjs/stylex";
 import type { ReactElement } from "react";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap } from "@nyte-ai/ui/styles/schema.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { AnimatedNumber } from "./animated-number.tsx";
@@ -10,7 +10,7 @@ const styles = create({
   stats: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     flexShrink: 0,
     fontVariantNumeric: "tabular-nums",
   },

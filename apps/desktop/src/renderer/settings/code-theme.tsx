@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@nyte-ai/ui/select";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap } from "@nyte-ai/ui/styles/schema.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { create, props } from "@stylexjs/stylex";
 import { useRef } from "react";
@@ -119,7 +119,7 @@ export function removeCodeTheme(theme: VscodeTheme): void {
 }
 
 const styles = create({
-  controls: { display: "inline-flex", alignItems: "center", gap: space.s2, minWidth: 0 },
+  controls: { display: "inline-flex", alignItems: "center", gap: gap.controls, minWidth: 0 },
 });
 
 export function CodeThemeRow(): ReactElement {
@@ -148,7 +148,7 @@ export function CodeThemeRow(): ReactElement {
             if (typeof next === "string") chooseCodeTheme(scheme, next);
           }}
         >
-          <SelectTrigger pill aria-label="Code theme" xstyle={settingsStyles.valueField}>
+          <SelectTrigger aria-label="Code theme" xstyle={settingsStyles.valueField}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent align="end">

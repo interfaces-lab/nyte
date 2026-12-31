@@ -13,7 +13,8 @@ import { selectionWithin } from "@nyte-ai/ui/selection";
 import { toast } from "@nyte-ai/ui/toast";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import type { WorktreeFile } from "@nyte-ai/sdk/view";
 import { setWorkbenchDrag } from "../composer/file-drop.ts";
 import type { WorkbenchViewKey } from "../workbench/model.ts";
@@ -247,17 +248,17 @@ export function FilesExplorer({
         </ToggleGroup>
       </div>
       {files.error !== null && (
-        <div role="alert" {...props(styles.empty)}>
+        <div role="alert" {...props(text.sm, styles.empty)}>
           Could not load files. {files.error.message}
         </div>
       )}
       {unmatched && (
-        <div role="status" {...props(styles.empty)}>
+        <div role="status" {...props(text.sm, styles.empty)}>
           No files match {filter}
         </div>
       )}
       {scope === "changed" && changes.length === 0 && (
-        <div role="status" {...props(styles.empty)}>
+        <div role="status" {...props(text.sm, styles.empty)}>
           No changes
         </div>
       )}
@@ -369,8 +370,6 @@ const styles = create({
   empty: {
     padding: space.s5,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     overflowWrap: "anywhere",
   },
   hidden: { display: "none" },

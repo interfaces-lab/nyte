@@ -1,6 +1,6 @@
 import { Button } from "@nyte-ai/ui/button";
 import { Loader } from "@nyte-ai/ui/loader";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -63,7 +63,7 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    gap: space.s2,
+    gap: gap.controls,
     paddingBlock: space.s8,
     color: role.contentSecondary,
   },

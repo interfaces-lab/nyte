@@ -7,8 +7,9 @@ import { DEFAULT_CODE_VIEW_LAYOUT } from "@nyte-ai/ui/diffs";
 import type { FileDiffMetadata } from "@nyte-ai/ui/diffs";
 import { CodeView } from "@nyte-ai/ui/diffs/react";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { PIERRE_TOKEN_CSS } from "@nyte-ai/ui/worker-pool";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useCodeHighlighterOptions } from "../editing/syntax-themes.ts";
 import { create, props } from "@stylexjs/stylex";
 import {
@@ -224,7 +225,7 @@ export function DiffDocumentView({
 
   if (failure !== undefined) {
     return (
-      <div role="alert" {...props(styles.state)}>
+      <div role="alert" {...props(text.smRelaxed, styles.state)}>
         <p {...props(styles.message)}>{failure}</p>
         <Button size="sm" variant="outline" onClick={() => setAttempt((count) => count + 1)}>
           Try Again
@@ -233,11 +234,11 @@ export function DiffDocumentView({
     );
   }
 
-  if (load === undefined) return <div {...props(styles.state)}>Loading diff…</div>;
+  if (load === undefined) return <div {...props(text.smRelaxed, styles.state)}>Loading diff…</div>;
 
   if (load.kind !== "ready") {
     return (
-      <div {...props(styles.state)}>
+      <div {...props(text.smRelaxed, styles.state)}>
         <p {...props(styles.message)}>
           {load.kind === "unchanged"
             ? `No ${scope ?? "uncommitted"} changes in ${path}.`
@@ -332,8 +333,6 @@ const styles = create({
     flex: 1,
     padding: space.s6,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingBase,
     textAlign: "center",
   },
   message: {

@@ -529,9 +529,7 @@ function ChatSwitcher({
 
   return (
     <Menu>
-      <MenuTrigger
-        render={<Button size="sm" iconOnly icon="chevron-up-down" aria-label="Switch Chat" />}
-      />
+      <MenuTrigger render={<Button iconOnly icon="chevron-up-down" aria-label="Switch Chat" />} />
       <MenuContent align="end">
         <MenuItem icon="new-chat" onClick={onNewChat}>
           New Chat

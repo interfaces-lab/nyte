@@ -16,16 +16,17 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import type { IconName } from "@nyte-ai/ui/icon";
+import { Badge } from "@nyte-ai/ui/badge";
 import { Button } from "@nyte-ai/ui/button";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { useDefaultBranch, useVcsChanges, useVcsLog } from "./git.ts";
 import type { GitStatus } from "./git.ts";
 import type { GitComparison } from "@nyte-ai/sdk/view";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { menu, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { menu, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { workbenchStyles } from "./workbench.stylex.ts";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { ChangeStats } from "../shared/change-stats.tsx";
 import { ChangesCommitBar, readsWorkingTree } from "./changes-commit-bar.tsx";
 import { useWorkbenchWorkspace } from "./workbench-workspace.tsx";
@@ -112,8 +113,6 @@ const styles = create({
   scopeDetail: {
     maxWidth: 160,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   scopeChevron: { display: "inline-flex", flexShrink: 0, color: role.contentQuaternary },
   scopeMenu: {
@@ -126,12 +125,6 @@ const styles = create({
     minWidth: 0,
     paddingInline: space.s1_5,
     color: role.contentSecondary,
-  },
-  branchTag: {
-    flexShrink: 0,
-    paddingInline: space.s1,
-    borderRadius: radius.indicator,
-    backgroundColor: role.bgMutedTranslucent,
   },
   branchCount: { flexShrink: 0, fontVariantNumeric: "tabular-nums" },
   spacer: { flex: 1, minWidth: 0 },
@@ -180,7 +173,7 @@ function ScopeRadioItem({ option }: { readonly option: ChangesScopeOption }): Re
       meta={
         <>
           {option.detail !== undefined && (
-            <span {...props(truncate, styles.scopeDetail)}>{option.detail}</span>
+            <span {...props(text.sm, truncate, styles.scopeDetail)}>{option.detail}</span>
           )}
           {option.read.kind !== "pending" && (
             <ScopeMeta
@@ -334,8 +327,8 @@ function BranchReadoutChip({ branch }: { readonly branch: BranchReadout }): Reac
     <span aria-label={description} title={description} {...props(text.sm, styles.branch)}>
       <Icon name={branch.kind === "detached" ? "git" : "git-branch"} size="xs" />
       <span {...props(truncate, styles.shrink)}>{branch.label}</span>
-      {branch.kind === "detached" && <span {...props(text.xs, styles.branchTag)}>detached</span>}
-      {branch.kind === "unborn" && <span {...props(text.xs, styles.branchTag)}>no commits</span>}
+      {branch.kind === "detached" && <Badge>detached</Badge>}
+      {branch.kind === "unborn" && <Badge>no commits</Badge>}
       {branch.kind === "attached" && branch.ahead > 0 && (
         <span aria-hidden="true" {...props(styles.branchCount)}>
           ↑{String(branch.ahead)}

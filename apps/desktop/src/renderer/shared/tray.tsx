@@ -5,8 +5,8 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactElement, ReactNode, Ref, RefObject } from "react";
 import { Row } from "@nyte-ai/ui/row";
 import { space } from "@nyte-ai/ui/styles/schema.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
-import { role, shadow, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { role, shadow } from "@nyte-ai/ui/styles/vars.stylex";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
 import { tray } from "../theme/schema.stylex.ts";
 import { TrayCard, TrayStatus } from "./tray-surface.tsx";
@@ -25,8 +25,6 @@ const styles = create({
     backgroundColor: role.bgElevated,
     boxShadow: shadow.shadowMdOutline,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
   },
   available: (height: number) => ({ maxHeight: height }),
   presence: { display: "contents" },
@@ -165,7 +163,12 @@ export function Tray({
               : { opacity: 0, y: 4, scale: 0.99, pointerEvents: "none" }
           }
           transition={reducedMotion ? { duration: 0 } : { duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-          {...props(styles.surface, available !== null && styles.available(available), xstyle)}
+          {...props(
+            text.base,
+            styles.surface,
+            available !== null && styles.available(available),
+            xstyle,
+          )}
           onKeyDown={(event: KeyboardEvent<HTMLElement>) => {
             if (onClose === undefined || event.key !== "Escape" || event.defaultPrevented) return;
             event.preventDefault();

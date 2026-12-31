@@ -1,4 +1,5 @@
 import { Collapsible } from "@nyte-ai/ui/collapsible";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import type { ReactElement, ReactNode } from "react";
 import { debugStyles as styles } from "./debug-panel.stylex.ts";
 
@@ -20,7 +21,7 @@ export function DebugSection({
         : { open: open ?? true, onOpenChange })}
       xstyle={styles.section}
     >
-      <Collapsible.Trigger xstyle={styles.sectionTitle}>
+      <Collapsible.Trigger xstyle={[text.sm, styles.sectionTitle]}>
         <Collapsible.Chevron />
         {title}
       </Collapsible.Trigger>

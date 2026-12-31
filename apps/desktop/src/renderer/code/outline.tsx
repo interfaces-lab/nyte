@@ -5,7 +5,7 @@ import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { Input } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { VirtualList } from "@nyte-ai/ui/virtual-list";
@@ -127,7 +127,7 @@ function Outline({
           <FileTypeIcon path={path} />
           <span {...props(text.sm, truncate, styles.fileName)}>{fileName}</span>
         </div>
-        <span {...props(styles.count)}>{symbols.length}</span>
+        <span {...props(text.sm, styles.count)}>{symbols.length}</span>
       </div>
       {symbols.length > 0 && (
         <div {...props(styles.controls)}>
@@ -180,7 +180,7 @@ function Outline({
                   </Row.Leading>
                   <Row.Label>{symbol.name}</Row.Label>
                   {symbol.detail !== undefined && symbol.detail !== "" && (
-                    <span {...props(truncate, styles.detail)}>{symbol.detail}</span>
+                    <span {...props(text.sm, truncate, styles.detail)}>{symbol.detail}</span>
                   )}
                   <Row.Meta>{symbol.line}</Row.Meta>
                 </Row.Primary>
@@ -226,7 +226,7 @@ const styles = create({
   fileIdentity: {
     display: "flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     flex: 1,
     minWidth: 0,
   },
@@ -237,8 +237,6 @@ const styles = create({
   count: {
     flexShrink: 0,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   controls: {
@@ -258,8 +256,6 @@ const styles = create({
   detail: {
     maxWidth: "40%",
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   empty: {
     margin: 0,

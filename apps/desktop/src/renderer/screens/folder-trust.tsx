@@ -8,7 +8,8 @@ import { create, props } from "@stylexjs/stylex";
 import { useSyncExternalStore } from "react";
 import type { ReactElement } from "react";
 import { Button } from "@nyte-ai/ui/button";
-import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { role } from "@nyte-ai/ui/styles/vars.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { errorMessage } from "../../shared/error-message.ts";
 import { listenerSet } from "../lib/listener-set.ts";
 
@@ -17,15 +18,11 @@ const styles = create({
     gap: space.s3,
     width: "min(460px, calc(100vw - 48px))",
   },
-  title: { lineHeight: type.leadingBase },
   path: {
     padding: `${space.s1_5} ${space.s2_5}`,
     borderRadius: radius.control,
     backgroundColor: role.bgMutedTranslucent,
     color: role.contentSecondary,
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
-    lineHeight: type.leadingCode,
     overflowWrap: "anywhere",
     userSelect: "text",
   },
@@ -126,8 +123,8 @@ export function TrustDialogHost(): ReactElement | null {
   return (
     <Dialog.Root key={asked.path} defaultOpen onOpenChange={(open) => !open && answered()}>
       <Dialog.Popup xstyle={styles.popup}>
-        <Dialog.Title xstyle={styles.title}>Trust Folder</Dialog.Title>
-        <div {...props(styles.path)}>{asked.path}</div>
+        <Dialog.Title>Trust Folder</Dialog.Title>
+        <div {...props(text.code, styles.path)}>{asked.path}</div>
         <Dialog.Description>
           This folder has its own instructions, skills, Codex config, or .nyte/code.json. Trusting
           it gives its instructions to every chat that works here, and lets Nyte run the folder’s

@@ -140,7 +140,9 @@ function stepDetail(step: BrowserStep, facts: ToolFacts): ReactNode {
   }
 
   if (step.tool === "browser_console" || step.tool === "browser_evaluate") {
-    return facts.output === "" ? null : <pre {...props(toolCardStyles.mono)}>{facts.output}</pre>;
+    return facts.output === "" ? null : (
+      <pre {...props(text.code, toolCardStyles.mono)}>{facts.output}</pre>
+    );
   }
 
   const shots = step.call.images;

@@ -13,8 +13,6 @@ import type { Slot } from "./page.tsx";
 
 type Showing = "app" | "steps" | "preview" | "opening";
 
-const PREVIEW_CORNER = 12;
-
 const LIGHT = 14;
 
 const LIGHT_PITCH = 23;
@@ -109,7 +107,8 @@ const styles = create({
   hidden: { visibility: "hidden" },
   placed: (x: number, y: number, scale: number) => ({
     overflow: "clip",
-    borderRadius: `${String(PREVIEW_CORNER / scale)}px`,
+    // oxlint-disable-next-line nyte-design/radius-scale -- the preview is drawn scaled, so its corner is divided by the scale to land on radius.card
+    borderRadius: `calc(${radius.card} / ${String(scale)})`,
     transform: `translate(${String(x)}px, ${String(y)}px) scale(${String(scale)})`,
     pointerEvents: "none",
   }),

@@ -69,6 +69,7 @@ export function ComposerChipView({
     <span
       data-composer-chip={reference.kind}
       {...props(
+        text.base,
         reference.kind === "skill" ? intent.warning : intent.primary,
         composerStyles.mentionChip,
         onRemove !== undefined && composerStyles.mentionChipRemovable,

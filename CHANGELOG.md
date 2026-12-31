@@ -74,6 +74,10 @@
 - Renaming or moving a file in the explorer, in the Editor tab and in Nyte Code, asks first when other files refer to it: **Update Imports** changes them, **Rename Only** or **Move Only** leaves them as they are, and Cancel leaves everything where it was. A move that changes no other file is made without asking. **Don't ask again** keeps the answer in **Update Imports on File Move** in Settings › Nyte Server, which is Ask, Always or Never. When a language server can't be asked, such as one that failed to start, the question names what wasn't checked; with Never the file moves without asking. Agents' moves always update imports.
 - Dragging several files that one file imports, or that import each other, moves them all after one **Update Imports**. The second file stayed where it was, with an error.
 - The Editor tab and Nyte Code open, edit and save text files up to 32 MB. The previous limit was 8 MB.
+- A pane casts its shadow on every side. With the comfortable pane style, the shadow of a chat pane and of an editor pane in Nyte Code was cut off at the pane's edge, and showed only in its corners.
+- Every button, menu, toggle and text field in Settings and in the composer is a pill, with a little more room at each end, as are controls that float over a chat, such as Scroll to Bottom. The workbench, toolbars and dialogs keep rounded corners, also a dialog opened from Settings. The pickers on Settings › Usage, such as the range, are toggle groups like Mode in Appearance.
+- In Settings › Usage, a share bar or cache marker without a model's colour is the grey of the swatch beside it, and a plan-limit bar is drawn in the strong colour of other meters. Legend swatches are round.
+- The Recommended label in Settings › Models, and the detached and no-commits labels beside the branch in Changes, are badges. The selected theme thumbnail and colour dot in Settings › Appearance have an accent ring.
 - **Settings › Frontend** opens chat windows from a build folder or a local development server. **Help › Frontend › Restore Default Frontend** works even when the custom page cannot load.
 
 ### iPhone

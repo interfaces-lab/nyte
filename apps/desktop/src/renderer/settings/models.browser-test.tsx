@@ -2,6 +2,7 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import type { ModelsProvider, SettingsSetting } from "@nyte-ai/sdk/server";
 import { toModelCatalog } from "@nyte-ai/sdk/view";
 import { applyDisplayMode } from "@nyte-ai/ui/appearance";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { createRoot } from "react-dom/client";
@@ -101,12 +102,11 @@ async function takeShot(name: string): Promise<void> {
 }
 
 function look(control: Element) {
-  const { backgroundColor, borderRadius, boxShadow, color } = getComputedStyle(control);
+  const { backgroundColor, boxShadow, color } = getComputedStyle(control);
   const { height } = control.getBoundingClientRect();
 
   return {
     name: control.getAttribute("aria-label") ?? control.textContent.trim(),
-    round: Number.parseFloat(borderRadius) >= height / 2,
     paint: [backgroundColor, boxShadow, color, String(height)].join(" / "),
   };
 }
@@ -121,14 +121,16 @@ export async function run(): Promise<string> {
   try {
     applyDisplayMode("dark");
     root.render(
-      <div {...props(settingsStyles.contentInner)}>
-        <ModelsSettings
-          connection={connection}
-          catalog={catalog}
-          catalogError={undefined}
-          settings={settings}
-        />
-      </div>,
+      <ControlScope shape="pill" size="md">
+        <div {...props(settingsStyles.contentInner)}>
+          <ModelsSettings
+            connection={connection}
+            catalog={catalog}
+            catalogError={undefined}
+            settings={settings}
+          />
+        </div>
+      </ControlScope>,
     );
     while (document.querySelector('[data-slot="select-trigger"]') === null) await nextFrame();
     await nextFrame();

@@ -3,7 +3,7 @@ import type { WorkspaceRepository } from "@nyte-ai/sdk/server";
 import { Button } from "@nyte-ai/ui/button";
 import { Icon } from "@nyte-ai/ui/icon";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -283,7 +283,7 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: space.s2,
+    gap: gap.controls,
     flexShrink: 0,
     height: control.heightSm,
     paddingInline: space.s2_5,
@@ -302,7 +302,7 @@ const styles = create({
   problems: {
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     fontVariantNumeric: "tabular-nums",
   },
   problemMetric: {
@@ -316,7 +316,7 @@ const styles = create({
   },
   testsTinted: { color: role.contentAccent },
   problemAccent: {
-    color: role.strokeAccent,
+    color: role.contentAccent,
   },
   tabular: {
     fontVariantNumeric: "tabular-nums",

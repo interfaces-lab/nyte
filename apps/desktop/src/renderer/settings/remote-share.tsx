@@ -9,12 +9,10 @@ export function CopyButton({
   label,
   value,
   text = "Copy",
-  pill = false,
 }: {
   readonly label: string;
   readonly value: string;
   readonly text?: string;
-  readonly pill?: boolean;
 }): ReactElement {
   const [copied, setCopied] = useState(false);
 
@@ -22,7 +20,6 @@ export function CopyButton({
     <>
       <Button
         variant="outline"
-        pill={pill}
         icon={copied ? "checkmark" : "copy"}
         onClick={() => {
           void navigator.clipboard.writeText(value).then(

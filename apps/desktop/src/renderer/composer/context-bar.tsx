@@ -20,7 +20,7 @@ import {
   MenuTrigger,
 } from "@nyte-ai/ui/menu";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { toast } from "@nyte-ai/ui/toast";
 import { props } from "@stylexjs/stylex";
 import { useState } from "react";
@@ -60,7 +60,7 @@ function ContextChipButton({
   ...rest
 }: Omit<
   ButtonProps,
-  "size" | "variant" | "icon" | "iconOnly" | "pill" | "children" | "aria-label" | "xstyle"
+  "size" | "variant" | "icon" | "iconOnly" | "children" | "aria-label" | "xstyle"
 > & {
   readonly size: ContextBarSize;
   readonly icon?: IconName;
@@ -415,7 +415,7 @@ export function ComposerFooterBar({
   readonly context?: ChatContext;
 }): ReactElement {
   return (
-    <div data-composer-footer="" {...props(contextBarStyles.footer)}>
+    <div data-composer-footer="" {...props(text.smRelaxed, contextBarStyles.footer)}>
       <BranchMenu connection={connection} repository={repository} size="xs" />
       <MachineMenu connection={connection} size="xs" />
       {context !== undefined && <ContextMeter context={context} />}
