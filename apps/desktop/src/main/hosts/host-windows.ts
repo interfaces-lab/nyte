@@ -26,7 +26,7 @@ export interface HostWindowsPorts {
 }
 
 export interface HostWindows {
-  proxies(): readonly ServerRoute["proxy"][];
+  proxy(origin: string): ServerRoute["proxy"] | undefined;
   /** The origin of the server a window shows, and this machine's without a window. */
   readonly findOrigin: (window?: BrowserWindow) => string | undefined;
   readonly showsHere: (window: BrowserWindow) => boolean;
@@ -66,8 +66,7 @@ export function hostWindows(ports: HostWindowsPorts): HostWindows {
 
   const here = (): string | undefined => URL.parse(ports.here() ?? "")?.origin;
 
-  const proxies = () =>
-    local === undefined || hosts === undefined ? [] : [local, ...hosts.proxies()];
+  const proxy = (origin: string) => (origin === local?.origin ? local : hosts?.at(origin)?.proxy);
 
   const findOrigin = (window?: BrowserWindow): string | undefined =>
     (window === undefined ? undefined : origins.get(window)) ?? here();
@@ -105,7 +104,7 @@ export function hostWindows(ports: HostWindowsPorts): HostWindows {
   };
 
   return {
-    proxies,
+    proxy,
     findOrigin,
     loadPage,
     settingsOrigin: () => settingsAt ?? here(),
@@ -164,17 +163,16 @@ export function hostWindows(ports: HostWindowsPorts): HostWindows {
       if (chat !== undefined) window.webContents.send(SHELL_CHANNELS.onNotificationClick, chat);
     },
     start({ hostsFile, renderers, here: route }) {
-      const running = startHosts({
+      hosts = startHosts({
         store: fileHostStore(hostsFile),
         portFolder: join(app.getPath("userData"), "host-ports"),
         renderers,
         changed: (list) => broadcast(HOSTS_CHANNELS.onChange, list),
       });
 
-      hosts = running;
       unregister = registerHostVerbs({ hosts, here: route, show, removed });
       local = route().proxy;
-      installProxyCredential(session.defaultSession.webRequest, proxies);
+      installProxyCredential(session.defaultSession.webRequest, (origin) => proxy(origin)?.token);
     },
     stop() {
       unregister?.();

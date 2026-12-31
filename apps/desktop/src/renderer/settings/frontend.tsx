@@ -32,6 +32,7 @@ function FrontendChoices({ current }: { readonly current: ShellFrontend }): Reac
   const address = useId();
   const error = useId();
   const [url, setUrl] = useState(current.kind === "server" ? current.url : "");
+  const server = url.trim();
   const [problem, setProblem] = useState<string>();
   const change = useMutation({
     mutationFn: async (choice: Choice) => {
@@ -51,9 +52,7 @@ function FrontendChoices({ current }: { readonly current: ShellFrontend }): Reac
     );
   const invalid = change.variables?.kind === "server" && failure !== undefined;
   const disabled =
-    change.isPending ||
-    url.trim() === "" ||
-    (current.kind === "server" && current.url === url.trim());
+    change.isPending || server === "" || (current.kind === "server" && current.url === server);
 
   return (
     <>
@@ -99,7 +98,7 @@ function FrontendChoices({ current }: { readonly current: ShellFrontend }): Reac
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              change.mutate({ kind: "server", url: url.trim() });
+              change.mutate({ kind: "server", url: server });
             }}
           >
             <Stack direction="row" align="center">
@@ -113,9 +112,9 @@ function FrontendChoices({ current }: { readonly current: ShellFrontend }): Reac
                 disabled={change.isPending}
                 state={invalid ? "invalid" : "default"}
                 aria-describedby={invalid ? error : undefined}
-                onChange={(event) => {
+                onValueChange={(value) => {
                   setProblem(undefined);
-                  setUrl(event.currentTarget.value);
+                  setUrl(value);
                 }}
               />
               <Button type="submit" variant="outline" pill disabled={disabled}>
@@ -130,12 +129,6 @@ function FrontendChoices({ current }: { readonly current: ShellFrontend }): Reac
 }
 
 function sourceName(current: ShellFrontend): string {
-  switch (current.kind) {
-    case "default":
-      return "Default frontend";
-    case "build":
-      return current.folder;
-    case "server":
-      return current.url;
-  }
+  if (current.kind === "default") return "Default frontend";
+  return current.kind === "build" ? current.folder : current.url;
 }

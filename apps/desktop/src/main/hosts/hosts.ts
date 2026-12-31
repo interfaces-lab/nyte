@@ -26,7 +26,6 @@ export interface Hosts {
   route(id: string): Promise<HostRoute>;
   /** The host whose origin a page has, among those started. */
   at(origin: string | undefined): HostRoute | undefined;
-  proxies(): readonly LocalProxyHandle[];
   pair(link: string, step: (step: PairingStep) => void, signal: AbortSignal): Promise<PairingEnd>;
   /** Forgets the host and answers with the origin its windows had, if it was started. */
   remove(id: string): Promise<string | undefined>;
@@ -143,8 +142,7 @@ export function startHosts({ store, portFolder, renderers, changed }: HostsOptio
 
       return starting;
     },
-    at: (origin) => [...running.values()].find(({ proxy }) => proxy.origin === origin),
-    proxies: () => [...running.values()].map(({ proxy }) => proxy),
+    at: (origin) => running.values().find(({ proxy }) => proxy.origin === origin),
     async pair(text, step, signal) {
       let link;
 

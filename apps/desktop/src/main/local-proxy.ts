@@ -62,9 +62,10 @@ function sameToken(candidate: string, expected: Buffer): boolean {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+/** Sends a session's credential only to the proxy for the requesting origin. */
 export function installProxyCredential(
   webRequest: Pick<Electron.WebRequest, "onBeforeSendHeaders">,
-  proxies: () => readonly Pick<LocalProxyHandle, "origin" | "token">[],
+  tokenFor: (origin: string) => string | undefined,
 ): void {
   webRequest.onBeforeSendHeaders(({ url, initiatorOrigin, requestHeaders }, callback) => {
     const target = URL.parse(url);
@@ -72,17 +73,15 @@ export function installProxyCredential(
       target?.protocol === "http:" || target?.protocol === "ws:"
         ? target.origin.replace(/^ws:/u, "http:")
         : undefined;
-    const proxy = proxies().find((candidate) => candidate.origin === origin);
 
     for (const name of Object.keys(requestHeaders)) {
       if (name.toLowerCase() === CREDENTIAL_HEADER) delete requestHeaders[name];
     }
 
-    if (
-      proxy !== undefined &&
-      (initiatorOrigin === undefined || initiatorOrigin === proxy.origin)
-    ) {
-      requestHeaders[CREDENTIAL_HEADER] = proxy.token;
+    if (origin !== undefined && (initiatorOrigin === undefined || initiatorOrigin === origin)) {
+      const token = tokenFor(origin);
+
+      if (token !== undefined) requestHeaders[CREDENTIAL_HEADER] = token;
     }
 
     callback({ requestHeaders });
@@ -309,7 +308,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
   server.on("upgrade", (req, socket, head) => {
     const renderer = authorized(req);
 
-    if (req.headers.origin !== expectedOrigin || renderer === undefined) {
+    if (req.headers.origin === undefined || renderer === undefined) {
       rejectSocket(socket);
 
       return;

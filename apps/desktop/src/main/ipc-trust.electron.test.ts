@@ -57,7 +57,6 @@ function everyVerb() {
         list: () => [],
         route: asked.routeToHost,
         at: () => undefined,
-        proxies: () => [],
         pair: asked.pairHost,
         remove: asked.removeHost,
         stop: () => undefined,

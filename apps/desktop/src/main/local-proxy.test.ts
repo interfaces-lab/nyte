@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { SPLASH_MARKUP } from "../shared/splash.ts";
 import { installProxyCredential, startLocalProxy as start } from "./local-proxy.ts";
-import type { LocalProxySettings, ServerPlace } from "./local-proxy.ts";
+import type { LocalProxySettings, Renderer, ServerPlace } from "./local-proxy.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -154,7 +154,7 @@ describe("installProxyCredential", () => {
           if (typeof listener === "function") onSend = listener;
         },
       },
-      () => [{ origin, token }],
+      (target) => (target === origin ? token : undefined),
     );
 
     expect(onSend).toBeDefined();
@@ -202,13 +202,7 @@ describe("startLocalProxy", () => {
     writeFileSync(join(folder, "index.html"), "Custom");
     writeFileSync(join(folder, "assets", "main file.js"), "export {}");
     symlinkSync(join(upstream.dir, "index.html"), join(folder, "outside.html"));
-    let selected: LocalProxySettings["renderers"]["custom"];
-    const renderers: LocalProxySettings["renderers"] = {
-      bundled,
-      get custom() {
-        return selected;
-      },
-    };
+    const renderers: { bundled: Renderer; custom?: Renderer } = { bundled };
     const proxy = await startLocalProxy({ socketPath: upstream.socketPath, renderers });
 
     cleanups.push(() => proxy.close());
@@ -216,7 +210,7 @@ describe("startLocalProxy", () => {
       fetch(proxy.origin + path, { headers: { "x-nyte-shell-token": token } });
 
     expect((await read("/")).status).toBe(403);
-    selected = { kind: "build", folder };
+    renderers.custom = { kind: "build", folder };
     expect(await (await read("/", proxy.token)).text()).toBe("Nyte");
     expect(await (await read("/")).text()).toBe("Custom");
     expect(await (await read("/chats/one")).text()).toBe("Custom");
@@ -243,7 +237,7 @@ describe("startLocalProxy", () => {
     expect(await missing.text()).toContain("Restore Default Frontend");
     writeFileSync(join(folder, "index.html"), "Rebuilt");
     expect(await (await read("/")).text()).toBe("Rebuilt");
-    selected = undefined;
+    renderers.custom = undefined;
     expect((await read("/api/help")).status).toBe(403);
     expect(await (await read("/", proxy.token)).text()).toBe("Nyte");
   });

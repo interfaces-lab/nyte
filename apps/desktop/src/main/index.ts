@@ -168,7 +168,7 @@ else app.exit(0);
 
 const frontend = desktopFrontend({
   path: join(app.getPath("userData"), "frontend.json"),
-  proxies: () => servers.proxies(),
+  tokenFor: (origin) => servers.proxy(origin)?.customToken,
   windows: appWindows,
   origin: (window) => servers.findOrigin(window),
   open: (origin, bounds) => createWindow(undefined, origin, undefined, bounds),
