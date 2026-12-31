@@ -18,7 +18,7 @@ const TOOLS: ExtensionsTool[] = [
   { name: "codemode_only", description: "For scripts.", input: {}, exposure: "code" },
 ];
 
-const writer = { locate: async () => ({ call: "call_1" }) };
+const writer = { locate: async () => ({ kind: "call" as const, id: "call_1" }) };
 
 async function connect(url: string, token: string): Promise<Client> {
   const client = new Client({ name: "an-agent", version: "1" });
@@ -69,7 +69,9 @@ test("an agent is offered only the tools it lacks, calls require the token, and 
         client.callTool({ name: "delegate", arguments: { task: "look" } }),
       ),
     ).toMatchObject({ isError: false, content: [{ type: "text", text: "handed over" }] });
-    expect(ran).toEqual([{ name: "delegate", input: { task: "look" }, place: { call: "call_1" } }]);
+    expect(ran).toEqual([
+      { name: "delegate", input: { task: "look" }, place: { kind: "call", id: "call_1" } },
+    ]);
     expect(tools.takeEdits()).toEqual([{ path: "a.txt", new_text: "a" }]);
     expect(tools.takeEdits()).toEqual([]);
 

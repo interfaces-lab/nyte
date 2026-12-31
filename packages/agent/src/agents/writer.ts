@@ -1,5 +1,4 @@
 import { randomUUIDv7 } from "node:crypto";
-import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { ServerError } from "@nyte-ai/sdk/server";
 import type {
@@ -14,6 +13,7 @@ import type { ToolPlace, Turn } from "../turn.ts";
 import { TOOLS_SERVER_NAME } from "./tools.ts";
 import type { AgentTools } from "./tools.ts";
 
+/** The tool name and input shown in a chat. */
 export interface AgentCall {
   readonly name: string;
   readonly input?: ApiJSONObject;
@@ -23,6 +23,7 @@ interface AgentTool extends AgentCall {
   readonly id: string;
 }
 
+/** Output and edits to save together with a tool call. */
 export interface AgentToolResult {
   readonly text: string;
   readonly outcome?: ChatsOutcome;
@@ -31,13 +32,10 @@ export interface AgentToolResult {
   readonly child?: Promise<IdChat | undefined>;
 }
 
+/** Run operations used to publish and save an agent's work. */
 export type AgentWriterTurn = Pick<Turn, "progress" | "append" | "result" | "compact" | "spend">;
 
-export interface AgentWriterOptions {
-  readonly tools?: Pick<AgentTools, "names" | "takeEdits">;
-  readonly textOnly?: boolean;
-}
-
+/** Receives live fragments and commits messages and tool results in order. */
 export interface AgentWriter {
   text(delta: string): void;
   thinking(delta: string): void;
@@ -59,238 +57,215 @@ interface BufferedPart {
   text: string;
 }
 
-interface InFlightTool {
-  name: string;
-  input: ApiJSONObject | undefined;
+interface InFlightTool extends AgentCall {
   served: boolean;
-  lastEmittedSignature: string;
+  located: boolean;
 }
 
 const NYTE_TOOL = new RegExp(`^(?:mcp_+)?${TOOLS_SERVER_NAME}[_.:/-]+(.+)$`, "u");
-const LOCATE_EVERY_MS = 20;
-const LOCATE_TRIES = 50;
-const MISSING_TOOL_RESULT_MESSAGE = "The agent ended the turn without a result for this tool.";
-function nyteToolName(name: string, offered?: ReadonlySet<string>): string | undefined {
-  const tool = NYTE_TOOL.exec(name)?.[1];
+const LOCATE_MS = 1000;
 
-  return tool !== undefined && offered?.has(tool) !== false ? tool : undefined;
-}
+/** Saves each call with its result before writing the next message. */
+export function agentWriter(
+  turn: AgentWriterTurn,
+  { tools }: { tools?: Pick<AgentTools, "names" | "takeEdits"> } = {},
+): AgentWriter {
+  const calls = new Map<string, InFlightTool>();
+  const waiting = new Set<(event: "tool" | "end") => void>();
+  const buffer: BufferedPart[] = [];
+  let usage: StoreUsage | undefined;
+  let writes = Promise.resolve();
+  let failure: Error | undefined;
 
-export function agentWriter(turn: AgentWriterTurn, options: AgentWriterOptions = {}): AgentWriter {
-  const { tools, textOnly = false } = options;
-  const inFlightTools = new Map<string, InFlightTool>();
-  const located = new Set<string>();
-  let bufferedParts: BufferedPart[] = [];
-  let pendingUsage: StoreUsage | undefined;
-  let writeQueue = Promise.resolve();
-  let firstWriteError: unknown;
-
-  const enqueueWrite = (task: () => Promise<unknown>): void => {
-    writeQueue = writeQueue.then(async () => {
-      if (firstWriteError !== undefined) return;
-
+  function enqueue(write: () => Promise<unknown>) {
+    writes = writes.then(async () => {
+      if (failure) return;
       try {
-        await task();
+        await write();
       } catch (error) {
-        firstWriteError = error;
+        failure =
+          error instanceof Error
+            ? error
+            : new Error("A write to the run was refused.", { cause: error });
       }
     });
-  };
+  }
 
-  const appendBufferedDelta = (type: BufferedPart["type"], delta: string): void => {
-    if (delta === "") return;
-    let last = bufferedParts.at(-1);
-
-    if (last?.type !== type) {
-      last = { type, item: `${type}_${randomUUIDv7()}`, text: "" };
-      bufferedParts.push(last);
+  function append(call?: { id: string; result: AgentToolResult }) {
+    const parts: ChatsPart[] = [];
+    const shown: string[] = [];
+    for (const { item, type, text } of buffer) {
+      shown.push(item);
+      if (text.trim()) parts.push({ type, text });
     }
-
-    last.text += delta;
-    turn.progress(last.item, type, delta);
-  };
-
-  const drainBufferedParts = (): { readonly parts: ChatsPart[]; readonly shown: string[] } => {
-    const parts = bufferedParts
-      .filter((part) => part.text.trim() !== "")
-      .map((part): ChatsPart => ({ type: part.type, text: part.text }));
-    const shown = bufferedParts.map((part) => part.item);
-
-    bufferedParts = [];
-
-    return { parts, shown };
-  };
-
-  const drainPendingUsage = (): StoreUsage | undefined => {
-    const usage = pendingUsage;
-
-    pendingUsage = undefined;
-
-    return usage;
-  };
-
-  const commitToolResult = (id: string, result: AgentToolResult): void => {
-    if (textOnly) return;
-    const existingTool = inFlightTools.get(id);
-
-    inFlightTools.delete(id);
-    const nyteEdits = existingTool?.served === true ? (tools?.takeEdits() ?? []) : [];
-    const edits = [...(result.edits ?? []), ...nyteEdits];
-    const call: ChatsPart = {
-      type: "tool_call",
-      id,
-      name: existingTool?.name ?? "tool",
-      input: existingTool?.input ?? {},
-    };
-    const { parts, shown } = drainBufferedParts();
-    const usage = drainPendingUsage();
-
-    enqueueWrite(async () => {
-      const child = await result.child;
-
-      await turn.append([...parts, call], usage, [...shown, id]);
+    buffer.length = 0;
+    let edits: ChatsWrite[] | undefined;
+    if (call) {
+      const { id, result } = call;
+      const tool = calls.get(id);
+      calls.delete(id);
+      const added = tool?.served && tools ? tools.takeEdits() : [];
+      edits = [...(result.edits ?? []), ...added];
+      parts.push({ type: "tool_call", id, name: tool?.name ?? "tool", input: tool?.input ?? {} });
+      shown.push(id);
+    }
+    if (!parts.length) return;
+    const spent = usage;
+    usage = undefined;
+    enqueue(async () => {
+      const child = await call?.result.child;
+      await turn.append(parts, spent, shown);
+      if (!call) return;
+      const { text, outcome } = call.result;
       await turn.result({
-        call: id,
-        text: result.text,
-        outcome: result.outcome,
-        edits: edits.length === 0 ? undefined : edits,
+        call: call.id,
+        text,
+        outcome,
         child,
+        edits: edits?.length ? edits : undefined,
       });
     });
-  };
+  }
 
-  const flush = async (): Promise<void> => {
-    if (textOnly) {
-      await writeQueue;
+  async function flush() {
+    do {
+      if (buffer.length) append();
+      await writes;
+    } while (buffer.length);
+  }
 
-      return;
-    }
-    for (;;) {
-      const { parts, shown } = drainBufferedParts();
-
-      if (parts.length > 0) {
-        const usage = drainPendingUsage();
-
-        enqueueWrite(() => turn.append(parts, usage, shown));
+  function match(name: string, input: ApiJSONObject): ToolPlace | undefined {
+    let parent: string | undefined;
+    for (const [id, tool] of calls) {
+      if (!tool.located && tool.name === name && isDeepStrictEqual(tool.input, input)) {
+        tool.located = true;
+        return { kind: "call", id };
       }
-      await writeQueue;
-      if (bufferedParts.length === 0) return;
+      if (tool.name === "codemode") parent = id;
     }
-  };
+    return parent === undefined ? undefined : { kind: "parent", id: parent };
+  }
 
   return {
-    text: (delta) => appendBufferedDelta("text", delta),
-    thinking: (delta) => appendBufferedDelta("thinking", delta),
-
+    ...bufferText(turn, buffer),
     tool(call) {
-      if (textOnly) return;
-      const existingTool = inFlightTools.get(call.id);
-      const served = nyteToolName(call.name, tools?.names);
-      const nextTool: InFlightTool = {
-        name: served ?? (call.name === "" ? (existingTool?.name ?? "tool") : call.name),
-        input: call.input ?? existingTool?.input,
-        served: served !== undefined || existingTool?.served === true,
-        lastEmittedSignature: existingTool?.lastEmittedSignature ?? "",
-      };
-      const nextSignature = JSON.stringify([nextTool.name, nextTool.input]);
-
-      inFlightTools.set(call.id, nextTool);
-      if (nextSignature === nextTool.lastEmittedSignature) return;
-      nextTool.lastEmittedSignature = nextSignature;
-      turn.progress(call.id, "tool", "", { name: nextTool.name, input: nextTool.input });
-    },
-
-    toolOutput(id, delta) {
-      if (!textOnly && delta !== "" && inFlightTools.has(id)) turn.progress(id, "tool", delta);
-    },
-
-    toolResult: commitToolResult,
-
-    // WARNING: An agent's call can reach the MCP server before the agent says it made it, so this waits a moment for the call to show up.
-    async locate(name, input) {
-      for (let tries = 0; tries < LOCATE_TRIES; tries++) {
-        const running = [...inFlightTools];
-        const [call] =
-          running.find(
-            ([id, tool]) =>
-              !located.has(id) && tool.name === name && isDeepStrictEqual(tool.input, input),
-          ) ?? [];
-
-        if (call !== undefined) {
-          located.add(call);
-
-          return { call };
-        }
-        const [parent] = running.findLast(([, tool]) => tool.name === "codemode") ?? [];
-
-        if (parent !== undefined) return { parent };
-        await sleep(LOCATE_EVERY_MS);
+      const { id } = call;
+      const previous = calls.get(id);
+      const candidate = NYTE_TOOL.exec(call.name)?.[1];
+      const served = candidate !== undefined && tools?.names.has(candidate) !== false;
+      const name = served ? candidate : call.name || previous?.name || "tool";
+      const input = call.input ?? previous?.input;
+      if (previous?.name === name && isDeepStrictEqual(previous.input, input)) {
+        previous.served ||= served;
+        return;
       }
-
-      return undefined;
+      calls.set(id, {
+        name,
+        input,
+        served: served || !!previous?.served,
+        located: !!previous?.located,
+      });
+      turn.progress(id, "tool", "", { name, input });
+      for (const check of waiting) check("tool");
     },
+    toolOutput(id, delta) {
+      if (delta && calls.has(id)) turn.progress(id, "tool", delta);
+    },
+    toolResult: (id, result) => append({ id, result }),
 
-    compact(summary) {
-      if (textOnly) return;
-      const trimmed = summary.trim();
-
-      if (trimmed === "") return;
-      const { parts, shown } = drainBufferedParts();
-      const usage = parts.length > 0 ? drainPendingUsage() : undefined;
-
-      enqueueWrite(async () => {
-        if (parts.length > 0) await turn.append(parts, usage, shown);
-        await turn.compact(trimmed);
+    // WARNING: The MCP request can arrive before the agent announces the corresponding call.
+    async locate(name, input) {
+      const found = match(name, input);
+      if (found) return found;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => check("end"), LOCATE_MS);
+        function check(event: "tool" | "end") {
+          const place = match(name, input);
+          if (!place && event !== "end") return;
+          clearTimeout(timer);
+          waiting.delete(check);
+          resolve(place);
+        }
+        waiting.add(check);
       });
     },
-
-    usage(usage) {
-      pendingUsage = addUsage(pendingUsage, usage);
+    compact(summary) {
+      const text = summary.trim();
+      if (!text) return;
+      append();
+      enqueue(() => turn.compact(text));
     },
+    usage(next) {
+      usage = addUsage(usage, next);
+    },
+    flush,
+    async finish() {
+      for (const check of waiting) check("end");
+      for (const id of calls.keys()) {
+        append({
+          id,
+          result: {
+            text: "The agent ended the turn without a result for this tool.",
+            outcome: "unknown",
+          },
+        });
+      }
+      await flush();
+      const unsaid = usage;
+      usage = undefined;
+      if (unsaid) enqueue(() => turn.spend(unsaid));
+      await writes;
+      if (failure && !(failure instanceof ServerError && failure.code === "ended")) throw failure;
+    },
+  };
+}
 
+/** Collects a compaction's text without recording its intermediate tools or usage. */
+export function summaryWriter(turn: Pick<Turn, "progress">): AgentWriter {
+  const buffer: BufferedPart[] = [];
+  return {
+    ...bufferText(turn, buffer),
+    tool() {},
+    toolOutput() {},
+    toolResult() {},
+    async locate() {
+      return undefined;
+    },
+    compact() {},
+    usage() {},
+    async flush() {},
+    async finish() {
+      buffer.length = 0;
+    },
+  };
+}
+
+function bufferText(turn: Pick<Turn, "progress">, buffer: BufferedPart[]) {
+  function push(type: BufferedPart["type"], delta: string) {
+    if (!delta) return;
+    let last = buffer.at(-1);
+    if (last?.type !== type) {
+      last = { type, item: `${type}_${randomUUIDv7()}`, text: "" };
+      buffer.push(last);
+    }
+    last.text += delta;
+    turn.progress(last.item, type, delta);
+  }
+  return {
+    text: (delta: string) => push("text", delta),
+    thinking: (delta: string) => push("thinking", delta),
     takeText() {
-      const text = bufferedParts
+      const text = buffer
         .filter((part) => part.type === "text")
         .map((part) => part.text)
         .join("");
-
-      bufferedParts = [];
-
+      buffer.length = 0;
       return text;
-    },
-
-    flush,
-
-    async finish() {
-      if (textOnly) {
-        bufferedParts = [];
-        await writeQueue;
-
-        return;
-      }
-
-      for (const id of inFlightTools.keys()) {
-        commitToolResult(id, { text: MISSING_TOOL_RESULT_MESSAGE, outcome: "unknown" });
-      }
-
-      void flush();
-      const unsaid = drainPendingUsage();
-
-      if (unsaid !== undefined) enqueueWrite(() => turn.spend(unsaid));
-      await writeQueue;
-
-      if (
-        firstWriteError !== undefined &&
-        !(firstWriteError instanceof ServerError && firstWriteError.code === "ended")
-      ) {
-        throw firstWriteError instanceof Error
-          ? firstWriteError
-          : new Error("A write to the run was refused.");
-      }
     },
   };
 }
 
+/** Sums only the usage fields that at least one report includes. */
 export function addUsage(base: StoreUsage | undefined, next: StoreUsage): StoreUsage {
   const sum = (left: number | undefined, right: number | undefined): number | undefined =>
     left === undefined && right === undefined ? undefined : (left ?? 0) + (right ?? 0);

@@ -109,7 +109,7 @@ function cutOffChat() {
       const harness: Harness = {
         id: "fake",
         name: "Fake",
-        detect: async () => ({ models: [{ id: "m", name: "M", images: true }] }),
+        detect: async () => ({ kind: "ready", models: [{ id: "m", name: "M", images: true }] }),
         async open({ signal }) {
           if (agent.open !== undefined) {
             await Promise.race([

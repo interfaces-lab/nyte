@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "vitest";
 import { SERVER_START_MS, startServer } from "@nyte-ai/sdk/server/testing";
@@ -9,9 +8,11 @@ import { codeExtension } from "../src/extensions/code.ts";
 test(
   "the skill for nyte code is short, and nyte has each command and option it names",
   async () => {
-    const folder = mkdtempSync(join(tmpdir(), "nyte-code-skill-"));
     const running = await startServer();
-    const nyte = join(dirname(running.socket), "bin", "nyte");
+    const server = dirname(running.socket);
+    const home = dirname(server);
+    const folder = join(home, "skill");
+    const nyte = join(server, "bin", "nyte");
 
     try {
       codeExtension(folder);
@@ -23,7 +24,8 @@ test(
 
       for (const { groups } of named) {
         const command = groups?.["command"] ?? "";
-        const help = execFileSync(nyte, [...command.split(" "), "--help"], { encoding: "utf8" });
+        const args = [...command.split(" "), "--home", home, "--help"];
+        const help = execFileSync(nyte, args, { encoding: "utf8" });
 
         expect(help).toContain(`Usage: nyte ${command} `);
         for (const [option] of (groups?.["rest"] ?? "").matchAll(/--[a-z]+/gu)) {
@@ -32,7 +34,6 @@ test(
       }
     } finally {
       await running.stop();
-      rmSync(folder, { recursive: true, force: true });
     }
   },
   SERVER_START_MS,

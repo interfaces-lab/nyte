@@ -32,10 +32,12 @@ import type { ThreadView } from "./codex-threads.ts";
 import { agentQuestion, askQuestions, classifyRunError, promptUser } from "./harness.ts";
 import { CODEX_CLI } from "./installation.ts";
 
+/** The optional executable path for the Codex app server. */
 export interface CodexOptions {
   readonly executable?: string;
 }
 
+/** Approval settings sent when opening a thread and starting a turn. */
 export const FULL_ACCESS_APPROVALS = {
   granular: {
     sandbox_approval: false,
@@ -74,6 +76,7 @@ const CODEX_FAILURES: Readonly<Record<string, StoreFailure>> = {
   responseStreamDisconnected: "network",
 };
 
+/** Lists models and runs threads through the Codex app server. */
 export function codex(options: CodexOptions = {}): Harness {
   let limits: Json = {};
 
@@ -110,7 +113,7 @@ export function codex(options: CodexOptions = {}): Harness {
       const { env, signal } = asked;
       const command = findExecutable(options.executable ?? "codex", env);
 
-      if (command === undefined) return { unavailableReason: NOT_INSTALLED };
+      if (command === undefined) return { kind: "unavailable", unavailableReason: NOT_INSTALLED };
 
       return probe(command, asked, async (rpcProcess) => {
         const account = record(
@@ -119,13 +122,13 @@ export function codex(options: CodexOptions = {}): Harness {
         const requiresAuth = account?.["requiresOpenaiAuth"] !== false;
 
         if (requiresAuth && record(account?.["account"]) === undefined) {
-          return { unavailableReason: SIGNED_OUT, signedOut: true };
+          return { kind: "signed_out", unavailableReason: SIGNED_OUT };
         }
         const models = await listModels(rpcProcess, signal);
 
         limits = await readLimits(rpcProcess, signal);
 
-        return { models, limits: readCodexLimits(limits) };
+        return { kind: "ready", models, limits: readCodexLimits(limits) };
       });
     },
 
@@ -306,13 +309,17 @@ function formatPromptInput(prompt: AgentPrompt): unknown[] {
   ];
 }
 
+type TurnRequest =
+  | { kind: "prompt"; input: AgentPrompt }
+  | { kind: "summary"; instructions: string }
+  | { kind: "compact" };
+
 interface ActiveTurn {
   readonly sink: TurnSink;
   readonly view: ThreadView;
   readonly completion: PromiseWithResolvers<void>;
   readonly turnIdDeferred: PromiseWithResolvers<string>;
   turnId: string | undefined;
-  interrupted: boolean;
   lastError: Json | undefined;
 }
 
@@ -442,23 +449,17 @@ async function startSession(
     activeTurn?.completion.reject(exitError);
   });
 
-  const runTurn = async (
-    sink: TurnSink,
-    method: string,
-    params: Json,
-    compacting: boolean,
-  ): Promise<boolean> => {
+  const runTurn = async (sink: TurnSink, request: TurnRequest): Promise<boolean> => {
     if (activeTurn !== undefined) {
       throw new Error("Codex already has a prompt in progress.");
     }
 
     const turn: ActiveTurn = {
       sink,
-      view: threadView(sink.writer, session.cwd, !compacting),
+      view: threadView(sink.writer, session.cwd, request.kind),
       completion: Promise.withResolvers<void>(),
       turnIdDeferred: Promise.withResolvers<string>(),
       turnId: undefined,
-      interrupted: false,
       lastError: undefined,
     };
 
@@ -467,7 +468,7 @@ async function startSession(
     activeTurn = turn;
 
     try {
-      const started = record(await rpcProcess.request(method, { threadId, ...params }));
+      const started = record(await start(request));
       const turnId = nonEmpty(record(started?.["turn"])?.["id"]);
 
       if (turnId !== undefined) {
@@ -475,9 +476,11 @@ async function startSession(
         turn.turnIdDeferred.resolve(turnId);
       }
       await turn.completion.promise;
-      if (!turn.interrupted && !compacting && turn.turnId !== undefined) lastAt = turn.turnId;
+      if (turn.view.kind === "prompt" && turn.turnId !== undefined) {
+        lastAt = turn.turnId;
+      }
 
-      return !turn.interrupted;
+      return turn.view.kind !== "stopped";
     } catch (error) {
       turn.turnIdDeferred.reject(error);
 
@@ -490,30 +493,23 @@ async function startSession(
     }
   };
 
-  const promptTurn = (
-    promptInput: AgentPrompt,
-    sink: TurnSink,
-    compacting: boolean,
-  ): Promise<boolean> => {
-    const effort = thinkingToEffort(model.thinking);
-
-    return runTurn(
-      sink,
-      "turn/start",
-      {
-        input: formatPromptInput(promptInput),
-        model: model.id,
-        serviceTier: model.modes.includes("fast") ? FAST_TIER : null,
-        ...(effort === undefined ? {} : { effort }),
-        summary: "auto",
-        cwd: session.cwd,
-        approvalPolicy: FULL_ACCESS_APPROVALS,
-        approvalsReviewer: "user",
-        sandboxPolicy: { type: "dangerFullAccess" },
-      },
-      compacting,
-    );
-  };
+  function start(request: TurnRequest) {
+    if (request.kind === "compact") return rpcProcess.request("thread/compact/start", { threadId });
+    const prompt =
+      request.kind === "prompt" ? request.input : { text: request.instructions, images: [] };
+    return rpcProcess.request("turn/start", {
+      threadId,
+      input: formatPromptInput(prompt),
+      model: model.id,
+      serviceTier: model.modes.includes("fast") ? FAST_TIER : null,
+      effort: thinkingToEffort(model.thinking),
+      summary: "auto",
+      cwd: session.cwd,
+      approvalPolicy: FULL_ACCESS_APPROVALS,
+      approvalsReviewer: "user",
+      sandboxPolicy: { type: "dangerFullAccess" },
+    });
+  }
 
   return {
     get id() {
@@ -536,15 +532,15 @@ async function startSession(
     },
 
     async prompt(promptInput, sink) {
-      await promptTurn(promptInput, sink, false);
+      await runTurn(sink, { kind: "prompt", input: promptInput });
     },
 
     async compact(_focus, instructions, sink) {
-      const finished = await promptTurn({ text: instructions, images: [] }, sink, true);
+      const finished = await runTurn(sink, { kind: "summary", instructions });
       const summary = sink.writer.takeText().trim();
 
       if (!finished || summary === "") return "";
-      await runTurn(sink, "thread/compact/start", {}, true);
+      await runTurn(sink, { kind: "compact" });
       // WARNING: Codex's compaction alone leaves the thread without what was said, so the summary goes back in.
       await rpcProcess.request("thread/inject_items", {
         threadId,
@@ -566,7 +562,7 @@ async function startSession(
     async steer(promptInput) {
       const turn = activeTurn;
 
-      if (turn === undefined || turn.interrupted) return false;
+      if (turn === undefined || turn.view.kind === "stopped") return false;
 
       try {
         const expectedTurnId = await turn.turnIdDeferred.promise;
@@ -589,8 +585,7 @@ async function startSession(
       const turn = activeTurn;
 
       if (turn === undefined) return;
-      turn.interrupted = true;
-      turn.view.takesReports = false;
+      turn.view.kind = "stopped";
       const turnId = await turn.turnIdDeferred.promise;
 
       await threads.endAwaitedCommands(threadId);
@@ -645,7 +640,7 @@ function handleTurnCompleted(turn: ActiveTurn, completedTurn: Json | undefined):
 
   const status = str(completedTurn?.["status"]);
 
-  if (status === "completed" || turn.interrupted) {
+  if (status === "completed" || turn.view.kind === "stopped") {
     turn.completion.resolve();
 
     return;
@@ -777,13 +772,10 @@ async function handleUserInputRequest(
   params: Json,
 ): Promise<unknown> {
   if (activeTurn === undefined) return { answers: {} };
-  const asked = records(params["questions"]).flatMap((question) => {
-    const id = nonEmpty(question["id"]);
-    const text = nonEmpty(question["question"]);
-
-    return id === undefined || text === undefined
-      ? []
-      : [{ id, question: agentQuestion(text, question, false) }];
+  const asked = records(params.questions).flatMap((raw) => {
+    const id = nonEmpty(raw.id);
+    const question = agentQuestion(raw);
+    return id && question ? [{ id, question }] : [];
   });
   const answers = await askQuestions(
     activeTurn.sink,

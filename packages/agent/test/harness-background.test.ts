@@ -471,7 +471,7 @@ test("a Codex subagent that ends while Codex refuses the next prompt keeps its o
   expect(reported.landed[0]).toBe(`user from ${child.id}: The parser is fixed.`);
 });
 
-test("stopping Codex ends the command it waits on and leaves its subagent, which still reports", async () => {
+test("stopping Codex ends the command it waits on and leaves its subagent, whose report goes with the next message", async () => {
   const { chat, events } = await rig.newChat({ model: codexModel(), folder: tempFolder() });
 
   await sendTo(rig.server, chat, "stop a team");
@@ -487,9 +487,16 @@ test("stopping Codex ends the command it waits on and leaves its subagent, which
     readLog(CODEX_LOG).findLast((sent) => sent.method === "thread/backgroundTerminals/terminate")
       ?.params?.["processId"],
   ).toBe("awaited");
+  await expect
+    .poll(async () => (await rig.server.call("chats.read", { chat })).inbox.map(({ text }) => text))
+    .toEqual(["Still fixed it."]);
+  expect((await rig.server.call("chats.read", { chat })).runs).toHaveLength(1);
+  await sendTo(rig.server, chat, "and now?");
   const reported = await settle(rig.server, chat, events);
 
-  expect(reported.landed.at(-1)).toBe("assistant: Answered: Still fixed it.");
+  expect(reported.landed).toContainEqual(
+    expect.stringMatching(/^user from chat_.*: Still fixed it\.$/u),
+  );
 });
 
 test("a Codex subagent and a command it left can each be stopped alone", async () => {

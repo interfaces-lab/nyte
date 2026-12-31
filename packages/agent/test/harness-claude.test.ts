@@ -1,6 +1,6 @@
 import type { ChatsEntry, StoreUsage } from "@nyte-ai/sdk/server";
 import { afterEach, expect, test, vi } from "vitest";
-import { agentWriter } from "../src/agents/writer.ts";
+import { agentWriter, summaryWriter } from "../src/agents/writer.ts";
 import { claudeCode } from "../src/harness/claude-code.ts";
 import type { ClaudeQuery } from "../src/harness/claude-code.ts";
 import { claudeEnv } from "../src/harness/claude-env.ts";
@@ -32,28 +32,28 @@ interface Recorder {
   readonly sink: TurnSink;
 }
 
-function record(textOnly = false): Recorder {
+function record(mode: "chat" | "summary" = "chat"): Recorder {
   const said: string[] = [];
   const usages: StoreUsage[] = [];
-  const writer = agentWriter(
-    {
-      progress: () => undefined,
-      async append(parts, usage) {
-        for (const part of parts) said.push(part.text ?? part.type);
-        if (usage !== undefined) usages.push(usage);
+  const writer =
+    mode === "summary"
+      ? summaryWriter({ progress: () => undefined })
+      : agentWriter({
+          progress: () => undefined,
+          async append(parts, usage) {
+            for (const part of parts) said.push(part.text ?? part.type);
+            if (usage !== undefined) usages.push(usage);
 
-        return ENTRY;
-      },
-      async result({ text }) {
-        said.push(`result: ${text}`);
+            return ENTRY;
+          },
+          async result({ text }) {
+            said.push(`result: ${text}`);
 
-        return ENTRY;
-      },
-      compact: async () => ENTRY,
-      spend: async (usage) => void usages.push(usage),
-    },
-    { textOnly },
-  );
+            return ENTRY;
+          },
+          compact: async () => ENTRY,
+          spend: async (usage) => void usages.push(usage),
+        });
 
   return {
     said,
@@ -191,6 +191,62 @@ const listed = (...tasks: string[]) =>
 const reported = system("task_notification", { status: "completed", summary: "It is faster." });
 const REPORT = ["tool_call", "result: It is faster."];
 
+test("closing a session ends the prompt stream even if Claude waits for input to end", async () => {
+  const ended = vi.fn();
+  const { session, claude } = await open((params) => {
+    const run = fake.query(params);
+    return {
+      ...run,
+      close() {},
+      async *[Symbol.asyncIterator]() {
+        yield* run;
+        ended();
+      },
+    };
+  });
+  vi.useFakeTimers();
+  try {
+    const closing = session.close();
+    await vi.runAllTimersAsync();
+    await closing;
+    expect(ended).toHaveBeenCalledOnce();
+    expect(claude.prompts).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("empty Claude deltas keep the final text and a streamed block appears once", async () => {
+  const { session, claude, woke } = await open();
+  const message = { id: "mixed" };
+  const stream = (event: object) => ({ type: "stream_event", event });
+  claude.sends(
+    stream({ type: "message_start", message }),
+    stream({ type: "content_block_delta", delta: { type: "thinking_delta", thinking: "Plan." } }),
+    stream({ type: "content_block_delta", delta: { type: "text_delta", text: "" } }),
+    {
+      type: "assistant",
+      message: {
+        ...message,
+        content: [
+          { type: "thinking", thinking: "Plan." },
+          { type: "text", text: "Done." },
+        ],
+      },
+    },
+    { type: "result", subtype: "success" },
+  );
+  await woke;
+  const { said, sink } = record();
+  try {
+    await session.follow?.(sink);
+    await sink.writer.finish();
+    expect(said).toEqual(["Plan.", "Done."]);
+  } finally {
+    await session.close();
+  }
+});
+
 test("Stop takes back a steered message Claude hasn't taken up", async () => {
   const { session, claude } = await open();
   const waiting = fake.waiting();
@@ -261,7 +317,7 @@ test("compacting leaves a report and a turn Claude began by itself to be followe
     event: { type: "message_start", message },
   });
   await woke;
-  const compacted = session.compact?.("", "", record(true).sink);
+  const compacted = session.compact?.("", "", record("summary").sink);
 
   claude.sends(
     {
@@ -291,7 +347,7 @@ test("stopping a compaction that waits leaves the turn Claude began by itself go
 
   claude.sends({ type: "stream_event", event: { type: "message_start", message } });
   await woke;
-  const compacted = session.compact?.("", "", record(true).sink);
+  const compacted = session.compact?.("", "", record("summary").sink);
 
   await session.interrupt();
   expect(await compacted).toBe("");
@@ -314,7 +370,7 @@ test("a cancel that answers once the compaction is over doesn't interrupt the ne
     ...fake.query(params),
     cancelAsyncMessage: () => cancelled.promise,
   }));
-  const compacted = session.compact?.("", "", record(true).sink);
+  const compacted = session.compact?.("", "", record("summary").sink);
   const interrupted = session.interrupt();
 
   await compacted;

@@ -33,7 +33,7 @@ test(
       id: "claude-code",
       name: "Claude Code",
       cli: CLAUDE_CLI,
-      detect: async () => ({ models: [{ id: "small", name: "Small" }] }),
+      detect: async () => ({ kind: "ready", models: [{ id: "small", name: "Small" }] }),
       open: async () => ({
         id: "session",
         hasExited: false,
@@ -68,7 +68,7 @@ test(
     onTestFinished(() => rig.stop());
     const update = () => rig.server.call("models.update_agent", { provider: "claude-code" });
 
-    expect(await rig.published(([agent]) => agent?.update !== undefined)).toMatchObject([
+    expect(await rig.published((agents) => agents.at(0)?.update !== undefined)).toMatchObject([
       { version: "2.1.4", update: { latest: "2.2.0", command: "claude update", runs: true } },
     ]);
 
@@ -80,15 +80,15 @@ test(
     await sendTo(rig.server, chat, "work");
     await prompted.promise;
     expect(await update()).toEqual({});
-    await rig.published(([agent]) => agent?.update?.state === "failed");
+    await rig.published((agents) => agents.at(0)?.update?.state === "failed");
 
     answer.resolve();
     await expect
       .poll(async () => (await rig.server.call("chats.read", { chat })).runs.at(-1)?.status)
       .toBe("completed");
     expect(await update()).toEqual({ version: "2.2.0" });
-    const [agent] = await rig.published(([listed]) => listed?.version === "2.2.0");
+    const [agent] = await rig.published((listed) => listed.at(0)?.version === "2.2.0");
 
-    expect(agent?.update).toBeUndefined();
+    expect(agent.update).toBeUndefined();
   },
 );

@@ -13,7 +13,7 @@ import type {
 } from "../src/harness/harness.ts";
 import { tempFolder } from "./agents.ts";
 import { sendTo, settle, transcript } from "./chats.ts";
-import { untilAborted } from "../src/read.ts";
+import { parseJson, untilAborted } from "../src/read.ts";
 import { SERVER_START_MS, startRig } from "./rig.ts";
 import type { Rig } from "./rig.ts";
 
@@ -156,6 +156,7 @@ const fakeHarness = (id: string): Harness => ({
   id,
   name: id,
   detect: async () => ({
+    kind: "ready",
     models: ["small", "big", REFUSED_MODEL, SLOW_MODEL].map((model) => ({
       id: model,
       name: model,
@@ -182,20 +183,20 @@ let forgets = false;
 let runSignal: AbortSignal | undefined;
 let leavesNext: Leaves | undefined;
 let beforeHold: (() => Promise<void>) | undefined;
+let checkpointSaved: (() => Promise<void>) | undefined;
 let rig: Rig;
 
-const holdsLate = (server: Server): Server =>
-  Object.assign(Object.create(server), {
-    async *watch(...asked: Parameters<Server["watch"]>) {
+const holdsLate = (server: Server): Server => ({
+  ...server,
+  async *watch(method, params, options) {
+    if (method === "runs.hold" && beforeHold) {
       const held = beforeHold;
-
-      if (asked[0] === "runs.hold" && held !== undefined) {
-        beforeHold = undefined;
-        await held();
-      }
-      yield* server.watch(...asked);
-    },
-  });
+      beforeHold = undefined;
+      await held();
+    }
+    return yield* server.watch(method, params, options);
+  },
+});
 
 beforeEach(() => {
   refusesHold = false;
@@ -205,6 +206,7 @@ beforeEach(() => {
   forgets = false;
   leavesNext = undefined;
   beforeHold = undefined;
+  checkpointSaved = undefined;
 });
 
 beforeAll(async () => {
@@ -229,9 +231,11 @@ beforeAll(async () => {
                 ? { hold: () => Promise.reject(new Error("The hold was refused.")) }
                 : {}),
               async writeBlob(name, value, callSignal) {
+                if (!name.startsWith("sessions/")) return turn.writeBlob(name, value, callSignal);
                 if (refusesWriteBlob) throw new Error("The blob write was refused.");
-                savedCheckpoint = value;
                 await turn.writeBlob(name, value, callSignal);
+                savedCheckpoint = value;
+                await checkpointSaved?.();
               },
             },
             signal,
@@ -457,6 +461,20 @@ async function followedUp(steering: FakeSession["steering"]) {
   return { landed, run, session };
 }
 
+test("an agent that declines a steer receives it with later messages once, in order", async () => {
+  const { chat, events, session } = await begin();
+  session.steering = "refused";
+  await sendsWaiting(chat);
+  await sendTo(rig.server, chat, "second");
+  await expect.poll(() => session.steers).toEqual(["second"]);
+  await sendTo(rig.server, chat, "third");
+  session.release();
+  const { run } = await settle(rig.server, chat, events);
+
+  expect(run.status).toBe("completed");
+  expect(session.prompts.map(({ text }) => text)).toEqual(["first", WAITS, "second\n\nthird"]);
+});
+
 test("a second message an agent was gone for goes to another session in the same run", async () => {
   const { landed, run, session } = await followedUp("refused");
 
@@ -479,9 +497,9 @@ test("a session that can't be resumed is told what was said before the second me
   const [prompt] = sessions.at(-1)?.prompts ?? [];
 
   expect(run.status).toBe("completed");
-  expect(prompt?.text).toBe("and this");
-  expect(prompt?.context).toMatch(/User: first[\s\S]*User: wait[\s\S]*Assistant: Answered: wait/u);
-  expect(prompt?.context).not.toContain("and this");
+  expect(prompt.text).toBe("and this");
+  expect(prompt.context).toMatch(/User: first[\s\S]*User: wait[\s\S]*Assistant: Answered: wait/u);
+  expect(prompt.context).not.toContain("and this");
 });
 
 test("a second message that may have been steered into an agent before it exited goes to no other", async () => {
@@ -581,6 +599,25 @@ test("a Stop before the agent has the message keeps it from the agent, and its s
   opensSlowly = false;
   await rig.ask(chat, events, "second");
   expect(sessions.at(-1)?.options.resume).toEqual({ kind: "continue", session: session.id });
+});
+
+test("a Stop during the checkpoint write keeps the prompt from reaching the agent", async () => {
+  const { chat, session } = await begin();
+  const saved = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  checkpointSaved = () => {
+    saved.resolve();
+    return resume.promise;
+  };
+  await sendTo(rig.server, chat, "unwanted");
+  await saved.promise;
+  const stopping = stopRun(chat);
+  await engineToldToStop();
+  resume.resolve();
+  await stopping;
+
+  expect(session.prompts.map(({ text }) => text)).toEqual(["first"]);
+  expect(parseJson(savedCheckpoint)).toHaveProperty("lastEntry");
 });
 
 test("a session at work stays open whatever its chat did with another agent", async () => {
@@ -798,12 +835,12 @@ test("a fallback compaction preserves earlier turns so moving back before it sti
 test("a run that never ends leaves no session to continue, only earlier turns to fork from", async () => {
   const { chat } = await begin("forking");
 
-  expect(JSON.parse(savedCheckpoint)).toHaveProperty("lastEntry");
+  expect(parseJson(savedCheckpoint)).toHaveProperty("lastEntry");
   await sendsWaiting(chat);
-  const during = JSON.parse(savedCheckpoint);
+  const during = parseJson(savedCheckpoint);
 
   expect(during).not.toHaveProperty("lastEntry");
-  expect(during.turns).toHaveLength(1);
+  expect(during?.turns).toHaveLength(1);
   await stopRun(chat);
 });
 

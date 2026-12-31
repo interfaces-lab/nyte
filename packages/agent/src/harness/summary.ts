@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { IdChat, IdRun } from "@nyte-ai/sdk/server";
 import { agentEnv } from "../agents/find.ts";
-import { agentWriter } from "../agents/writer.ts";
+import { summaryWriter } from "../agents/writer.ts";
 import { summaryInstructions } from "../history.ts";
 import type { Turn } from "../turn.ts";
 import { writeHistory } from "./handoff.ts";
+import type { ChosenModel, Opened } from "./engine.ts";
 import type { Harness, HarnessSession, SessionModel, TurnSink } from "./harness.ts";
 import {
   awaitPromptOrStop,
@@ -19,75 +19,51 @@ import {
   underHold,
   writeCheckpoint,
 } from "./session.ts";
-import type { CheckpointTurn, WarmEntry, WarmPool } from "./session.ts";
+import type { WarmPool } from "./session.ts";
 
-/** The part of an opened session compaction needs to reuse or update it in place. */
-export interface Compactable<Model> extends WarmEntry {
-  readonly session: HarnessSession;
-  readonly end: () => Promise<void>;
-  readonly tree: string;
-  readonly turns: readonly CheckpointTurn[];
-  readonly ownRuns: readonly IdRun[];
-  readonly model: Model;
-}
-
-/** Callbacks the harness engine provides for in-place and fallback compaction. */
-export interface CompactionHost<Entry extends Compactable<Model>, Model> {
+interface Compaction {
   readonly env: NodeJS.ProcessEnv;
+  readonly signal: AbortSignal;
   readonly log: (line: string) => void;
-  readonly warmPool: Pick<WarmPool<Entry>, "peek" | "take" | "evict">;
+  readonly turn: Turn;
+  readonly harness: Harness;
+  readonly model: ChosenModel;
+  readonly selected: SessionModel;
+  readonly cwd: string;
+  readonly warmPool: WarmPool<Opened>;
   readonly stopGraceMs: number;
-  readonly sessionModel: (turn: Turn, model: Model) => SessionModel;
-  readonly dropOnceTrustChanged: (turn: Turn, harness: Harness) => Promise<void>;
-  readonly openSession: (
-    turn: Turn,
-    harness: Harness,
-    model: Model,
-    cwd: string,
-    tree: string,
-    signal: AbortSignal,
-  ) => Promise<Entry | undefined>;
-  readonly park: (harness: Harness, chat: IdChat, opened: Entry) => void;
-  readonly findProgram: (
-    name: string,
-    turn: Turn,
-    cwd: string,
-    signal: AbortSignal,
-  ) => Promise<readonly string[] | undefined>;
+  readonly find: (name: string) => Promise<readonly string[] | undefined>;
+  dropOnceTrustChanged(): Promise<void>;
+  openSession(tree: string): Promise<Opened | undefined>;
+  park(session: Opened): void;
 }
 
 const SUMMARIZED_BYTES = 400_000;
 
-/** Runs a compaction turn, compacting the live or saved session in place when possible and falling back to an ephemeral summary otherwise. */
-export async function runCompaction<Entry extends Compactable<Model>, Model>(
-  host: CompactionHost<Entry, Model>,
-  turn: Turn,
-  harness: Harness,
-  model: Model,
-  cwd: string,
-  signal: AbortSignal,
-): Promise<void> {
+/** Compacts the current session when possible, otherwise asks a temporary session for a summary. */
+export async function runCompaction(task: Compaction): Promise<void> {
+  const { turn, harness, cwd, signal } = task;
   const { text: transcript } = writeHistory(
     turn.history.map((entry) => entry.message),
     SUMMARIZED_BYTES,
   );
 
   if (transcript === "") throw new Error("There is nothing in this chat to summarize.");
-  if (await compactInPlace(host, turn, harness, model, cwd, signal)) return;
-  const tree = treeTag(`${harness.id}-${randomUUID()}`, host.env);
+  if (await compactInPlace(task)) return;
+  const tree = treeTag(`${harness.id}-${randomUUID()}`, task.env);
   const summary = await underHold(turn, tree, async () => {
     let session: HarnessSession;
 
     try {
       session = await harness.open({
         cwd,
-        env: agentEnv(host.env, { NYTE_TREE: tree, NYTE_CHAT: turn.chat.id }),
+        env: agentEnv(task.env, { NYTE_TREE: tree, NYTE_CHAT: turn.chat.id }),
         ephemeral: true,
         trust: findTrust(turn, harness),
-        find: (name) => host.findProgram(name, turn, cwd, signal),
-        model: { ...host.sessionModel(turn, model), modes: [] },
+        find: task.find,
+        model: { ...task.selected, modes: [] },
         signal,
-        log: host.log,
+        log: task.log,
       });
     } catch (error) {
       if (signal.aborted) return undefined;
@@ -106,7 +82,7 @@ export async function runCompaction<Entry extends Compactable<Model>, Model>(
           sink,
         ),
         stopSignal: signal,
-        graceMs: host.stopGraceMs,
+        graceMs: task.stopGraceMs,
         interrupt: () => session.interrupt(),
         close: end,
       });
@@ -125,29 +101,20 @@ export async function runCompaction<Entry extends Compactable<Model>, Model>(
   await turn.compact(summary);
   const key = `${harness.id}/${turn.chat.id}`;
 
-  if (host.warmPool.peek(key)?.isBusy() !== true) await host.warmPool.evict(key);
+  if (task.warmPool.peek(key)?.isBusy() !== true) await task.warmPool.evict(key);
 }
 
-async function compactInPlace<Entry extends Compactable<Model>, Model>(
-  host: CompactionHost<Entry, Model>,
-  turn: Turn,
-  harness: Harness,
-  model: Model,
-  cwd: string,
-  signal: AbortSignal,
-): Promise<boolean> {
+async function compactInPlace(task: Compaction): Promise<boolean> {
+  const { turn, harness, model, cwd, signal } = task;
   const key = `${harness.id}/${turn.chat.id}`;
-  const parked = host.warmPool.peek(key);
-  const checkpoint =
-    parked === undefined ? await readCheckpoint(turn, harness.id, signal) : undefined;
-
-  if (parked === undefined && checkpoint === undefined) return false;
-  const tree = parked?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, host.env);
+  const parked = task.warmPool.peek(key);
+  if (!parked && !(await readCheckpoint(turn, harness.id, signal))) return false;
+  const tree = parked?.tree ?? treeTag(`${harness.id}-${randomUUID()}`, task.env);
 
   return underHold(turn, tree, async () => {
-    await host.dropOnceTrustChanged(turn, harness);
-    let opened: Entry | undefined;
-    const warm = host.warmPool.peek(key);
+    await task.dropOnceTrustChanged();
+    let opened: Opened | undefined;
+    const warm = task.warmPool.peek(key);
 
     if (warm !== undefined) {
       if (
@@ -156,11 +123,11 @@ async function compactInPlace<Entry extends Compactable<Model>, Model>(
         warm.session.compact !== undefined &&
         !movedPast(turn, warm)
       ) {
-        opened = host.warmPool.take(key);
+        opened = task.warmPool.take(key);
       } else if (warm.isBusy()) {
         return false;
       } else {
-        await host.warmPool.evict(key);
+        await task.warmPool.evict(key);
       }
     }
     if (opened === undefined) {
@@ -169,7 +136,7 @@ async function compactInPlace<Entry extends Compactable<Model>, Model>(
       if (saved === undefined || saved.cwd !== cwd || saved.lastEntry !== turn.history.at(-1)?.id) {
         return false;
       }
-      opened = await host.openSession(turn, harness, model, cwd, tree, signal);
+      opened = await task.openSession(tree);
     }
 
     if (opened === undefined) return true;
@@ -181,7 +148,7 @@ async function compactInPlace<Entry extends Compactable<Model>, Model>(
       opened.cwd !== cwd ||
       movedPast(turn, opened)
     ) {
-      if (opened.isBusy()) host.park(harness, turn.chat.id, opened);
+      if (opened.isBusy()) task.park(opened);
       else await opened.close();
 
       return false;
@@ -191,18 +158,13 @@ async function compactInPlace<Entry extends Compactable<Model>, Model>(
     let compacted = opened;
     let summary = "";
     let cleared = false;
-    let completed = false;
 
     try {
-      const configured = await configureOrStop(opened, host.sessionModel(turn, model), signal);
+      const configured = await configureOrStop(opened, task.selected, signal);
 
       compacted = { ...opened, model };
-      if (
-        configured !== "stopped" &&
-        !signal.aborted &&
-        session.id !== undefined &&
-        opened.lastEntry !== undefined
-      ) {
+      if (configured === "stopped") return true;
+      if (!signal.aborted && session.id !== undefined && opened.lastEntry !== undefined) {
         await saveCheckpoint(
           turn,
           harness.id,
@@ -210,20 +172,16 @@ async function compactInPlace<Entry extends Compactable<Model>, Model>(
         );
         cleared = true;
       }
-      const outcome =
-        configured === "stopped" || signal.aborted
-          ? "stopped"
-          : await awaitPromptOrStop({
-              promptPromise: session
-                .compact(focus, summaryInstructions(turn), sink)
-                .then((text) => {
-                  summary = text;
-                }),
-              stopSignal: signal,
-              graceMs: host.stopGraceMs,
-              interrupt: () => session.interrupt(),
-              close: opened.end,
-            });
+      if (signal.aborted) return true;
+      const outcome = await awaitPromptOrStop({
+        promptPromise: session.compact(focus, summaryInstructions(turn), sink).then((text) => {
+          summary = text;
+        }),
+        stopSignal: signal,
+        graceMs: task.stopGraceMs,
+        interrupt: () => session.interrupt(),
+        close: opened.end,
+      });
 
       if (outcome !== "stopped") {
         requireSummary(summary, harness);
@@ -236,25 +194,25 @@ async function compactInPlace<Entry extends Compactable<Model>, Model>(
           ownRuns: [turn.run],
           turns: recordTurn(compacted.turns, entry, session.id, session.at),
         };
-        completed = true;
+        cleared = false;
       }
     } finally {
-      if (cleared && !completed && (session.at !== undefined || compacted.turns.length > 0)) {
+      if (cleared && (session.at !== undefined || compacted.turns.length > 0)) {
         compacted = { ...compacted, lastEntry: undefined };
       }
-      const exited = session.hasExited;
+      const exited = opened.hasExited();
 
       if (exited) await opened.close();
       else if (signal.aborted) await turn.keepProcesses().catch(() => undefined);
       await writeCheckpoint(turn, harness.id, buildCheckpoint(compacted));
-      if (!exited) host.park(harness, turn.chat.id, compacted);
+      if (!exited) task.park(compacted);
     }
 
     return true;
   });
 }
 
-function movedPast(turn: Turn, warm: Pick<Compactable<unknown>, "lastEntry" | "ownRuns">): boolean {
+function movedPast(turn: Turn, warm: Opened): boolean {
   const at = turn.history.findIndex((entry) => entry.id === warm.lastEntry);
 
   return (
@@ -275,7 +233,7 @@ function requireSummary(summary: string, harness: Harness): void {
 
 function summarySink(turn: Turn): TurnSink {
   return {
-    writer: agentWriter(turn, { textOnly: true }),
+    writer: summaryWriter(turn),
     ask: () => Promise.resolve({ dismiss: true }),
     askQuestions: () => Promise.resolve({ dismiss: true }),
     retrying: (attempt, delayMs, reason) => turn.retrying(attempt, delayMs, reason),

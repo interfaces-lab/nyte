@@ -125,6 +125,7 @@
 - Switching focus no longer clears a terminal's completion or error notice when several focus changes arrive together. Typing still clears it when a terminal reply arrives with the key.
 - A dropped port forward no longer holds up server shutdown while the forwarded service is idle.
 - If Tailscale fails while HTTPS is starting, the server tries to join again.
+- Stopping an extension call skips queued progress updates and still waits for its final answer.
 - You can steer the main agent while it waits for a subagent. The subagent keeps working and reports back later, even if the tool call is canceled. **Stop** still ends the runs the chat is waiting for.
 - A subagent that works again after its report went out reports again, which restarts the chat that started it: when you answer its question late, send it a message, or a job it left running ends. A job's end now starts a run in an idle subagent. A subagent you stop still sends nothing.
 - After you stop a chat, the reports of its background subagents and of commands its agent left running wait in the queue and go with your next message. They no longer start a run in the chat you stopped.

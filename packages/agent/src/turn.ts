@@ -26,35 +26,15 @@ import type {
   StoreThinking,
   StoreUsage,
 } from "@nyte-ai/sdk/server";
+import { truncateUtf8 } from "./read.ts";
 
 const PROGRESS_BATCH_MS = 40;
 const ACTIVITY_ID_LIMIT_BYTES = 256;
 const ACTIVITY_TITLE_LIMIT_BYTES = 1024;
 const ACTIVITY_MSG_LIMIT_BYTES = 1024;
 
-function truncateUtf8Bytes(value: string, maxBytes: number): string {
-  if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
-  let bytes = 0;
-  let end = 0;
-
-  for (const char of value) {
-    const charBytes = Buffer.byteLength(char, "utf8");
-
-    if (bytes + charBytes > maxBytes) break;
-    bytes += charBytes;
-    end += char.length;
-  }
-
-  return value.slice(0, end);
-}
-
-interface ActiveJobEntry {
-  key?: string;
-  controller?: AbortController;
-  stream?: Promise<void>;
-  pending?: JobReport;
-  running: boolean;
-  settled: Promise<void>;
+interface ActiveJob extends JobReport {
+  readonly controller: AbortController;
 }
 
 interface ToolResult {
@@ -70,14 +50,19 @@ interface RunningTool {
   readonly input?: ApiJSONObject;
 }
 
-export type ToolPlace = { readonly call: string } | { readonly parent: string };
+/** Locates a tool at its own call or inside a parent call. */
+export interface ToolPlace {
+  readonly kind: "call" | "parent";
+  readonly id: string;
+}
 
-export interface JobReport {
+interface JobReport {
   readonly state: "working" | "done" | "error";
   readonly title: string;
   readonly msg?: string;
 }
 
+/** A claimed run and the actions its engine can perform. */
 export interface Turn {
   readonly run: IdRun;
   readonly input: IdEntry;
@@ -96,9 +81,9 @@ export interface Turn {
   readonly toolKinds?: readonly ChatsToolKind[];
   lastEntry(): IdEntry;
   tools(): Promise<ExtensionsTool[]>;
-  progress(item: string, kind: ChatsLiveKind, text: string, tool?: RunningTool): void;
-  retrying(attempt: number, delayMs: number, reason: string): void;
-  reportJob(id: string, report: JobReport): void;
+  readonly progress: (item: string, kind: ChatsLiveKind, text: string, tool?: RunningTool) => void;
+  readonly retrying: (attempt: number, delayMs: number, reason: string) => void;
+  readonly reportJob: (id: string, report: JobReport) => void;
   /** Saves a message. `shown` names the progress items it is made of, which it takes the place of. */
   append(parts: ChatsPart[], usage?: StoreUsage, shown?: readonly string[]): Promise<ChatsEntry>;
   /** Adds what the run spent that no message carries. */
@@ -112,9 +97,9 @@ export interface Turn {
     place: ToolPlace | undefined,
     signal: AbortSignal,
   ): Promise<Result<"tools.run">>;
-  ask(text: string, actions?: ActivityAction[]): Promise<ActivityAct>;
+  readonly ask: (text: string, actions?: ActivityAction[]) => Promise<ActivityAct>;
   /** Questions the owner answers with a choice or in their own words. */
-  askQuestions(questions: ActivityQuestion[]): Promise<ActivityAct>;
+  readonly askQuestions: (questions: ActivityQuestion[]) => Promise<ActivityAct>;
   waitSteers(signal: AbortSignal): Promise<void>;
   take(): Promise<ChatsEntry[]>;
   attachment(path: string): Promise<Result<"runs.attachment">>;
@@ -129,11 +114,13 @@ export interface Turn {
 
 type ProgressParams = Params<"runs.progress">;
 
+/** A run with a way to drain live progress before releasing it. */
 export interface OpenTurn {
   readonly turn: Turn;
   drainProgress(): Promise<void>;
 }
 
+/** Batches progress and orders the writes for a claimed run. */
 export function openTurn(
   server: Server,
   claimed: Events<"runs.claim"> & { readonly model: StoreModel },
@@ -145,7 +132,7 @@ export function openTurn(
   let cachedToolsPromise: Promise<ExtensionsTool[]> | undefined;
   let flushTimer: NodeJS.Timeout | undefined;
   let progressOnTheWire = Promise.resolve();
-  const jobEntries = new Map<string, ActiveJobEntry>();
+  const jobs = new Map<string, ActiveJob>();
 
   const flushProgress = (): void => {
     progressOnTheWire = progressOnTheWire.then(async () => {
@@ -188,7 +175,6 @@ export function openTurn(
     pendingProgress = new Map();
 
     await progressOnTheWire;
-    await Promise.allSettled([...jobEntries.values()].map((entry) => entry.settled));
   };
 
   const settleProgress = async (saved: readonly string[]): Promise<void> => {
@@ -268,78 +254,21 @@ export function openTurn(
         flushTimer ??= setTimeout(flushProgress, PROGRESS_BATCH_MS);
       },
 
-      reportJob(id, report) {
-        const prefix = `${runId}/job_`;
-        const maxSuffixBytes = Math.max(
-          0,
-          ACTIVITY_ID_LIMIT_BYTES - Buffer.byteLength(prefix, "utf8"),
-        );
-        const recordId = `${prefix}${truncateUtf8Bytes(id, maxSuffixBytes)}`;
-        const title = truncateUtf8Bytes(report.title, ACTIVITY_TITLE_LIMIT_BYTES);
-        const msg =
-          report.msg === undefined
-            ? undefined
-            : truncateUtf8Bytes(report.msg, ACTIVITY_MSG_LIMIT_BYTES);
-        const normalized: JobReport = { state: report.state, title, msg };
+      reportJob(job, report) {
+        if (claimSignal.aborted) return;
+        const id = truncateUtf8(`${runId}/job_${job}`, ACTIVITY_ID_LIMIT_BYTES);
+        const title = truncateUtf8(report.title, ACTIVITY_TITLE_LIMIT_BYTES);
+        const msg = report.msg && truncateUtf8(report.msg, ACTIVITY_MSG_LIMIT_BYTES);
+        const { state } = report;
+        const previous = jobs.get(id);
+        if (previous?.state === state && previous.title === title && previous.msg === msg) return;
 
-        let entry = jobEntries.get(recordId);
-
-        if (entry === undefined) {
-          entry = { running: false, settled: Promise.resolve() };
-          jobEntries.set(recordId, entry);
-        }
-
-        entry.pending = normalized;
-        if (entry.running) return;
-        entry.running = true;
-
-        const activeEntry = entry;
-
-        activeEntry.settled = (async () => {
-          try {
-            while (activeEntry.pending !== undefined && !claimSignal.aborted) {
-              const next = activeEntry.pending;
-
-              activeEntry.pending = undefined;
-              const nextKey = `${next.state}\0${next.title}\0${next.msg ?? ""}`;
-
-              if (activeEntry.key === nextKey) continue;
-
-              if (activeEntry.controller !== undefined) {
-                activeEntry.controller.abort();
-                await activeEntry.stream;
-                activeEntry.controller = undefined;
-                activeEntry.stream = undefined;
-              }
-              if (claimSignal.aborted) break;
-
-              const controller = new AbortController();
-              const signal = AbortSignal.any([claimSignal, controller.signal]);
-              const params = {
-                id: recordId,
-                app: "job",
-                state: next.state,
-                title: next.title,
-                ...(next.msg === undefined ? {} : { msg: next.msg }),
-                chat: claimed.chat.id,
-                run: runId,
-              } satisfies Params<"activity.notify">;
-              const stream = (async () => {
-                try {
-                  for await (const _act of server.watch("activity.notify", params, { signal })) {
-                    continue;
-                  }
-                } catch {}
-              })();
-
-              activeEntry.key = nextKey;
-              activeEntry.controller = controller;
-              activeEntry.stream = stream;
-            }
-          } finally {
-            activeEntry.running = false;
-          }
-        })();
+        previous?.controller.abort();
+        const controller = new AbortController();
+        jobs.set(id, { controller, state, title, msg });
+        const signal = AbortSignal.any([claimSignal, controller.signal]);
+        const params = { id, app: "job", state, title, msg, chat: claimed.chat.id, run: runId };
+        void server.call("activity.notify", params, { signal }).catch(() => undefined);
       },
 
       async append(parts, usage, shown) {
@@ -387,9 +316,10 @@ export function openTurn(
       },
 
       runTool(name, input, place, signal) {
+        const target = place && { [place.kind]: place.id };
         return server.call(
           "tools.run",
-          { run: runId, name, input, ...place },
+          { run: runId, name, input, ...target },
           { signal: AbortSignal.any([claimSignal, signal]) },
         );
       },
@@ -481,6 +411,7 @@ export function inputStart(turn: Pick<Turn, "history" | "input">): number {
   return start;
 }
 
+/** Returns the user messages accepted together at the start of this run. */
 export function userEntriesForTurn(turn: Turn): ChatsEntry[] {
   const start = inputStart(turn);
 
@@ -489,6 +420,7 @@ export function userEntriesForTurn(turn: Turn): ChatsEntry[] {
   return turn.history.slice(start).filter((entry) => entry.message.role === "user");
 }
 
+/** Joins visible text parts in message order. */
 export function joinText(message: ChatsMessage): string {
   let text = "";
 

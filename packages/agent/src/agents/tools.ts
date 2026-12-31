@@ -1,16 +1,23 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { ChatsToolKind, ChatsWrite, ExtensionsTool } from "@nyte-ai/sdk/server";
 import { errorMessage, nonEmpty, num } from "../read.ts";
-import type { Turn } from "../turn.ts";
+import type { ToolPlace, Turn } from "../turn.ts";
 import { VERSION } from "../version.ts";
 import type { AgentWriter } from "./writer.ts";
 
+/** Namespace used by the MCP server and incoming tool events. */
 export const TOOLS_SERVER_NAME = "nyte";
 
-const HEARTBEAT_MS = 15_000;
+/** Tools whose timeout must fit inside the calling agent’s own timeout. */
 export const WAITING_TOOLS: ReadonlySet<string> = new Set(["delegate", "await"]);
+
+const HEARTBEAT_MS = 15_000;
 
 const AGENT_NATIVE_TOOL_KINDS: ReadonlySet<ChatsToolKind> = new Set([
   "read",
@@ -26,6 +33,7 @@ interface ActiveTurn {
   readonly writer: Pick<AgentWriter, "locate">;
 }
 
+/** A session's local tools and the turn currently allowed to run them. */
 export interface AgentTools {
   readonly url: string;
   readonly token: string;
@@ -35,6 +43,7 @@ export interface AgentTools {
   close(): Promise<void>;
 }
 
+/** Serves the tools that an external agent lacks on an authenticated loopback connection. */
 export async function serveTools(
   tools: readonly ExtensionsTool[],
   maxWaitS?: number,
@@ -49,11 +58,12 @@ export async function serveTools(
 
   if (servedTools.length === 0) return undefined;
 
-  const [{ Server }, { StreamableHTTPServerTransport }, types] = await Promise.all([
-    import("@modelcontextprotocol/sdk/server/index.js"),
-    import("@modelcontextprotocol/sdk/server/streamableHttp.js"),
-    import("@modelcontextprotocol/sdk/types.js"),
-  ]);
+  const listed = servedTools.map(({ name, title, description, input }) => ({
+    name,
+    title,
+    description,
+    inputSchema: { type: "object" as const, ...input },
+  }));
   const token = randomBytes(24).toString("hex");
   let activeTurn: ActiveTurn | undefined;
   let edits: ChatsWrite[] = [];
@@ -81,26 +91,15 @@ export async function serveTools(
     );
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 
-    mcpServer.setRequestHandler(types.ListToolsRequestSchema, async () => ({
-      tools: servedTools.map((tool) => ({
-        name: tool.name,
-        title: tool.title,
-        description: tool.description,
-        inputSchema: { type: "object" as const, ...tool.input },
-      })),
-    }));
-
+    mcpServer.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: listed }));
     mcpServer.setRequestHandler(
-      types.CallToolRequestSchema,
+      CallToolRequestSchema,
       async ({ params }, { signal, sendNotification }) => {
         const active = activeTurn;
         const { name, arguments: input = {}, _meta: meta } = params;
 
         if (active === undefined) {
-          return {
-            content: [{ type: "text" as const, text: "No run is going for this tool call." }],
-            isError: true,
-          };
+          return toolError("No run is going for this tool call.");
         }
 
         const progressToken = meta?.progressToken;
@@ -116,7 +115,10 @@ export async function serveTools(
 
         try {
           const call = nonEmpty(meta?.["claudecode/toolUseId"]) ?? nonEmpty(meta?.["callId"]);
-          const place = call === undefined ? await active.writer.locate(name, input) : { call };
+          const place: ToolPlace | undefined =
+            call === undefined
+              ? await active.writer.locate(name, input)
+              : { kind: "call", id: call };
           const toolResult = await active.turn.runTool(
             name,
             maxWaitS !== undefined && WAITING_TOOLS.has(name)
@@ -133,10 +135,7 @@ export async function serveTools(
             isError: toolResult.outcome !== "ok",
           };
         } catch (error) {
-          return {
-            content: [{ type: "text" as const, text: errorMessage(error) }],
-            isError: true,
-          };
+          return toolError(errorMessage(error));
         } finally {
           clearInterval(heartbeat);
         }
@@ -187,11 +186,9 @@ export async function serveTools(
     },
 
     takeEdits() {
-      const drainedEdits = edits;
-
+      const previous = edits;
       edits = [];
-
-      return drainedEdits;
+      return previous;
     },
 
     async close() {
@@ -202,4 +199,8 @@ export async function serveTools(
       await closed;
     },
   };
+}
+
+function toolError(text: string): CallToolResult {
+  return { content: [{ type: "text", text }], isError: true };
 }

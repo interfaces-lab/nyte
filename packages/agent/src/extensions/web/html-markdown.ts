@@ -1,927 +1,459 @@
+import { truncateUtf8 } from "../../read.ts";
 import { Parser } from "htmlparser2";
 
-const omitted = new Set([
-  "script",
-  "style",
-  "noscript",
-  "iframe",
-  "object",
-  "embed",
-  "meta",
-  "link",
-  "template",
-]);
+type Close = () => void;
 
-const blocks = new Set([
-  "address",
-  "article",
-  "aside",
-  "details",
-  "dialog",
-  "div",
-  "dl",
-  "fieldset",
-  "figcaption",
-  "figure",
-  "footer",
-  "form",
-  "header",
-  "main",
-  "nav",
-  "p",
-  "section",
-  "summary",
-]);
+type Attributes = Partial<Record<string, string>>;
 
-interface Frame {
-  suppressed: boolean;
-  link?: { href: string; title?: string };
-  suspendedLink?: Frame["link"];
-  marker?: { index: number; block: number; leadingSpace?: boolean; previous?: Frame["marker"] };
-  code?: { inline: boolean; text: string; language?: string };
-  linkCode?: NonNullable<Frame["code"]>;
-  resumedCode?: NonNullable<Frame["code"]>;
-  list?: { ordered: boolean; next: number; previous?: Frame["list"] };
-  item?: { indent: string; previous?: Frame["item"] };
-  table?: {
-    start: number;
-    rows: string[][];
-    row?: string[];
-    caption?: string;
-    fallback: boolean;
-    previous?: Frame["table"];
-  };
-  cell?: { start: number };
-  caption?: { start: number };
-  details?: { open: boolean; summary: boolean; previous?: Frame["details"] };
+type Code = { kind: "inline"; text: string } | { kind: "block"; text: string; language?: string };
+
+interface Table {
+  rows: string[][];
+  depth: number;
+  row?: string[];
+  caption: string;
+  spans: boolean;
 }
 
-type Chunk = string | { raw: string };
+const omitted = new Set(["script", "style", "noscript", "iframe", "object", "embed"]);
 
-const MAX_MARKDOWN_BYTES = 5 * 1024 * 1024;
+const hidden = new Set([...omitted, "head", "meta", "link", "template"]);
 
-const CONTENT_BYTES = MAX_MARKDOWN_BYTES - 64 * 1024;
+const blocks =
+  /^(?:address|article|aside|div|dl|fieldset|figcaption|figure|footer|form|header|main|nav|p|section|pre|table|blockquote|ol|ul)$/u;
 
-const encoder = new TextEncoder();
+const markers = new Map(
+  Object.entries({ strong: "**", b: "**", em: "*", i: "*", s: "~~", strike: "~~", del: "~~" }),
+);
 
+const MAX_BYTES = 5 * 1024 * 1024;
+
+const CONTENT_BYTES = MAX_BYTES - 64 * 1024;
+
+/** Streams visible HTML into bounded Markdown, preserving whitespace in code. */
 export function htmlToMarkdown(html: string): string {
-  const output: Chunk[] = [];
-  const stack: Frame[] = [];
-  let pendingSpace = false;
+  const output: string[] = [];
+  const literals: number[] = [];
+  let bytes = 0;
+  let last: string | undefined;
+  let space = false;
+  let indent = "";
   let pendingIndent = "";
-  let last = "";
-  let quoteDepth = 0;
-  let needsQuotePrefix = false;
+  let quote = "";
+  let pendingQuote = "";
   let blockCount = 0;
-  let depth = 0;
-  let stopped = false;
-  let outputBytes = 0;
-  let activeCode: NonNullable<Frame["code"]> | undefined;
-  let activeLink: Frame["link"] | undefined;
-  let linkOpen = false;
-  let activeMarker: Frame["marker"] | undefined;
-  let activeList: Frame["list"] | undefined;
-  let activeItem: Frame["item"] | undefined;
-  let activeTable: NonNullable<Frame["table"]> | undefined;
-  let activeCell: Frame["cell"] | undefined;
-  let tableDepth = 0;
-  let fallbackSuppressedDepth = 0;
-  let fallbackOmittedDepth = 0;
-  let activeDetails: Frame["details"] | undefined;
+  let marker: { index: number; leadingSpace: boolean } | undefined;
+  let link:
+    | { suffix: string; open: boolean; code?: Code; close(reason: "nested" | "end"): void }
+    | undefined;
+  let code: Code | undefined;
+  let ordered: { next: number } | undefined;
+  let table: Table | undefined;
+  let cell = false;
+  let details: "closed" | "summary" | undefined;
 
-  const append = (value: string, content = false) => {
-    const limit = content ? CONTENT_BYTES : MAX_MARKDOWN_BYTES;
+  function append(value: string, limit = MAX_BYTES) {
+    if (!value || bytes >= limit) return;
+    const part = truncateUtf8(value, limit - bytes);
+    output.push(part);
+    bytes += Buffer.byteLength(part);
+    last = part.at(-1) ?? last;
+  }
 
-    if (!value || outputBytes >= limit) return;
-    const bytes = encoder.encode(value);
-    const remaining = limit - outputBytes;
-    const next = bytes.byteLength <= remaining ? value : sliceBytes(value, remaining);
-    output.push(next);
-    outputBytes +=
-      bytes.byteLength <= remaining ? bytes.byteLength : encoder.encode(next).byteLength;
-    last = next.at(-1) ?? last;
-  };
+  function take(start: number) {
+    const value = output.splice(start).join("");
+    bytes -= Buffer.byteLength(value);
+    return value.replaceAll(/[\t\r\n ]+/gu, " ").trim();
+  }
 
-  const appendRaw = (value: string) => {
-    const before = output.length;
-    append(value);
-    const pushed = output.at(-1);
-
-    if (output.length > before && typeof pushed === "string") {
-      output[output.length - 1] = { raw: pushed };
+  function prefix(kind: "open" | "text" | "syntax") {
+    if (space && kind !== "syntax") {
+      space = false;
+      if (marker && output.length === marker.index + 1) {
+        output[marker.index] = ` ${output[marker.index]}`;
+        marker.leadingSpace = true;
+        bytes++;
+      } else if (last && last !== " " && last !== "\n") append(" ");
     }
-  };
-
-  const take = (start: number) => {
-    const chunks = output.splice(start);
-    const value = chunks.map((chunk) => (typeof chunk === "string" ? chunk : chunk.raw)).join("");
-    outputBytes -= encoder.encode(value).byteLength;
-
-    return value;
-  };
-
-  const quotePrefix = () => "> ".repeat(Math.min(8, quoteDepth));
-
-  const prefixQuote = () => {
-    if (!needsQuotePrefix || quoteDepth === 0 || activeCell) return;
-    append(quotePrefix());
-    needsQuotePrefix = false;
-  };
-
-  const flushSpace = () => {
-    if (!pendingSpace) return;
-    const marker = activeMarker;
-
-    if (marker && output.length === marker.index + 1 && last !== " " && last !== "\n") {
-      const value = output[marker.index];
-
-      if (typeof value === "string") output[marker.index] = ` ${value}`;
-      outputBytes++;
-      marker.leadingSpace = true;
-      pendingSpace = false;
-
-      return;
+    if (!cell) {
+      append(pendingQuote);
+      pendingQuote = "";
     }
+  }
 
-    if (last && last !== "\n" && last !== " ") append(" ");
-    pendingSpace = false;
-  };
-
-  const inline = (value: string, open = false) => {
-    if (open) flushSpace();
-    prefixQuote();
-
-    if (pendingIndent) {
-      append(pendingIndent);
-      pendingIndent = "";
-    }
-
-    if (activeLink && !linkOpen) {
+  function inline(value: string, kind: "text" | "open" | "syntax" = "syntax") {
+    prefix(kind);
+    append(pendingIndent);
+    pendingIndent = "";
+    if (link && !link.open) {
       append("[");
-      linkOpen = true;
+      link.open = true;
     }
+    append(value, kind === "text" ? CONTENT_BYTES : MAX_BYTES);
+  }
 
-    append(value);
-  };
-
-  const block = () => {
-    if (activeLink && linkOpen) {
-      append(`](${destination(activeLink.href)}${title(activeLink.title)})`);
-      linkOpen = false;
+  function block() {
+    if (link?.open) {
+      append(link.suffix);
+      link.open = false;
     }
-
-    pendingSpace = false;
+    space = false;
     append("\n\n");
     blockCount++;
-    needsQuotePrefix = quoteDepth > 0;
-    pendingIndent = activeItem?.indent ?? "";
-  };
+    pendingQuote = quote;
+    pendingIndent = indent;
+  }
 
-  const suspendLink = (frame: Frame) => {
-    if (!activeLink) return;
-    frame.suspendedLink = activeLink;
-    block();
-    activeLink = undefined;
-    linkOpen = false;
-  };
-
-  const text = (value: string) => {
-    if (activeCode) {
-      activeCode.text += value;
-
+  function text(value: string) {
+    if (code) {
+      code.text += value;
       return;
     }
+    const words = value.replaceAll(/[\t\n\f\r ]+/gu, " ");
+    space ||= words.startsWith(" ");
+    const escaped = words
+      .replaceAll(/^ | $/gu, "")
+      .replaceAll(/[\\`*_[\]<>|~]|(?<=^| )[#+-]/gu, String.raw`\$&`)
+      .replaceAll(/(^| )(\d+)\./gu, String.raw`$1$2\.`);
+    if (escaped) inline(escaped, "text");
+    space ||= words.endsWith(" ");
+  }
 
-    for (const part of value.split(/([\t\n\f\r ]+)/)) {
-      if (!part) continue;
-
-      if (/^[\t\n\f\r ]+$/.test(part)) {
-        pendingSpace = true;
-        continue;
-      }
-
-      flushSpace();
-      prefixQuote();
-
-      if (pendingIndent) {
-        append(pendingIndent);
-        pendingIndent = "";
-      }
-
-      if (activeLink && !linkOpen) {
-        append("[");
-        linkOpen = true;
-      }
-
-      const escaped = part
-        .replaceAll(/([\\`*_[\]<>|])/g, String.raw`\$1`)
-        .replaceAll("~", String.raw`\~`)
-        .replace(/^([#+-])/, String.raw`\$1`)
-        .replace(/^(\d+)\./, String.raw`$1\.`);
-
-      append(escaped, true);
+  function finishCode(value: Code) {
+    if (value.kind === "inline") {
+      if (!value.text) return;
+      prefix("open");
+    } else {
+      if (cell) return text(value.text);
+      block();
     }
-  };
+    const raw = fenced(value, quote, CONTENT_BYTES - bytes);
+    if (!raw) return;
+    if (!table) literals.push(output.length);
+    append(raw);
+    if (value.kind === "block") block();
+  }
 
-  const finishCode = (code: NonNullable<Frame["code"]>) => {
-    if (code.inline && !code.text) return;
-    let backticks = 0;
-    let tildes = 0;
-    let currentBackticks = 0;
-    let currentTildes = 0;
-
-    for (const character of code.text) {
-      currentBackticks = character === "`" ? currentBackticks + 1 : 0;
-      currentTildes = character === "~" ? currentTildes + 1 : 0;
-      backticks = Math.max(backticks, currentBackticks);
-      tildes = Math.max(tildes, currentTildes);
+  function openLink(suffix: string): Close {
+    if (!code || code === link?.code) link?.close("nested");
+    const before = code;
+    if (before) {
+      finishCode(before);
+      before.text = "";
+      code = { kind: "inline", text: "" };
     }
-
-    if (code.inline) {
-      const fence = "`".repeat(Math.max(1, backticks + 1));
-      flushSpace();
-      prefixQuote();
-      const available = Math.max(0, CONTENT_BYTES - outputBytes - fence.length * 2);
-      let payload = sliceBytes(code.text, available);
-
-      while (payload) {
-        const padding = /^[ `]|[ `]$/.test(payload) && !/^ +$/.test(payload) ? " " : "";
-        const bytes = encoder.encode(payload).byteLength;
-
-        if (bytes + padding.length * 2 <= available) {
-          appendRaw(`${fence}${padding}${payload}${padding}${fence}`);
-
-          return;
-        }
-
-        payload = sliceBytes(payload, bytes - 1);
+    const inside = code;
+    let closed = false;
+    function close(reason: "nested" | "end" = "end") {
+      if (closed) return;
+      closed = true;
+      if (before && inside) {
+        if (link?.open) finishCode(inside);
+        else before.text += inside.text;
+        code = before;
       }
-
-      return;
+      if (link?.open || (reason === "end" && !before && last && last !== "\n")) append(suffix);
+      link = undefined;
     }
+    link = { suffix, open: true, close, code };
+    inline("[", "open");
+    return close;
+  }
 
-    if (activeCell) {
-      text(code.text);
+  function emphasize(token: string): Close {
+    inline(token, "open");
+    const previous = marker;
+    const start = { index: output.length - 1, leadingSpace: false };
+    const line = blockCount;
+    marker = start;
+    return () => {
+      marker = previous;
+      if (line !== blockCount || output.length === start.index + 1) output[start.index] = "";
+      else inline(token);
+      space ||= start.leadingSpace;
+    };
+  }
 
-      return;
-    }
-
-    const marker = backticks <= tildes ? "`" : "~";
-    const length = Math.max(3, (marker === "`" ? backticks : tildes) + 1);
-    const fence = marker.repeat(length);
-    block();
-    const prefix = `${fence}${code.language ?? ""}\n`;
-    const quote = quoteDepth > 0 ? quotePrefix() : "";
-    let payload = code.text;
-
-    for (;;) {
-      const candidate = `${prefix}${payload}${payload.endsWith("\n") ? "" : "\n"}${fence}`;
-      const value = quote ? candidate.replaceAll(/^/gm, quote) : candidate;
-      const valueBytes = encoder.encode(value).byteLength;
-
-      if (outputBytes + valueBytes <= CONTENT_BYTES) {
-        appendRaw(value);
+  function openTable(): Close {
+    const start = output.length;
+    const current: Table = { rows: [], depth: 1, caption: "", spans: false };
+    table = current;
+    return () => {
+      table = undefined;
+      const { rows, caption, spans } = current;
+      for (const heading of [take(start), caption]) {
+        if (!heading) continue;
+        append(heading);
         block();
-
-        return;
       }
+      const width = rows.at(0)?.length ?? 0;
+      if (!spans && width && rows.every((row) => row.length === width)) {
+        const prefix = quote + pendingIndent;
+        pendingIndent = "";
+        append(`${prefix}| ${rows[0].join(" | ")} |\n${prefix}|${" --- |".repeat(width)}`);
+        for (let i = 1; i < rows.length; i++) append(`\n${prefix}| ${rows[i].join(" | ")} |`);
+      } else {
+        append(rows.map((row) => row.join(" | ")).join("\n\n"));
+      }
+    };
+  }
 
-      if (!payload) return;
-      const excess = valueBytes - Math.max(0, CONTENT_BYTES - outputBytes);
-      payload = sliceBytes(
-        payload,
-        Math.max(0, encoder.encode(payload).byteLength - Math.ceil(excess)),
+  function tablePart(name: string, attrs: Attributes): Close | undefined {
+    const current = table;
+    if (!current || (current.depth > 1 && name !== "caption")) {
+      space ||= name !== "caption";
+      return;
+    }
+    if (name === "tr") {
+      current.row = [];
+      current.rows.push(current.row);
+      return () => {
+        current.row = undefined;
+        space = true;
+      };
+    }
+    const start = output.length;
+    const previous = cell;
+    cell ||= name !== "caption";
+    current.spans ||= name !== "caption" && !!(attrs.colspan || attrs.rowspan);
+    return () => {
+      cell = previous;
+      const value = take(start);
+      if (name === "caption") current.caption = value;
+      else current.row?.push(value.replaceAll(/(?<!\\)\|/gu, String.raw`\|`));
+    };
+  }
+
+  function capture(value: Code): Close {
+    code = value;
+    return () => {
+      code = undefined;
+      finishCode(value);
+    };
+  }
+
+  const tags: Partial<Record<string, (attrs: Attributes) => Close | undefined>> = {
+    a: ({ href, title }) => openLink(destination(href, title)),
+    img({ alt = "", src, title }) {
+      const suffix = destination(src, title);
+      const room = CONTENT_BYTES - bytes - 2 - Buffer.byteLength(suffix);
+      inline(
+        `![${truncateUtf8(alt.replaceAll(/([\\\]])/gu, String.raw`\$1`), room)}${suffix}`,
+        "open",
       );
-    }
+    },
+    code: () => (code ? undefined : capture({ kind: "inline", text: "" })),
+    pre: () => capture({ kind: "block", text: "" }),
+    blockquote() {
+      quote = pendingQuote = `${quote}> `.slice(0, 16);
+    },
+    ul() {
+      ordered = undefined;
+    },
+    ol({ start }) {
+      const value = Number.parseInt(start ?? "");
+      ordered = { next: Number.isNaN(value) ? 1 : value };
+    },
+    li(attrs) {
+      block();
+      const value = Number.parseInt(attrs.value ?? "");
+      if (ordered && !Number.isNaN(value)) ordered.next = value;
+      const previous = indent;
+      const prefix = `${indent.slice(0, 24)}${ordered ? `${ordered.next++}.` : "-"} `;
+      indent = " ".repeat(prefix.length);
+      pendingIndent = "";
+      inline(prefix);
+      return () => {
+        indent = previous;
+        block();
+      };
+    },
+    table: openTable,
+    dt() {
+      block();
+      inline("**");
+      return () => inline("**");
+    },
+    dd() {
+      inline("\n: ");
+      return block;
+    },
+    br() {
+      space = false;
+      inline("  \n");
+      pendingQuote = quote;
+    },
+    hr() {
+      block();
+      inline("---");
+      block();
+    },
   };
 
+  function open(name: string, attrs: Attributes): Close | undefined {
+    if (code?.kind === "block") {
+      if (name === "br") code.text += "\n";
+      if (name === "code" && attrs.class) {
+        code.language = attrs.class.match(/(?:language-|lang-)([^\s]+)/u)?.[1];
+      }
+      return;
+    }
+    const token = markers.get(name);
+    if (token) return emphasize(token);
+    if (name === "details" || name === "summary") {
+      const previous = name === "summary" && details ? "closed" : details;
+      if (name === "details") details = attrs.open === undefined ? "closed" : undefined;
+      else if (details) details = "summary";
+      block();
+      return () => {
+        details = previous;
+        block();
+      };
+    }
+    if (/^h[1-6]$/u.test(name)) {
+      block();
+      inline(`${"#".repeat(Number(name[1]))} `);
+      return block;
+    }
+    if (/^(?:tr|td|th|caption)$/u.test(name)) return tablePart(name, attrs);
+    const enter = Object.hasOwn(tags, name) ? tags[name] : undefined;
+    if (!blocks.test(name)) return enter?.(attrs);
+    const suspended = link;
+    if (suspended) block();
+    link = undefined;
+    if (name === "table" && table) {
+      const parent = table;
+      parent.depth++;
+      space = true;
+      return () => {
+        parent.depth--;
+        space = true;
+      };
+    }
+    const previousQuote = quote;
+    const previousList = ordered;
+    const separate = name !== "pre";
+    if (separate && !(name === "p" && last === " ")) block();
+    const close = enter?.(attrs);
+    return () => {
+      close?.();
+      quote = previousQuote;
+      ordered = previousList;
+      if (separate) block();
+      link = suspended;
+    };
+  }
+
+  let stack: (Close | undefined)[] | undefined = [];
+  let skip = 0;
   const parser = new Parser({
-    onopentag(name, attributes) {
-      depth++;
-
-      if (depth > 10_000) {
-        if (stack.at(-1)?.suppressed) {
-          const visibleParent = stack.findLastIndex((frame) => !frame.suppressed);
-          fallbackSuppressedDepth = visibleParent + 2;
-        }
-
-        activeCode = undefined;
-        stopped = true;
-      }
-
-      if (stopped) {
-        if (omitted.has(name)) fallbackOmittedDepth++;
-        else pendingSpace = true;
-
+    onopentag(name, attrs) {
+      if (
+        skip ||
+        hidden.has(name) ||
+        Object.hasOwn(attrs, "hidden") ||
+        attrs["aria-hidden"]?.toLowerCase() === "true" ||
+        (details === "closed" && name !== "summary")
+      ) {
+        skip++;
         return;
       }
-
-      const suppressed = (stack.at(-1)?.suppressed ?? false) || omitted.has(name);
-      const frame: Frame = { suppressed };
-
-      const hidden =
-        "hidden" in attributes ||
-        attributes["aria-hidden"]?.toLowerCase() === "true" ||
-        name === "head";
-
-      const details = activeDetails;
-
-      if (hidden || (details && !details.open && !details.summary && name !== "summary")) {
-        frame.suppressed = true;
-      }
-      stack.push(frame);
-
-      if (frame.suppressed) return;
-
-      if (activeCode && !activeCode.inline) {
-        if (name === "br") activeCode.text += "\n";
-
-        if (name === "code" && attributes.class) {
-          activeCode.language = attributes.class.match(/(?:language-|lang-)([^\s]+)/)?.[1];
-        }
-
-        return;
-      }
-
-      if (name === "details") {
-        frame.details = { open: "open" in attributes, summary: false, previous: activeDetails };
-        activeDetails = frame.details;
-        block();
-
-        return;
-      }
-
-      if (name === "summary") {
-        if (details) details.summary = true;
-        block();
-
-        return;
-      }
-
-      if (name === "pre") {
-        suspendLink(frame);
-        frame.code = { inline: false, text: "" };
-        activeCode = frame.code;
-
-        return;
-      }
-
-      if (name === "code") {
-        if (activeCode?.inline) return;
-        frame.code = { inline: true, text: "" };
-        activeCode = frame.code;
-
-        return;
-      }
-
-      if (/^h[1-6]$/.test(name)) {
-        block();
-        inline(`${"#".repeat(Number(name[1]))} `);
-
-        return;
-      }
-
-      if (blocks.has(name)) {
-        suspendLink(frame);
-
-        if (name === "p" && last === " ") return;
-        block();
-
-        return;
-      }
-
-      if (name === "br") {
-        pendingSpace = false;
-        inline("  \n");
-        needsQuotePrefix = quoteDepth > 0;
-
-        return;
-      }
-
-      if (name === "hr") {
-        block();
-        inline("---");
-        block();
-
-        return;
-      }
-
-      const marker = inlineMarker(name);
-
-      if (marker) {
-        inline(marker, true);
-        frame.marker = { index: output.length - 1, block: blockCount, previous: activeMarker };
-        activeMarker = frame.marker;
-
-        return;
-      }
-
-      if (name === "a") {
-        if (activeLink && activeCode?.inline) {
-          const parent = stack.findLast(
-            (candidate) => candidate.link === activeLink && candidate.linkCode === activeCode,
-          );
-
-          if (parent) {
-            finishCode(activeCode);
-
-            if (linkOpen) append(`](${destination(activeLink.href)}${title(activeLink.title)})`);
-            activeCode = parent.resumedCode;
-            parent.link = undefined;
-            parent.linkCode = undefined;
-            activeLink = undefined;
-            linkOpen = false;
-          }
-        }
-
-        if (activeCode?.inline) {
-          frame.resumedCode = activeCode;
-
-          if (activeCode.text) finishCode(activeCode);
-          activeCode.text = "";
-          activeCode = undefined;
-          frame.link = { href: attributes.href ?? "", title: attributes.title };
-          activeLink = frame.link;
-          linkOpen = true;
-          inline("[", true);
-          frame.linkCode = { inline: true, text: "" };
-          activeCode = frame.linkCode;
-
-          return;
-        }
-
-        if (activeLink) {
-          if (linkOpen) append(`](${destination(activeLink.href)}${title(activeLink.title)})`);
-          const parent = stack.findLast((candidate) => candidate.link === activeLink);
-
-          if (parent) parent.link = undefined;
-          activeLink = undefined;
-          linkOpen = false;
-        }
-
-        frame.link = { href: attributes.href ?? "", title: attributes.title };
-        activeLink = frame.link;
-        linkOpen = true;
-        inline("[", true);
-
-        return;
-      }
-
-      if (name === "img") {
-        const alt = (attributes.alt ?? "").replaceAll(/([\\\]])/g, String.raw`\$1`);
-        const close = `](${destination(attributes.src ?? "")}${title(attributes.title)})`;
-        const open = "![";
-        const available = CONTENT_BYTES - outputBytes - encoder.encode(open + close).byteLength;
-        inline(`${open}${sliceBytes(alt, Math.max(0, available))}${close}`, true);
-
-        return;
-      }
-
-      if (name === "blockquote") {
-        suspendLink(frame);
-        block();
-        quoteDepth++;
-        needsQuotePrefix = true;
-
-        return;
-      }
-
-      if (name === "ul" || name === "ol") {
-        suspendLink(frame);
-        const start = Number.parseInt(attributes.start ?? "1");
-        frame.list = {
-          ordered: name === "ol",
-          next: Number.isNaN(start) ? 1 : start,
-          previous: activeList,
-        };
-        activeList = frame.list;
-        block();
-
-        return;
-      }
-
-      if (name === "li") {
-        block();
-        const value = Number.parseInt(attributes.value ?? "");
-
-        if (activeList?.ordered && !Number.isNaN(value)) activeList.next = value;
-        const bullet = activeList?.ordered ? `${activeList.next++}.` : "-";
-        const prefix = `${(activeItem?.indent ?? "").slice(0, 24)}${bullet} `;
-        frame.item = { indent: " ".repeat(prefix.length), previous: activeItem };
-        activeItem = frame.item;
-        pendingIndent = "";
-        inline(prefix);
-
-        return;
-      }
-
-      if (name === "table") {
-        suspendLink(frame);
-        tableDepth++;
-
-        if (tableDepth === 1) {
-          block();
-          frame.table = { start: output.length, rows: [], fallback: false, previous: activeTable };
-          activeTable = frame.table;
-        } else pendingSpace = true;
-
-        return;
-      }
-
-      if (name === "tr") {
-        if (tableDepth !== 1) {
-          pendingSpace = true;
-
-          return;
-        }
-
-        if (activeTable) activeTable.row = [];
-
-        return;
-      }
-
-      if (name === "th" || name === "td") {
-        if (tableDepth !== 1) {
-          pendingSpace = true;
-
-          return;
-        }
-
-        if ((attributes.colspan || attributes.rowspan) && activeTable) activeTable.fallback = true;
-        frame.cell = { start: output.length };
-        activeCell = frame.cell;
-
-        return;
-      }
-
-      if (name === "caption") {
-        frame.caption = { start: output.length };
-
-        return;
-      }
-
-      if (name === "dt") {
-        block();
-        inline("**");
-
-        return;
-      }
-
-      if (name === "dd") inline("\n: ");
+      if (!stack || stack.length >= 10_000) {
+        stack = undefined;
+        code = undefined;
+        space = true;
+      } else stack.push(open(name, attrs));
     },
     ontext(value) {
-      if (stopped) {
-        if (fallbackSuppressedDepth === 0 && fallbackOmittedDepth === 0) text(value);
-
-        return;
-      }
-
-      if (stack.at(-1)?.suppressed) return;
-      text(value);
+      if (!skip) text(value);
     },
-    onclosetag(name) {
-      depth--;
-
-      if (stopped) {
-        if (fallbackOmittedDepth > 0 && omitted.has(name)) fallbackOmittedDepth--;
-
-        if (fallbackSuppressedDepth > 0 && depth < fallbackSuppressedDepth) {
-          fallbackSuppressedDepth = 0;
-        }
-
-        return;
-      }
-
-      const frame = stack.pop();
-
-      if (!frame || frame.suppressed) return;
-
-      if (frame.linkCode) {
-        if (activeLink !== frame.link || !linkOpen) {
-          if (frame.resumedCode) frame.resumedCode.text += frame.linkCode.text;
-          activeCode = frame.resumedCode;
-
-          if (activeLink === frame.link) activeLink = undefined;
-          linkOpen = false;
-
-          return;
-        }
-
-        activeCode = undefined;
-        finishCode(frame.linkCode);
-
-        if (frame.link && linkOpen) {
-          append(`](${destination(frame.link.href)}${title(frame.link.title)})`);
-        }
-        activeLink = undefined;
-        linkOpen = false;
-        activeCode = frame.resumedCode;
-
-        return;
-      }
-
-      if (activeCode && !activeCode.inline && !frame.code) return;
-
-      if (frame.code) {
-        activeCode = undefined;
-        finishCode(frame.code);
-
-        if (frame.suspendedLink) activeLink = frame.suspendedLink;
-
-        return;
-      }
-
-      if (name === "summary") {
-        if (activeDetails) activeDetails.summary = false;
-        block();
-
-        return;
-      }
-
-      if (name === "details") {
-        activeDetails = frame.details?.previous;
-        block();
-
-        return;
-      }
-
-      if (name === "dt") {
-        inline("**");
-
-        return;
-      }
-
-      if (name === "dd") {
-        block();
-
-        return;
-      }
-
-      const marker = inlineMarker(name);
-
-      if (marker) {
-        const trailingSpace = pendingSpace;
-        pendingSpace = false;
-
-        if (frame.marker) activeMarker = frame.marker.previous;
-
-        if (
-          frame.marker &&
-          (frame.marker.block !== blockCount || output.length === frame.marker.index + 1)
-        ) {
-          output[frame.marker.index] = "";
-          pendingSpace = trailingSpace || frame.marker.leadingSpace === true;
-
-          return;
-        }
-
-        inline(marker);
-        pendingSpace = trailingSpace || frame.marker?.leadingSpace === true;
-
-        return;
-      }
-
-      if (name === "a") {
-        if (frame.link && (activeLink === frame.link || !activeLink)) {
-          activeLink = frame.link;
-
-          if (linkOpen || (last && last !== "\n")) {
-            append(`](${destination(frame.link.href)}${title(frame.link.title)})`);
-          }
-          linkOpen = false;
-          activeLink = undefined;
-        }
-
-        return;
-      }
-
-      if (/^h[1-6]$/.test(name) || blocks.has(name)) {
-        block();
-
-        if (frame.suspendedLink) activeLink = frame.suspendedLink;
-
-        return;
-      }
-
-      if (name === "blockquote") {
-        quoteDepth--;
-        block();
-
-        if (frame.suspendedLink) activeLink = frame.suspendedLink;
-
-        return;
-      }
-
-      if (name === "li") {
-        activeItem = frame.item?.previous;
-        block();
-
-        return;
-      }
-
-      if (name === "ul" || name === "ol") {
-        activeList = frame.list?.previous;
-        block();
-
-        if (frame.suspendedLink) activeLink = frame.suspendedLink;
-
-        return;
-      }
-
-      if ((name === "th" || name === "td") && tableDepth === 1) {
-        activeCell = undefined;
-
-        if (frame.cell) {
-          const value = take(frame.cell.start)
-            .replaceAll(/[\t\r\n ]+/g, " ")
-            .trim()
-            .replaceAll(/(?<!\\)\|/g, String.raw`\|`);
-
-          activeTable?.row?.push(value);
-        }
-
-        return;
-      }
-
-      if (name === "tr") {
-        if (tableDepth !== 1) return;
-
-        if (activeTable?.row) activeTable.rows.push(activeTable.row);
-
-        if (activeTable) activeTable.row = undefined;
-        pendingSpace = true;
-
-        return;
-      }
-
-      if (name === "caption" && frame.caption && activeTable) {
-        activeTable.caption = take(frame.caption.start)
-          .replaceAll(/[\t\r\n ]+/g, " ")
-          .trim();
-
-        return;
-      }
-
-      if (name !== "table") return;
-      tableDepth--;
-
-      if (tableDepth !== 0) {
-        pendingSpace = true;
-
-        return;
-      }
-
-      const table = frame.table;
-      activeTable = table?.previous;
-
-      if (table) {
-        const loose = take(table.start)
-          .replaceAll(/[\t\r\n ]+/g, " ")
-          .trim();
-
-        const header = table.rows[0];
-        const width = header?.length ?? 0;
-        const rectangular = width > 0 && table.rows.every((row) => row.length === width);
-
-        if (loose) {
-          append(loose);
-          block();
-        }
-
-        if (table.caption) {
-          append(table.caption);
-          block();
-        }
-
-        if (!table.fallback && rectangular && header !== undefined) {
-          const prefix = `${quoteDepth > 0 ? quotePrefix() : ""}${pendingIndent}`;
-          pendingIndent = "";
-          append(`${prefix}| ${header.join(" | ")} |\n${prefix}|${" --- |".repeat(width)}`);
-
-          for (const row of table.rows.slice(1)) append(`\n${prefix}| ${row.join(" | ")} |`);
-        } else {
-          table.rows.forEach((row, index) => {
-            if (index > 0) block();
-            append(row.join(" | "));
-          });
-        }
-      }
-
-      block();
-
-      if (frame.suspendedLink) activeLink = frame.suspendedLink;
+    onclosetag() {
+      if (skip) skip--;
+      else stack?.pop()?.();
     },
   });
-
   for (let index = 0; index < html.length; index += 64 * 1024) {
     parser.write(html.slice(index, index + 64 * 1024));
   }
   parser.end();
 
-  const normalized: string[] = [];
-  let pendingText = "";
-
-  const flushText = () => {
-    if (!pendingText) return;
-
-    const lines = pendingText
-      .replaceAll(/[ \t]+\n/g, (space) => (space.startsWith("  ") ? "  \n" : "\n"))
-      .replaceAll(/\n{3,}/g, "\n\n")
-      .split("\n");
-
-    normalized.push(
-      lines
-        .map((line, index) => {
-          if (line) return line;
-          const before = lines[index - 1]?.match(/^(?:> )+/)?.[0];
-          const after = lines[index + 1]?.match(/^(?:> )+/)?.[0];
-
-          if (!before || !after || before.length === after.length) return line;
-
-          return "> ".repeat(Math.min(before.length, after.length) / 2).trimEnd();
-        })
-        .join("\n"),
-    );
-    pendingText = "";
-  };
-
-  for (const chunk of output) {
-    if (typeof chunk !== "string") {
-      flushText();
-      normalized.push(chunk.raw);
-      continue;
-    }
-
-    pendingText += chunk;
+  let result = "";
+  let start = 0;
+  for (const index of literals) {
+    result += normalize(output.slice(start, index).join("")) + output[index];
+    start = index + 1;
   }
-
-  flushText();
-
-  return sliceBytes(normalized.join("").trim(), MAX_MARKDOWN_BYTES);
+  result += normalize(output.slice(start).join(""));
+  return truncateUtf8(result.trim(), MAX_BYTES);
 }
 
+/** Returns the page's text without embedded scripts, styles or objects. */
 export function htmlToText(html: string): string {
-  let text = "";
-  let skipDepth = 0;
-
-  const parser = new Parser({
+  let result = "";
+  let skip = 0;
+  new Parser({
     onopentag(name) {
-      if (
-        skipDepth > 0 ||
-        ["script", "style", "noscript", "iframe", "object", "embed"].includes(name)
-      ) {
-        skipDepth++;
-      }
+      if (skip || omitted.has(name)) skip++;
     },
-    ontext(input) {
-      if (skipDepth === 0) text += input;
+    ontext(value) {
+      if (!skip) result += value;
     },
     onclosetag() {
-      if (skipDepth > 0) skipDepth--;
+      if (skip) skip--;
     },
-  });
-
-  parser.write(html);
-  parser.end();
-
-  return text.trim();
+  }).end(html);
+  return result.trim();
 }
 
-function sliceBytes(value: string, bytes: number): string {
-  if (encoder.encode(value).byteLength <= bytes) return value;
-  const characters = Array.from(value);
-  let low = 0;
-  let high = characters.length;
-
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-
-    if (encoder.encode(characters.slice(0, middle).join("")).byteLength <= bytes) low = middle;
-    else high = middle - 1;
+function fenced(code: Code, quote: string, available: number): string {
+  let ticks = 0;
+  let tildes = 0;
+  for (const [run] of code.text.matchAll(/`+|~+/gu)) {
+    if (run[0] === "`") ticks = Math.max(ticks, run.length);
+    else tildes = Math.max(tildes, run.length);
   }
 
-  return characters.slice(0, low).join("");
+  if (code.kind === "inline") {
+    const fence = "`".repeat(ticks + 1);
+    const limit = available - fence.length * 2;
+    let value = truncateUtf8(code.text, limit);
+    while (value) {
+      const pad = /^[ `]|[ `]$/u.test(value) && !/^ +$/u.test(value) ? " " : "";
+      const size = Buffer.byteLength(value);
+      if (size + pad.length * 2 <= limit) return `${fence}${pad}${value}${pad}${fence}`;
+      value = truncateUtf8(value, size - 1);
+    }
+    return "";
+  }
+  const fence = (ticks <= tildes ? "`" : "~").repeat(Math.max(3, Math.min(ticks, tildes) + 1));
+  const prefix = `${fence}${code.language ?? ""}\n`;
+  let value = code.text;
+  for (;;) {
+    const raw = `${prefix}${value}${value.endsWith("\n") ? "" : "\n"}${fence}`;
+    const formatted = quote ? raw.replaceAll(/^/gmu, quote) : raw;
+    const excess = Buffer.byteLength(formatted) - available;
+    if (excess <= 0) return formatted;
+    if (!value) return "";
+    value = truncateUtf8(value, Buffer.byteLength(value) - excess);
+  }
 }
 
-function destination(value: string): string {
-  return value.replaceAll(/([\\()])/g, String.raw`\$1`).replaceAll(/[\t\n\r ]+/g, "%20");
+function destination(url = "", title?: string): string {
+  const href = url.replaceAll(/([\\()])/gu, String.raw`\$1`).replaceAll(/[\t\n\r ]+/gu, "%20");
+  if (!title) return `](${href})`;
+  const label = title.replaceAll(/[\t\n\r ]+/gu, " ").trim();
+  return `](${href} "${label.replaceAll(/[\\"]/gu, String.raw`\$&`)}")`;
 }
 
-function title(value: string | undefined): string {
+function normalize(value: string): string {
   return value
-    ? ` "${value
-        .replaceAll(/[\t\n\r ]+/g, " ")
-        .trim()
-        .replaceAll(/([\\"])/g, String.raw`\$1`)}"`
-    : "";
-}
-
-function inlineMarker(name: string): string | undefined {
-  if (name === "strong" || name === "b") return "**";
-
-  if (name === "em" || name === "i") return "*";
-
-  if (name === "s" || name === "strike" || name === "del") return "~~";
-
-  return undefined;
+    .replaceAll(/[ \t]+\n/gu, (space) => (space.startsWith("  ") ? "  \n" : "\n"))
+    .replaceAll(/\n{3,}/gu, "\n\n")
+    .replaceAll(
+      /^((?:> )+)(.*)\n\n(?=((?:> )+))/gmu,
+      (gap, before: string, line: string, after: string) =>
+        before.length === after.length
+          ? gap
+          : `${before}${line}\n${before.slice(0, after.length).trimEnd()}\n`,
+    );
 }

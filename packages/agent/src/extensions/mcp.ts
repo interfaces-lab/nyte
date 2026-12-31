@@ -1,5 +1,6 @@
 import process from "node:process";
 import { setTimeout } from "node:timers/promises";
+import { isDeepStrictEqual } from "node:util";
 import {
   createMcpToolName,
   JSON_RPC_ERROR_CODES,
@@ -26,6 +27,7 @@ import type {
   Server,
   ServiceHandlers,
 } from "@nyte-ai/sdk/server";
+import { errorMessage, untilAborted } from "../read.ts";
 import type { Namespaces } from "./codemode.ts";
 import { answerImages } from "./images.ts";
 import { CLIENT, oauthStore, signIn } from "./mcp-oauth.ts";
@@ -38,6 +40,7 @@ type Ended = "restart" | "failed" | "needs_sign_in";
 
 type Kept = Events<"mcp.watch">["servers"][number];
 
+/** Routes MCP configuration and sign-in requests to the running servers. */
 export interface McpControl {
   readonly service: ServiceHandlers<"mcp">;
   kept: ReadonlyMap<string, Kept>;
@@ -45,6 +48,7 @@ export interface McpControl {
   restart(name: string): Promise<void>;
 }
 
+/** Keeps a single active sign-in per MCP server. */
 export function mcpControl(): McpControl {
   const waiting = new Map<string, (value: string) => void>();
   const signingIn = new Map<
@@ -54,15 +58,8 @@ export function mcpControl(): McpControl {
 
   const awaitAnswer = (id: string, signal: AbortSignal): Promise<string> => {
     const answered = Promise.withResolvers<string>();
-    const withdrawn = (): void => answered.reject(signal.reason);
-
     waiting.set(id, answered.resolve);
-    signal.addEventListener("abort", withdrawn, { once: true });
-
-    return answered.promise.finally(() => {
-      waiting.delete(id);
-      signal.removeEventListener("abort", withdrawn);
-    });
+    return untilAborted(answered.promise, signal).finally(() => waiting.delete(id));
   };
 
   const control: McpControl = {
@@ -137,6 +134,7 @@ interface Listed {
   readonly instructions?: string;
 }
 
+/** Starts, replaces and stops MCP connections as their launch settings change. */
 export async function followMcp(
   server: Server,
   host: ExtensionHost,
@@ -192,7 +190,7 @@ export async function followMcp(
     else summaries.set(name, summary);
     relist();
   };
-  const running = new Map<string, { config: string; stop: AbortController; done: Promise<void> }>();
+  const running = new Map<string, { config: Kept; stop: AbortController; done: Promise<void> }>();
   let turn = Promise.resolve();
   const inTurn = (change: () => Promise<void>): Promise<void> => (turn = turn.then(change, change));
   const stopRunning = async (name: string): Promise<void> => {
@@ -207,37 +205,32 @@ export async function followMcp(
     const lifetime = AbortSignal.any([signal, stop.signal]);
     const done = (async () => {
       let pause = RETRY_FROM_MS;
-      let again = false;
+      let previous: Ended | undefined;
       while (!lifetime.aborted) {
         const attempt = new AbortController();
         const startedAt = Date.now();
-        let ended: Ended = "failed";
-        const stopAttempt = () => attempt.abort(lifetime.reason);
-        lifetime.addEventListener("abort", stopAttempt, { once: true });
         try {
-          ended = await serveMcp(
+          previous = await serveMcp(
             server,
             host,
             kept,
             version,
             list,
             control,
-            attempt.signal,
-            again ? "again" : "first",
+            AbortSignal.any([lifetime, attempt.signal]),
+            previous === "failed" ? "again" : "first",
           );
         } finally {
-          lifetime.removeEventListener("abort", stopAttempt);
           attempt.abort();
         }
-        again = ended === "failed";
-        if (ended === "restart") continue;
-        if (ended === "needs_sign_in" || kept.url === undefined) break;
+        if (previous === "restart") continue;
+        if (previous === "needs_sign_in" || kept.url === undefined) break;
         if (Date.now() - startedAt > RETRY_WITHIN_MS) pause = RETRY_FROM_MS;
         await setTimeout(pause, undefined, { signal: lifetime }).catch(() => undefined);
         pause = Math.min(2 * pause, RETRY_WITHIN_MS);
       }
     })();
-    running.set(kept.name, { config: launchConfig(kept), stop, done });
+    running.set(kept.name, { config: kept, stop, done });
   };
   control.restart = (name) =>
     inTurn(async () => {
@@ -254,7 +247,7 @@ export async function followMcp(
         relist();
         for (const [name, started] of running) {
           const next = wanted.get(name);
-          if (next === undefined || launchConfig(next) !== started.config) await stopRunning(name);
+          if (!next || !sameLaunch(next, started.config)) await stopRunning(name);
         }
         for (const kept of wanted.values()) if (!running.has(kept.name)) start(kept);
       });
@@ -265,20 +258,21 @@ export async function followMcp(
   }
 }
 
-function launchConfig({ command, args, env, cwd, url, headers, exposure }: Kept): string {
-  const sort = (m?: Readonly<Record<string, string>>) => {
-    const e = m ? Object.entries(m) : [];
-    return e.length > 0 ? e.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)) : undefined;
-  };
-  return JSON.stringify({
-    command,
-    args: args?.length ? args : undefined,
-    env: sort(env),
-    cwd,
-    url,
-    headers: sort(headers),
-    exposure,
-  });
+const noArgs: readonly string[] = [];
+
+const noFields: Readonly<Record<string, string>> = {};
+
+function sameLaunch(a: Kept, b: Kept): boolean {
+  if (a === b) return true;
+  return (
+    a.command === b.command &&
+    a.cwd === b.cwd &&
+    a.url === b.url &&
+    a.exposure === b.exposure &&
+    isDeepStrictEqual(a.args ?? noArgs, b.args ?? noArgs) &&
+    isDeepStrictEqual(a.env ?? noFields, b.env ?? noFields) &&
+    isDeepStrictEqual(a.headers ?? noFields, b.headers ?? noFields)
+  );
 }
 
 async function serveMcp(
@@ -291,8 +285,7 @@ async function serveMcp(
   signal: AbortSignal,
   attempt: "first" | "again",
 ): Promise<Ended> {
-  let restart = false;
-  let signInNeeded = false;
+  const state: { end: Ended; calls: number } = { end: "failed", calls: 0 };
   const report = (state: "starting" | "failed" | "needs_sign_in", error?: string) =>
     server.call("mcp.report", { name: kept.name, state, error }, { signal }).catch(() => undefined);
   if (attempt === "first") await report("starting");
@@ -304,45 +297,50 @@ async function serveMcp(
   const wantsSignIn = (error: unknown): boolean =>
     error instanceof McpOAuthAuthorizationRequiredError ||
     (signsIn && error instanceof McpAuthRequiredError);
-  const transport =
+  const connection =
     url === undefined
-      ? new StdioTransport({
-          command: kept.command ?? "",
-          args: kept.args ?? [],
-          env: { ...kept.env },
-          cwd: kept.cwd ?? process.cwd(),
-          stderr: "pipe",
-        })
-      : new StreamableHttpTransport({
-          url,
-          headers: { ...headers },
-          ...(signsIn && {
-            authProvider: createMcpAuthProvider({
-              ...CLIENT,
-              settings: () => CLIENT.settings,
-              serverUrl: url,
-              store: oauthStore(server, kept.name, url),
-              onChallenge: (challenge) => control.challenges.set(kept.name, challenge),
+      ? {
+          kind: "stdio" as const,
+          transport: new StdioTransport({
+            command: kept.command ?? "",
+            args: kept.args ?? [],
+            env: { ...kept.env },
+            cwd: kept.cwd ?? process.cwd(),
+            stderr: "pipe",
+          }),
+        }
+      : {
+          kind: "http" as const,
+          transport: new StreamableHttpTransport({
+            url,
+            headers: { ...headers },
+            ...(signsIn && {
+              authProvider: createMcpAuthProvider({
+                ...CLIENT,
+                settings: () => CLIENT.settings,
+                serverUrl: url,
+                store: oauthStore(server, kept.name, url),
+                onChallenge: (challenge) => control.challenges.set(kept.name, challenge),
+              }),
             }),
           }),
-        });
+        };
   const fmt = (m: string) => {
-    const out = transport instanceof StdioTransport ? transport.stderr.trim() : "";
+    const out = connection.kind === "stdio" ? connection.transport.stderr.trim() : "";
     return out && !m.includes(out) ? `${m}: ${out}` : m;
   };
   const client = new McpClient({ name: "nyte", version });
   const closed = Promise.withResolvers<string>();
   let lastError = "";
   client.onError((e) => {
-    lastError = e instanceof Error ? e.message : String(e);
+    lastError = e.message;
   });
   client.onClose(() => closed.resolve(fmt(lastError || "Connection closed")));
   const stop = (): void => void client.close();
   signal.addEventListener("abort", stop, { once: true });
   let remove: (() => void) | undefined;
-  let calls = 0;
   try {
-    await client.connect(transport);
+    await client.connect(connection.transport);
     const byName = new Map<string, string>();
     const tools: ExtensionsTool[] = [];
     for (const t of await client.listTools({ signal })) {
@@ -372,7 +370,7 @@ async function serveMcp(
       },
       async tool(call, answering) {
         const original = byName.get(call.tool) ?? call.tool;
-        calls += 1;
+        state.calls += 1;
         try {
           const res = await client.callTool(original, call.input, { signal: answering.signal });
           const content = toLlmContent(res);
@@ -389,7 +387,7 @@ async function serveMcp(
           };
         } catch (error) {
           if (wantsSignIn(error)) {
-            signInNeeded = true;
+            state.end = "needs_sign_in";
 
             return {
               output: `${kept.name} needs the user to sign in again before its tools work.`,
@@ -397,8 +395,8 @@ async function serveMcp(
             };
           }
           if (answering.signal.aborted) {
-            if (url === undefined) {
-              restart = true;
+            if (connection.kind === "stdio") {
+              state.end = "restart";
               await client.close();
             }
             throw error;
@@ -407,27 +405,28 @@ async function serveMcp(
             return { output: error.message, outcome: "error" };
           }
           const detail =
-            error instanceof McpConnectionClosedError && lastError ? lastError : errorText(error);
+            error instanceof McpConnectionClosedError && lastError
+              ? lastError
+              : errorMessage(error);
           return { output: fmt(detail), outcome: "unknown" };
         } finally {
-          calls -= 1;
+          state.calls -= 1;
           // WARNING: closing sooner cuts off the calls still going, which then can't tell whether they took effect.
-          if (signInNeeded && calls === 0) void client.close();
+          if (state.end === "needs_sign_in" && state.calls === 0) void client.close();
         }
       },
     });
-    if (!signal.aborted) {
-      const why = await closed.promise;
-      if (!signal.aborted && !restart) {
-        await (signInNeeded ? report("needs_sign_in") : report("failed", why));
-      }
+    const why = signal.aborted ? undefined : await closed.promise;
+    if (!signal.aborted && state.end !== "restart") {
+      await report(state.end, state.end === "failed" ? why : undefined);
     }
   } catch (error) {
-    signInNeeded = wantsSignIn(error);
+    state.end = wantsSignIn(error) ? "needs_sign_in" : "failed";
     if (!signal.aborted) {
-      await (signInNeeded
-        ? report("needs_sign_in")
-        : report("failed", fmt(lastError || errorText(error))));
+      await report(
+        state.end,
+        state.end === "failed" ? fmt(lastError || errorMessage(error)) : undefined,
+      );
     }
   } finally {
     signal.removeEventListener("abort", stop);
@@ -436,9 +435,5 @@ async function serveMcp(
     await client.close().catch(() => undefined);
   }
 
-  return restart ? "restart" : signInNeeded ? "needs_sign_in" : "failed";
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return state.end;
 }

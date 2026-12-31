@@ -75,7 +75,7 @@ function recordEvents() {
   return { events, ended, chats, reported, results, limits };
 }
 
-function followThreads(cwd = "/", compacting = false) {
+function followThreads(cwd = "/", kind: "prompt" | "summary" = "prompt") {
   const recorded = recordEvents();
   const requests: { readonly method: string; readonly params: Json }[] = [];
   const collected = new Set<unknown>();
@@ -83,7 +83,7 @@ function followThreads(cwd = "/", compacting = false) {
   const view = threadView(
     recordWriter(undefined, (result) => shown.push(result)),
     cwd,
-    !compacting,
+    kind,
   );
   const threads = trackThreads({
     cwd,
@@ -396,6 +396,23 @@ test("a wait for some subagents takes only their reports, and leaves another's f
   ]);
 });
 
+test("the parent records a finished child's report before releasing the child", () => {
+  const { threads, spawn, ends, hear, chats } = followThreads();
+  spawn("main", "child");
+  ends("child");
+  hear("thread/tokenUsage/updated");
+  const order: (SubagentEnd | undefined)[] = [];
+  const writer = recordWriter(undefined, () => order.push(chats[0]?.end));
+  threads.hear(
+    "item/started",
+    { threadId: "main", item: { type: "agentMessage", id: "m" } },
+    threadView(writer, "/"),
+  );
+
+  expect(order).toEqual([undefined]);
+  expect(chats[0]?.end).toEqual({ error: undefined, told: true });
+});
+
 test("a report counts as heard once a command the main agent waits on ends after it", () => {
   const { hear, spawn, command, ends, outcomes, shown } = followThreads();
 
@@ -509,7 +526,7 @@ test("a subagent Codex tells of before saying who started it keeps what it said 
 });
 
 test("a report that comes while Codex writes a summary is left for the chat", () => {
-  const { hear, spawn, ended, shown } = followThreads("/", true);
+  const { hear, spawn, ended, shown } = followThreads("/", "summary");
 
   spawn("main", "one");
   spawn("main", "two");
@@ -857,6 +874,26 @@ test("empty deltas don't drop completed message or reasoning text, and turn comp
 
   expect(written).toEqual(["text:", "text:Full answer.", "thinking:", "thinking:Checked it."]);
   expect(flushed).toBe(1);
+});
+
+test("a reasoning summary cannot hide a message whose ID ends in :summary", () => {
+  const { threads } = followThreads();
+  const writer = recordWriter();
+  const view = threadView(writer, "/");
+  threads.hear(
+    "item/reasoning/summaryTextDelta",
+    { threadId: "main", itemId: "m", delta: "Thinking." },
+    view,
+  );
+  threads.hear(
+    "item/completed",
+    {
+      threadId: "main",
+      item: { type: "agentMessage", id: "m:summary", text: "Done." },
+    },
+    view,
+  );
+  expect(writer.takeText()).toBe("Done.");
 });
 
 test("an empty agentMessage doesn't clear streamed subagent text, and an immediate wait skips pending outcome", () => {

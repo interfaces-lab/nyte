@@ -56,19 +56,18 @@ import { nyteCall, readCompactSummary, writeSubagentMessage } from "./claude-mes
 import { readLimits, readUsage } from "./claude-usage.ts";
 import type { TellsUsage } from "./claude-usage.ts";
 
-type ClaudeSettings = Parameters<Query["applyFlagSettings"]>[0];
-
-export interface ClaudeRun extends AsyncIterable<unknown>, TellsUsage {
-  interrupt(): Promise<{ readonly still_queued: readonly string[] } | undefined>;
+/** The Claude Code session operations Nyte uses. */
+export interface ClaudeRun
+  extends
+    AsyncIterable<unknown>,
+    TellsUsage,
+    Pick<Query, "interrupt" | "setModel" | "applyFlagSettings" | "stopTask" | "close"> {
   // WARNING: optional because the SDK's types leave it out, though its Query has it. It answers false for a message a turn has already taken.
   cancelAsyncMessage?(uuid: string): Promise<boolean>;
-  setModel(model?: string): Promise<void>;
-  applyFlagSettings(settings: ClaudeSettings): Promise<void>;
   initializationResult(): Promise<{ readonly models: readonly ModelInfo[] }>;
-  stopTask(taskId: string): Promise<void>;
-  close(): void;
 }
 
+/** Opens Claude Code with a stream of user messages. */
 export type ClaudeQuery = (params: {
   prompt: AsyncIterable<SDKUserMessage>;
   options: Options;
@@ -80,6 +79,7 @@ export type ReadSessionInfo = (
   options: { readonly dir: string },
 ) => Promise<{ readonly customTitle?: string } | undefined>;
 
+/** The executable and SDK entry points for Claude Code. */
 export interface ClaudeCodeOptions {
   readonly executable?: string;
   readonly query?: ClaudeQuery;
@@ -87,6 +87,7 @@ export interface ClaudeCodeOptions {
   readonly uid?: () => number;
 }
 
+/** Explains why a privileged Claude Code launch was refused. */
 export const ROOT_REFUSAL =
   "Claude Code refuses to skip permissions when it runs as root, and Nyte runs harness agents in full-access mode only. Run Nyte as a normal user, then send again.";
 
@@ -123,6 +124,7 @@ const CLAUDE_FAILURES: Readonly<Record<string, StoreFailure>> = {
   max_output_tokens: "provider",
 };
 
+/** Lists Claude Code models and runs chats through its SDK. */
 export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
   const uid = options.uid ?? (() => process.getuid?.() ?? -1);
   const loadQuery = async (): Promise<ClaudeQuery> =>
@@ -141,16 +143,16 @@ export function claudeCode(options: ClaudeCodeOptions = {}): Harness {
     async detect({ env, signal }: DetectOptions): Promise<HarnessDetectionResult> {
       const claude = findExecutable(options.executable ?? "claude", env);
 
-      if (claude === undefined) return { unavailableReason: NOT_INSTALLED };
-      if (refusesRoot(env)) return { unavailableReason: ROOT_REFUSAL, reportAsProblem: true };
+      if (claude === undefined) return { kind: "unavailable", unavailableReason: NOT_INSTALLED };
+      if (refusesRoot(env)) return { kind: "problem", unavailableReason: ROOT_REFUSAL };
       if ((await checkAuthStatus(claude, env, signal)) === false) {
-        return { unavailableReason: SIGNED_OUT, signedOut: true };
+        return { kind: "signed_out", unavailableReason: SIGNED_OUT };
       }
 
       return probeClaude(await loadQuery(), claude, env, signal, async (run, models) =>
         models.length === 0
-          ? { unavailableReason: SIGNED_OUT, signedOut: true }
-          : { models: models.map(toModel), limits: await readLimits(run) },
+          ? { kind: "signed_out", unavailableReason: SIGNED_OUT }
+          : { kind: "ready", models: models.map(toModel), limits: await readLimits(run) },
       );
     },
 
@@ -205,31 +207,6 @@ function thinkingToEffort(thinking: StoreThinking | undefined): EffortLevel | un
   return EFFORTS.find((effort) => effort === thinking);
 }
 
-function createMessageQueue() {
-  const queued: SDKUserMessage[] = [];
-  let wake = Promise.withResolvers<void>();
-  let ended = false;
-
-  return {
-    messages: (async function* (): AsyncGenerator<SDKUserMessage> {
-      for (;;) {
-        for (let next = queued.shift(); next !== undefined; next = queued.shift()) yield next;
-        if (ended) return;
-        await wake.promise;
-        wake = Promise.withResolvers<void>();
-      }
-    })(),
-    push(message: SDKUserMessage) {
-      queued.push(message);
-      wake.resolve();
-    },
-    end() {
-      ended = true;
-      wake.resolve();
-    },
-  };
-}
-
 function userMessage(input: AgentPrompt, uuid: SDKUserMessage["uuid"]): SDKUserMessage {
   const images = input.images.map((image) => ({
     type: "image" as const,
@@ -258,9 +235,9 @@ interface ActiveTurn {
   readonly background: ClaudeBackground;
   readonly openInputs: Map<number, OpenInput>;
   readonly pendingMessageUuids: Set<string>;
-  readonly streamedBlocks: Set<string>;
+  readonly streamed: Record<"text" | "thinking", Set<string>>;
   readonly completion: PromiseWithResolvers<void>;
-  readonly compacting: boolean;
+  readonly kind: "prompt" | "compact";
   currentMessageId: string | undefined;
   replying: boolean;
   interrupted: boolean;
@@ -282,7 +259,10 @@ async function startSession(
   session: SessionOptions,
 ): Promise<HarnessSession> {
   session.signal?.throwIfAborted();
-  const messageQueue = createMessageQueue();
+  const { readable, writable } = new TransformStream<SDKUserMessage, SDKUserMessage>();
+  const prompts = writable.getWriter();
+  let ending: Promise<void> | undefined;
+  const endInput = () => (ending ??= prompts.close().catch(() => undefined));
   let stderr = "";
   const keepStderr = (text: string): void => {
     stderr = (stderr + text).slice(-MAX_STDERR_CHARS);
@@ -293,7 +273,7 @@ async function startSession(
   let spent = false;
   let streamError: unknown;
   let activeTurn: ActiveTurn | undefined;
-  let unfollowed: Json[] = [];
+  const unfollowed: Json[] = [];
   let model = session.model;
   let cumulativeCostUsd: number | undefined = session.resume === undefined ? 0 : undefined;
   let limitsToldAt = 0;
@@ -309,9 +289,9 @@ async function startSession(
   });
 
   const run = query({
-    prompt: messageQueue.messages,
+    prompt: readable,
     options: {
-      ...startWith(claude, (text) => keepStderr(text)),
+      ...startWith(claude, keepStderr),
       cwd: session.cwd,
       env: claudeEnv(session.env),
       model: model.id,
@@ -362,7 +342,7 @@ async function startSession(
             },
           }
         : {}),
-      stderr: (text) => keepStderr(text),
+      stderr: keepStderr,
     },
   });
 
@@ -397,17 +377,15 @@ async function startSession(
     }
     if (sent["type"] === "system") background.system(sent);
     if (sent["type"] === "rate_limit_event") tellLimits();
-    const lastResult = unfollowed.findLastIndex((before) => before["type"] === "result");
-    const going = unfollowed.slice(lastResult + 1).some(startsTurn);
+    const last = unfollowed.findLast((event) => event["type"] === "result" || startsTurn(event));
+    const going = last && last["type"] !== "result";
 
-    // WARNING: a compaction streams nothing, so a stream during one is a turn Claude began by itself, up to its result.
+    // WARNING: A compaction streams nothing. A stream during one belongs to Claude's own turn through its result.
     if (
-      activeTurn !== undefined &&
-      !(activeTurn.compacting && (going || sent["type"] === "stream_event"))
+      activeTurn &&
+      (activeTurn.kind === "prompt" || (!going && sent["type"] !== "stream_event"))
     ) {
-      handleRootMessage(activeTurn, sent);
-
-      return;
+      return handleRootMessage(activeTurn, sent);
     }
     unfollowed.push(sent);
     if (!going && startsTurn(sent)) session.events?.woke();
@@ -454,7 +432,7 @@ async function startSession(
     void turn.sink.writer.flush();
   };
 
-  const openTurn = (sink: TurnSink, compacting = false): ActiveTurn => {
+  const openTurn = (sink: TurnSink, kind: ActiveTurn["kind"] = "prompt"): ActiveTurn => {
     if (activeTurn !== undefined) {
       throw new Error("Claude Code already has a prompt in progress.");
     }
@@ -466,9 +444,9 @@ async function startSession(
       background,
       openInputs: new Map(),
       pendingMessageUuids: new Set(),
-      streamedBlocks: new Set(),
+      streamed: { text: new Set(), thinking: new Set() },
       completion: Promise.withResolvers<void>(),
-      compacting,
+      kind,
       currentMessageId: undefined,
       replying: false,
       interrupted: false,
@@ -493,14 +471,14 @@ async function startSession(
       streamError = error;
     } finally {
       hasExited = true;
-      messageQueue.end();
+      void endInput();
       background.endAll("Claude Code stopped before this finished.");
       failTurn();
     }
   })();
 
   const close = async (): Promise<void> => {
-    messageQueue.end();
+    void endInput();
     run.close();
     await withTimeout(
       messageLoopPromise,
@@ -540,7 +518,7 @@ async function startSession(
     const uuid = randomUUID();
 
     turn.pendingMessageUuids.add(uuid);
-    messageQueue.push(userMessage(prompt, uuid));
+    void prompts.write(userMessage(prompt, uuid)).catch(turn.completion.reject);
   };
 
   return {
@@ -592,7 +570,7 @@ async function startSession(
     },
 
     async compact(focus, _instructions, sink) {
-      const turn = openTurn(sink, true);
+      const turn = openTurn(sink, "compact");
 
       enqueuePrompt({ text: `/compact ${focus}`.trim(), images: [] }, turn);
       await turn.completion.promise;
@@ -602,11 +580,8 @@ async function startSession(
 
     async follow(sink) {
       const turn = openTurn(sink);
-      const waiting = unfollowed;
-      const end = waiting.findIndex((sent) => sent["type"] === "result");
-
-      unfollowed = end < 0 ? [] : waiting.slice(end + 1);
-      for (const sent of end < 0 ? waiting : waiting.slice(0, end + 1)) {
+      const end = unfollowed.findIndex((sent) => sent["type"] === "result") + 1;
+      for (const sent of unfollowed.splice(0, end || unfollowed.length)) {
         handleRootMessage(turn, sent);
       }
 
@@ -642,9 +617,9 @@ async function startSession(
       let answers: (boolean | undefined)[];
 
       turn.interrupted = true;
-      if (turn.compacting) {
+      if (turn.kind === "compact") {
         // WARNING: a compaction can wait behind a turn Claude began by itself, which an interrupt would cut off.
-        const [waiting] = pending;
+        const waiting = pending.values().next().value;
         const cancelled = waiting !== undefined && (await run.cancelAsyncMessage?.(waiting));
 
         if (activeTurn !== turn) return;
@@ -711,19 +686,17 @@ function handleStreamEvent(turn: ActiveTurn, event: Json | undefined): void {
 
       return;
     }
-    let blockType: "text" | "thinking" | undefined;
-
-    if (delta?.["type"] === "text_delta" && typeof delta["text"] === "string") {
-      writer.text(delta["text"]);
-      blockType = "text";
-    } else if (delta?.["type"] === "thinking_delta" && typeof delta["thinking"] === "string") {
-      writer.thinking(delta["thinking"]);
-      blockType = "thinking";
-    }
-
-    if (blockType !== undefined && turn.currentMessageId !== undefined) {
-      turn.streamedBlocks.add(`${turn.currentMessageId}:${blockType}`);
-    }
+    const kind =
+      delta?.["type"] === "thinking_delta"
+        ? "thinking"
+        : delta?.["type"] === "text_delta"
+          ? "text"
+          : undefined;
+    if (!kind) return;
+    const value = nonEmpty(delta?.[kind]);
+    if (!value) return;
+    writer[kind](value);
+    if (turn.currentMessageId) turn.streamed[kind].add(turn.currentMessageId);
   }
 }
 
@@ -801,30 +774,19 @@ function handleAssistantMessage(turn: ActiveTurn, sent: Json): void {
   }
 
   const message = record(sent["message"]);
-  const blocks = records(message?.["content"]);
   const { writer } = turn.sink;
   const messageId = nonEmpty(message?.["id"]);
 
-  for (const block of blocks) {
-    if (block["type"] === "tool_use") {
+  for (const block of records(message?.["content"])) {
+    const kind = block["type"];
+    if (kind === "tool_use") {
       const id = nonEmpty(block["id"]);
       const name = nonEmpty(block["name"]);
-
-      if (id !== undefined && name !== undefined) {
-        writer.tool({ id, ...nyteCall(name, record(block["input"]) ?? {}) });
-      }
-    } else if (
-      block["type"] === "text" &&
-      typeof block["text"] === "string" &&
-      (messageId === undefined || !turn.streamedBlocks.has(`${messageId}:text`))
-    ) {
-      writer.text(block["text"]);
-    } else if (
-      block["type"] === "thinking" &&
-      typeof block["thinking"] === "string" &&
-      (messageId === undefined || !turn.streamedBlocks.has(`${messageId}:thinking`))
-    ) {
-      writer.thinking(block["thinking"]);
+      if (id && name) writer.tool({ id, ...nyteCall(name, record(block["input"]) ?? {}) });
+    } else if (kind === "text" || kind === "thinking") {
+      if (messageId && turn.streamed[kind].has(messageId)) continue;
+      const value = nonEmpty(block[kind]);
+      if (value) writer[kind](value);
     }
   }
 }
@@ -902,10 +864,11 @@ async function answerQuestions(
   sink: TurnSink,
   toolInput: Json,
 ): Promise<Record<string, string> | undefined> {
-  const questions = records(toolInput["questions"]).flatMap((asked) => {
-    const text = nonEmpty(asked["question"]);
-
-    return text === undefined ? [] : [agentQuestion(text, asked, asked["multiSelect"] === true)];
+  const questions = records(toolInput.questions).flatMap((raw) => {
+    const question = agentQuestion(raw);
+    if (!question) return [];
+    if (raw.multiSelect === true) question.multiple = true;
+    return [question];
   });
   const answers = await askQuestions(sink, questions);
 

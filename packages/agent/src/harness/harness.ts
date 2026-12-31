@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 import type {
-  ActivityAct,
   ActivityAction,
   ActivityQuestion,
-  ChatsLiveKind,
   ChatsOutcome,
   IdChat,
   ModelsLimits,
@@ -21,23 +19,24 @@ import { nonEmpty, records } from "../read.ts";
 import type { Json } from "../read.ts";
 import { RunFailure } from "../run-failure.ts";
 import type { TitleWriter } from "../titles.ts";
-import type { JobReport } from "../turn.ts";
+import type { Turn } from "../turn.ts";
 import type { AgentCli } from "./installation.ts";
 import type { AgentCopy } from "./updates.ts";
 
-export type HarnessDetectionResult =
+/** Detection distinguishes a usable agent, a sign-in requirement, and a missing or broken agent. */
+export type HarnessDetectionResult = { readonly accounts?: Listed["accounts"] } & (
   | {
+      readonly kind: "ready";
       readonly models: readonly ModelsModel[];
-      readonly accounts?: Listed["accounts"];
       readonly limits?: ModelsLimits;
     }
   | {
+      readonly kind: "signed_out" | "plan_required" | "unavailable" | "problem";
       readonly unavailableReason: string;
-      readonly signedOut?: boolean;
-      readonly reportAsProblem?: boolean;
-      readonly accounts?: Listed["accounts"];
-    };
+    }
+);
 
+/** Environment and lifetime used when checking an installed agent. */
 export interface DetectOptions {
   readonly env: NodeJS.ProcessEnv;
   readonly signal: AbortSignal;
@@ -55,6 +54,7 @@ export interface SubagentStart {
   readonly background: boolean;
 }
 
+/** The outcome and whether the parent has already received it. */
 export interface SubagentEnd {
   readonly error?: string;
   /** Whether the agent that started it has its report already. */
@@ -111,6 +111,7 @@ export type NativeResume =
   | { readonly kind: "continue"; readonly session: string }
   | { readonly kind: "fork"; readonly session: string; readonly at: string };
 
+/** Launch settings for a new or resumed agent session. */
 export interface SessionOptions {
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
@@ -126,15 +127,15 @@ export interface SessionOptions {
   readonly log: (line: string) => void;
 }
 
-export interface TurnSink {
+/** Where the session reports progress and asks the owner for input. */
+export interface TurnSink extends Pick<
+  Turn,
+  "ask" | "askQuestions" | "retrying" | "progress" | "reportJob"
+> {
   readonly writer: AgentWriter;
-  ask(text: string, actions?: ActivityAction[]): Promise<ActivityAct>;
-  askQuestions(questions: ActivityQuestion[]): Promise<ActivityAct>;
-  retrying(attempt: number, delayMs: number, reason: string): void;
-  progress(item: string, kind: ChatsLiveKind, text: string): void;
-  reportJob(id: string, report: JobReport): void;
 }
 
+/** An open agent conversation that can span several runs. */
 export interface HarnessSession {
   readonly id: string | undefined;
   /** The native point the session's last clean turn reached, to fork from later. */
@@ -161,6 +162,7 @@ export interface HarnessSession {
   close(): Promise<void>;
 }
 
+/** An external agent that can list models and open sessions. */
 export interface Harness {
   readonly id: string;
   readonly name: string;
@@ -181,6 +183,7 @@ export interface Harness {
   signOut?(env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<void>;
 }
 
+/** Maps an agent's failure code to the failure Nyte reports. */
 export function classifyRunError(
   table: Readonly<Record<string, StoreFailure>>,
   code: string | undefined,
@@ -192,6 +195,7 @@ export function classifyRunError(
   return failure === undefined ? new Error(message) : new RunFailure(failure, message);
 }
 
+/** Reads text and image markers from an agent's content blocks. */
 export function extractContentText(content: unknown): string {
   if (typeof content === "string") return content;
 
@@ -206,6 +210,7 @@ export function extractContentText(content: unknown): string {
     .join("\n");
 }
 
+/** Returns the chosen label or typed response, or nothing on dismissal. */
 export async function promptUser(
   sink: TurnSink,
   text: string,
@@ -231,22 +236,18 @@ export async function promptUser(
 }
 
 /** An agent's own question as the owner's clients show it. */
-export function agentQuestion(text: string, asked: Json, multiple: boolean): ActivityQuestion {
-  const header = nonEmpty(asked["header"]);
-  const options = records(asked["options"]).flatMap((option) => {
-    const label = nonEmpty(option["label"]);
-    const description = nonEmpty(option["description"]);
-
-    return label === undefined
-      ? []
-      : [{ label, ...(description === undefined ? {} : { description }) }];
+export function agentQuestion(asked: Json): ActivityQuestion | undefined {
+  const question = nonEmpty(asked.question);
+  if (!question) return;
+  const options = records(asked.options).flatMap((option) => {
+    const label = nonEmpty(option.label);
+    return label ? [{ label, description: nonEmpty(option.description) }] : [];
   });
 
   return {
-    question: text,
-    ...(header === undefined ? {} : { header }),
-    ...(options.length === 0 ? {} : { options }),
-    ...(multiple ? { multiple: true } : {}),
+    question,
+    header: nonEmpty(asked.header),
+    options: options.length ? options : undefined,
   };
 }
 
@@ -265,6 +266,7 @@ export async function askQuestions(
   );
 }
 
+/** Reads a file as UTF-8 when it is available. */
 export function readFileText(path: string): string | undefined {
   try {
     return readFileSync(path, "utf8");

@@ -1,8 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { ServerError } from "@nyte-ai/sdk/server";
-import type { ChatsEntry, IdEntry, Params } from "@nyte-ai/sdk/server";
-import { buildAgentPrompt } from "../agents/prompt.ts";
-import type { AgentPrompt } from "../agents/prompt.ts";
+import type { IdEntry, Params } from "@nyte-ai/sdk/server";
 import type { Link } from "../link.ts";
 import { holdRun } from "../manager.ts";
 import type { Engine } from "../manager.ts";
@@ -24,6 +22,7 @@ export interface CheckpointTurn {
   readonly at: string;
 }
 
+/** A native session and the saved turns the owner can resume or fork. */
 export interface Checkpoint {
   readonly session: string;
   readonly cwd: string;
@@ -41,6 +40,7 @@ const CONTINUE_MAX_WAIT_MS = 5000;
 const checkpointBlobName = (provider: string, chatId: string): string =>
   `sessions/${provider}/${chatId}`;
 
+/** Reads a stored checkpoint and keeps only usable fork points. */
 export async function readCheckpoint(
   turn: { readonly chat: Pick<Turn["chat"], "id">; readonly readBlob: Turn["readBlob"] },
   provider: string,
@@ -175,6 +175,7 @@ export async function writeCheckpoint(
   await saveCheckpoint(turn, provider, checkpoint).catch(() => undefined);
 }
 
+/** Holds the run for the duration of the work and releases it on failure too. */
 export async function underHold<Result>(
   turn: Turn,
   tree: string,
@@ -226,21 +227,16 @@ export async function continueRun(
   }
 }
 
+/** Identifies the session under its parent process tree. */
 export function treeTag(session: string, env: NodeJS.ProcessEnv): string {
   const parent = env["NYTE_TREE"]?.trim();
 
   return parent === undefined || parent === "" ? `nyte-agent/${session}` : `${parent}/${session}`;
 }
 
-export type TurnOutcome = "completed" | "stopped";
+type TurnOutcome = "completed" | "stopped";
 
-export interface SteeringSession {
-  prompt(input: AgentPrompt): Promise<void>;
-  steer(input: AgentPrompt): Promise<boolean>;
-  interrupt(): Promise<void>;
-  close(): Promise<void>;
-}
-
+/** A reusable agent session with the last chat entry it saw. */
 export interface WarmEntry {
   readonly cwd: string;
   readonly lastEntry: IdEntry | undefined;
@@ -249,6 +245,7 @@ export interface WarmEntry {
   readonly isBusy: () => boolean;
 }
 
+/** Holds idle sessions until a chat reuses them or the idle timer expires. */
 export interface WarmPool<Entry extends WarmEntry> {
   takeIfValid(key: string, turn: Turn, cwd: string): Promise<Entry | undefined>;
   /** The parked entry itself, for a run that goes on from where it stopped. */
@@ -394,12 +391,9 @@ export async function awaitPromptOrStop(options: {
 }): Promise<TurnOutcome> {
   const { promptPromise, stopSignal, graceMs, interrupt, close } = options;
   const closed = Promise.withResolvers<void>();
-  let stopped = false;
   let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 
   const beginStop = (): void => {
-    if (stopped) return;
-    stopped = true;
     forceKillTimer = setTimeout(() => {
       void close()
         .catch(() => undefined)
@@ -414,16 +408,13 @@ export async function awaitPromptOrStop(options: {
 
   try {
     await Promise.race([promptPromise, closed.promise]);
-
-    return stopped ? "stopped" : "completed";
   } catch (error) {
-    if (!stopped) throw error;
-
-    return "stopped";
+    if (!stopSignal.aborted) throw error;
   } finally {
     clearTimeout(forceKillTimer);
     stopSignal.removeEventListener("abort", beginStop);
   }
+  return stopSignal.aborted ? "stopped" : "completed";
 }
 
 /** Has a kept session take the run's model, or closes it when it answers neither that nor a Stop meanwhile. */
@@ -441,124 +432,28 @@ export function configureOrStop(
   });
 }
 
-async function settleOrStop<Result>(
+/** A stopped agent may never acknowledge its last steer. */
+export async function settleSteering<Result>(
   work: Promise<Result>,
-  stopSignal: AbortSignal,
+  signal: AbortSignal,
 ): Promise<Result | undefined> {
-  const waited = new AbortController();
   const stopped = Promise.withResolvers<undefined>();
-  const onStop = (): void => {
-    setTimeout(() => stopped.resolve(undefined), STOPPED_STEER_SETTLE_MS);
+  let timer: NodeJS.Timeout | undefined;
+  const onStop = () => {
+    timer = setTimeout(stopped.resolve, STOPPED_STEER_SETTLE_MS, undefined);
   };
 
-  if (stopSignal.aborted) onStop();
-  else stopSignal.addEventListener("abort", onStop, { once: true, signal: waited.signal });
-
+  if (signal.aborted) onStop();
+  else signal.addEventListener("abort", onStop, { once: true });
   try {
     return await Promise.race([work, stopped.promise]);
   } finally {
-    waited.abort();
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onStop);
   }
 }
 
-export async function runTurnWithSteering(options: {
-  readonly turn: Turn;
-  readonly stopSignal: AbortSignal;
-  readonly graceMs: number;
-  readonly supportsImages: boolean;
-  /** What to start with, or how to join a turn the agent began by itself. */
-  readonly start: AgentPrompt | (() => Promise<void>);
-  readonly session: SteeringSession;
-}): Promise<TurnOutcome> {
-  const { turn, stopSignal, graceMs, supportsImages, session } = options;
-  let next: AgentPrompt | (() => Promise<void>) | undefined = options.start;
-
-  while (next !== undefined) {
-    // WARNING: an interrupt can overtake a prompt sent along with it, which the agent would then answer.
-    if (stopSignal.aborted && typeof next !== "function") return "stopped";
-    const steeringAbort = new AbortController();
-    const unsteeredEntriesPromise = forwardSteeredMessages(
-      turn,
-      session,
-      supportsImages,
-      steeringAbort.signal,
-    );
-    const promptPromise = typeof next === "function" ? next() : session.prompt(next);
-
-    let outcome: TurnOutcome;
-
-    try {
-      outcome = await awaitPromptOrStop({
-        promptPromise,
-        stopSignal,
-        graceMs,
-        interrupt: () => session.interrupt(),
-        close: () => session.close(),
-      });
-    } finally {
-      steeringAbort.abort();
-      // WARNING: an agent can leave a steer unanswered for good, also after its turn is over.
-      await settleOrStop(
-        unsteeredEntriesPromise.catch(() => undefined),
-        stopSignal,
-      );
-    }
-
-    if (outcome === "stopped" || stopSignal.aborted) return "stopped";
-    const pendingEntries = await unsteeredEntriesPromise;
-    const lateUserEntries = (await turn.take()).filter((entry) => entry.message.role === "user");
-    const followUpEntries = [...pendingEntries, ...lateUserEntries];
-
-    next =
-      followUpEntries.length === 0
-        ? undefined
-        : await buildAgentPrompt(followUpEntries, turn, { images: supportsImages });
-  }
-
-  return "completed";
-}
-
-async function forwardSteeredMessages(
-  turn: Turn,
-  session: SteeringSession,
-  supportsImages: boolean,
-  signal: AbortSignal,
-): Promise<ChatsEntry[]> {
-  const unsteered: ChatsEntry[] = [];
-
-  while (!signal.aborted) {
-    let entries: ChatsEntry[];
-
-    try {
-      await turn.waitSteers(signal);
-      entries = await turn.take();
-    } catch {
-      return unsteered;
-    }
-
-    if (entries.length === 0) continue;
-    const userEntries = entries.filter((entry) => entry.message.role === "user");
-
-    if (userEntries.length === 0) continue;
-    if (signal.aborted) {
-      unsteered.push(...userEntries);
-
-      return unsteered;
-    }
-
-    const input = await buildAgentPrompt(userEntries, turn, { images: supportsImages });
-    const accepted = await session.steer(input).catch(() => false);
-
-    if (!accepted) {
-      unsteered.push(...userEntries);
-
-      return unsteered;
-    }
-  }
-
-  return unsteered;
-}
-
+/** Tells only agents that manage folder trust which folders to distrust. */
 export function findTrust(turn: Turn, harness: Harness): FolderTrust | undefined {
   if (harness.heedsTrust !== true) return undefined;
 

@@ -32,6 +32,9 @@ const SERVER_ENV = {
   PATH: [SERVER_BIN, process.env["PATH"]].join(delimiter),
 };
 
+const toolUrl: unknown = expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/u);
+const toolToken: unknown = expect.stringMatching(/^Bearer [0-9a-f]{48}$/u);
+
 const fake = fakeClaude();
 let uid = 501;
 let rig: Rig;
@@ -104,11 +107,11 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
     allowedTools: [],
     mcpServers: {},
     settings: { disableAllHooks: true, disableClaudeAiConnectors: true },
-    env: expect.objectContaining({
+    env: {
       ENABLE_CLAUDEAI_MCP_SERVERS: "false",
       CLAUDE_CODE_AUTO_CONNECT_IDE: "0",
       CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1",
-    }),
+    },
   });
   expect(fake.sessions[0]?.options.env).not.toHaveProperty("FORCE_CODE_TERMINAL");
   expect(codexListed).toMatchObject({
@@ -202,7 +205,7 @@ test("installed, signed-in harnesses list their models, while signed-out or miss
     log: () => undefined,
   });
 
-  expect("models" in detected).toBe(true);
+  expect(detected.kind).toBe("ready");
   const detectEnv = sanitized.sessions.at(-1)?.options.env;
 
   expect(detectEnv).not.toHaveProperty("CLAUDECODE");
@@ -263,8 +266,8 @@ test("Claude Code runs turns in full access for every listed model with thinking
       });
       expect(options?.mcpServers?.["nyte"]).toEqual({
         type: "http",
-        url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/u),
-        headers: { Authorization: expect.stringMatching(/^Bearer [0-9a-f]{48}$/u) },
+        url: toolUrl,
+        headers: { Authorization: toolToken },
         timeout: 86_400_000,
       });
       expect(options).not.toHaveProperty("allowedTools");
@@ -312,8 +315,8 @@ test("Codex runs turns in full access for every listed model and auto-accepts ap
         config: {
           mcp_servers: {
             nyte: {
-              url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/u),
-              http_headers: { Authorization: expect.stringMatching(/^Bearer [0-9a-f]{48}$/u) },
+              url: toolUrl,
+              http_headers: { Authorization: toolToken },
             },
           },
         },
@@ -436,7 +439,7 @@ test("an agent whose limits can't be read keeps the last ones, and the others ar
   const agent = (id: string, limits: () => Promise<ModelsLimits>): Harness => ({
     id,
     name: id,
-    detect: async () => ({ models: [], limits: plan(1) }),
+    detect: async () => ({ kind: "ready", models: [], limits: plan(1) }),
     limits,
     open: () => Promise.reject(new Error("No chat runs here.")),
   });
@@ -465,10 +468,8 @@ test("a chat that may use only some tools is refused", async () => {
   const before = fake.sessions.length;
   const { run } = await rig.ask(chat, events, "hello");
 
-  expect(run).toMatchObject({
-    status: "failed",
-    error: expect.stringContaining("Claude Code runs its own tools, which Nyte can't hold back"),
-  });
+  expect(run.status).toBe("failed");
+  expect(run.error).toContain("Claude Code runs its own tools, which Nyte can't hold back");
   expect(fake.sessions.length).toBe(before);
 });
 
