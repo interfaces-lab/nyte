@@ -3,7 +3,6 @@ import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { buildSearchActions, filterSearchActions, filterSearchChats } from "./chat-search.tsx";
-import { ProfileFooter } from "./profile-footer.tsx";
 import { normalizeChatTitle, Sidebar } from "./sidebar.tsx";
 import { preferences } from "./sidebar-view.ts";
 import { DEFAULT_SESSION_VIEW } from "@nyte-ai/sdk/view";
@@ -34,8 +33,6 @@ const SIDEBAR_HANDLERS = {
   onArchiveChat: vi.fn(),
   onDeleteChat: vi.fn(),
   onRenameChat: vi.fn(),
-  onCheckForUpdates: vi.fn(),
-  onOpenExternal: vi.fn(),
 };
 
 const FLAT = { ...DEFAULT_SESSION_VIEW, grouping: "none" } as const;
@@ -43,26 +40,30 @@ const FLAT = { ...DEFAULT_SESSION_VIEW, grouping: "none" } as const;
 afterEach(() => preferences.sidebarView.set(DEFAULT_SESSION_VIEW));
 
 describe("Sidebar", () => {
-  test("renders primary nav rows, Projects header controls, and ProfileFooter", () => {
+  test("pins New Chat, Search and Settings at the top and the Filter field with the view controls at the foot", () => {
     const macHtml = renderToStaticMarkup(
       <TooltipProvider>
         <Sidebar
           chats={[makeChat("c_1", { title: "Port StyleX sidebar tokens" })]}
           mac
-          customizeActive
-          onOpenCustomize={vi.fn()}
           onOpenSettings={vi.fn()}
           {...SIDEBAR_HANDLERS}
         />
       </TooltipProvider>,
     );
 
-    expect(macHtml).toContain("Search");
-    expect(macHtml).toContain('aria-label="Show by status"');
+    expect(macHtml).toContain(">New Chat<");
+    expect(macHtml.indexOf(">New Chat<")).toBeLessThan(macHtml.indexOf(">Search<"));
+    expect(macHtml).toContain(">Settings<");
+    expect(macHtml).not.toContain(">Customize<");
+    expect(macHtml).toContain('aria-label="Filter chats"');
     expect(macHtml).toContain('aria-label="Customize sidebar"');
-    expect(macHtml).toContain('aria-label="Open folder"');
+    expect(macHtml).toContain('aria-label="New chat in folder"');
     expect(macHtml).toContain("⌘");
-    expect(macHtml).toContain('aria-current="page"');
+    expect(macHtml.indexOf(">Search<")).toBeLessThan(macHtml.indexOf("Port StyleX sidebar tokens"));
+    expect(macHtml.indexOf("Port StyleX sidebar tokens")).toBeLessThan(
+      macHtml.indexOf('aria-label="Filter chats"'),
+    );
 
     const winHtml = renderToStaticMarkup(
       <TooltipProvider>
@@ -73,23 +74,14 @@ describe("Sidebar", () => {
     expect(winHtml).toContain("Ctrl");
   });
 
-  test("the Settings row is the one way into Settings, and the footer names who it was given", () => {
+  test("the Settings row is the one way into Settings", () => {
     const html = renderToStaticMarkup(
       <TooltipProvider>
-        <Sidebar
-          chats={[]}
-          mac
-          account={{ kind: "signed_in", login: "octocat" }}
-          machineName="Studio"
-          {...SIDEBAR_HANDLERS}
-        />
+        <Sidebar chats={[]} mac {...SIDEBAR_HANDLERS} />
       </TooltipProvider>,
     );
 
-    expect(html).toContain(">Settings<");
     expect(html.match(/aria-keyshortcuts="Meta\+,"/gu)).toHaveLength(1);
-    expect(html).toContain("octocat");
-    expect(html).not.toContain("Studio");
   });
 
   test("renders draft rows with hollow dot, default or custom title, and selected state", () => {
@@ -112,7 +104,7 @@ describe("Sidebar", () => {
     expect(html).toContain('aria-label="Delete Draft: New Chat"');
   });
 
-  test("renders chat states (working, waiting, failed, unread, done), ask subtitle, and hover actions", () => {
+  test("renders chat states (working, waiting, failed, unread, done), the ask after the title, and one actions button", () => {
     const chats: readonly ChatsRow[] = [
       makeChat("c_working", {
         title: "Keep pinned chats visible",
@@ -158,9 +150,28 @@ describe("Sidebar", () => {
     expect(html).toContain('aria-label="Failed"');
     expect(html).toContain("Rate limit reached. Try again shortly.");
     expect(html).toContain('aria-label="Unread"');
-    expect(html).toContain('aria-label="Unpin Keep pinned chats visible"');
-    expect(html).toContain('aria-label="Archive Keep pinned chats visible"');
     expect(html).not.toContain("Archived thread");
+  });
+
+  test("every chat keeps its leading slot, marked or not, so titles line up", () => {
+    const html = renderToStaticMarkup(
+      <TooltipProvider>
+        <Sidebar
+          chats={[
+            makeChat("c_read", { title: "Read and done", status: "completed" }),
+            makeChat("c_unread", { title: "Unread and done", status: "completed", unread: true }),
+          ]}
+          mac
+          {...SIDEBAR_HANDLERS}
+        />
+      </TooltipProvider>,
+    );
+    const row = (id: string): string =>
+      html.slice(html.indexOf(`data-chat-id="${id}"`)).split('data-testid="chat-row"')[0] ?? "";
+
+    expect(row("c_read")).toContain('data-slot="row-leading"');
+    expect(row("c_read")).not.toContain('role="img"');
+    expect(row("c_unread")).toContain('data-slot="row-leading"');
   });
 
   test("lists the newest chats and a Show More row for the rest, held or still on the server", () => {
@@ -243,8 +254,8 @@ describe("Sidebar", () => {
     );
 
     expect(html).toContain("Projects");
-    expect(html).toContain('aria-label="New Chat in nyte"');
-    expect(html).toContain('aria-label="New Chat in Home"');
+    expect(html).toContain('title="/dev/nyte"');
+    expect(html).toContain('title="Home"');
     expect(html.indexOf("Loose chat")).toBeLessThan(html.indexOf("Repo chat"));
     expect(html).toContain("Show More");
   });
@@ -273,8 +284,8 @@ describe("Sidebar", () => {
         </TooltipProvider>,
       );
 
-    expect(html(false)).not.toContain('aria-label="New Chat in Home"');
-    expect(html(true)).toContain('aria-label="New Chat in Home"');
+    expect(html(false)).not.toContain('title="Home"');
+    expect(html(true)).toContain('title="Home"');
     expect(html(true).split("Show More")).toHaveLength(2);
     expect(html(true)).not.toContain("No chats yet");
   });
@@ -311,31 +322,6 @@ describe("Sidebar", () => {
   });
 });
 
-describe("ProfileFooter", () => {
-  const footer = (props: Partial<Parameters<typeof ProfileFooter>[0]>): string =>
-    renderToStaticMarkup(
-      <ProfileFooter mac onCheckForUpdates={vi.fn()} onOpenExternal={vi.fn()} {...props} />,
-    );
-
-  test("names the GitHub account when one is signed in, with its avatar", () => {
-    const html = footer({
-      machineName: "Studio",
-      account: {
-        kind: "signed_in",
-        login: "octocat",
-        avatarUrl: "https://example.com/octocat.png",
-      },
-    });
-
-    expect(html).toContain('src="https://example.com/octocat.png"');
-  });
-
-  test("before the server has named its machine it is This Mac", () => {
-    expect(footer({})).toContain("This Mac");
-    expect(footer({ mac: false })).toContain("This Computer");
-  });
-});
-
 describe("ChatSearch", () => {
   test("filters chats by query, ranks prefix matches first, and excludes archived and subagents", () => {
     const chats: readonly ChatsRow[] = [
@@ -357,7 +343,6 @@ describe("ChatSearch", () => {
       onNewChat: vi.fn(),
       onOpenFolder: vi.fn(),
       onOpenSettings: vi.fn(),
-      onOpenCustomize: vi.fn(),
     });
 
     expect(filterSearchActions(actions, "chats", "")).toEqual([]);
@@ -371,7 +356,12 @@ describe("ChatSearch", () => {
       "Providers",
       "Server",
       "Usage",
-      "Customize",
+      "MCP Servers",
+      "Skills",
+    ]);
+    expect(filterSearchActions(actions, "all", "customize").map((action) => action.label)).toEqual([
+      "MCP Servers",
+      "Skills",
     ]);
     expect(filterSearchActions(actions, "all", "anthropic").map((action) => action.label)).toEqual([
       "Providers",
@@ -411,7 +401,15 @@ describe("ChatSearch", () => {
       if (action.kind === "run") action.run();
     }
 
-    expect(opened).toEqual([undefined, "appearance", "providers", "server", "usage"]);
+    expect(opened).toEqual([
+      undefined,
+      "appearance",
+      "providers",
+      "server",
+      "usage",
+      "mcp",
+      "skills",
+    ]);
     expect(filterSearchActions(actions, "all", "tailscale").map((action) => action.label)).toEqual([
       "Server",
     ]);

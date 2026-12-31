@@ -46,8 +46,6 @@ function sidebar(warmed: IdChat[]): Element {
         onArchiveChat={() => undefined}
         onDeleteChat={() => undefined}
         onRenameChat={() => undefined}
-        onCheckForUpdates={() => undefined}
-        onOpenExternal={() => undefined}
       />,
     ),
   );

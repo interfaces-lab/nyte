@@ -1,0 +1,378 @@
+use "@nds/fonts/InterVariable.woff2"
+
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "@nds/tokens/type.elyx" as typeKit
+import "./sidebar.elyx" as shell
+import "@nds/components/controls.tsx" as nds
+
+export label = text {
+  left: 0px,
+  top: 0px,
+  fill: color.role.content-secondary,
+  contents: "Studio",
+  font-size: typeKit.font-size.text-base,
+  font-family: typeKit.family.sans,
+  font-style: "Regular",
+  line-height: typeKit.leading.text-base
+}
+
+export toggle = frame {
+  meta: {code: "packages/ui/src/toggle.tsx#Toggle"},
+  left: 0px,
+  top: 60px,
+  height: 24px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s1}},
+  corner-radius: geo.radius.pill,
+  padding: [0px, geo.space.s2],
+  children: [glyph, name],
+
+  glyph = frame : nds.Icon {
+    props: {color: color.role.content-secondary, name: "laptop", size: "sm"}
+  }
+
+  name = text : label {}
+}
+
+export pressed = frame : toggle {
+  left: 0px,
+  top: 120px,
+  fill[0].color: color.role.fill-secondary,
+
+  name {
+    fill[0].color: color.role.content-primary
+  }
+
+  glyph {
+    props: {color: color.role.content-primary, name: "laptop", size: "sm"}
+  }
+}
+
+export answerers = frame {
+  meta: {code: "apps/desktop/src/renderer/composer/harness-bar.tsx#HarnessBar"},
+  left: 0px,
+  top: 200px,
+  width: 608px,
+  height: 24px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s0-5}},
+  padding: [0px, geo.space.s1-5],
+  children: [chat, host, divider, claude, codex, add],
+
+  chat = frame : toggle {
+    doc: "Starts a chat whose runs get only the tools that read. It is fixed once the first message is sent.",
+
+    glyph {
+      props: {color: color.role.content-secondary, name: "bubble", size: "sm"}
+    }
+
+    name {
+      contents: "Chat"
+    }
+  }
+
+  host = frame : pressed {}
+
+  divider = frame {
+    width: 9px,
+    height: 24px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: rule,
+
+    rule = frame {
+      width: 1px,
+      height: 14px,
+      fill: color.role.stroke-tertiary
+    }
+  }
+
+  claude = frame : toggle {
+    glyph {
+      props: {
+        color: color.role.content-secondary,
+        name: "provider-claude-code",
+        size: "sm"
+      }
+    }
+
+    name {
+      contents: "Claude Code"
+    }
+  }
+
+  codex = frame : toggle {
+    glyph {
+      props: {
+        color: color.role.content-secondary,
+        name: "provider-openai-codex",
+        size: "sm"
+      }
+    }
+
+    name {
+      contents: "Codex"
+    }
+  }
+
+  add = frame : nds.IconButton {
+    props: {
+      icon: "plus",
+      label: "Harnesses and Agents",
+      size: "sm",
+      variant: "ghost"
+    }
+  }
+}
+
+export composer = frame {
+  meta: {code: "apps/desktop/src/renderer/composer/composer.tsx#Composer"},
+  left: 0px,
+  top: 300px,
+  width: 608px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s1-5}},
+  fill: color.role.bg-elevated,
+  border: color.role.stroke-tertiary,
+  shadow: {
+    drop-shadow: {
+      color: oklch(0%, 0, 0deg, 4%),
+      offset: point(0px, 1px),
+      blur-radius: 2px
+    }
+  },
+  corner-radius: 16px,
+  children: [message, controls],
+
+  message = frame {
+    width: 100%,
+    height: 64px,
+    layout: {stack: {}},
+    padding: [geo.space.s2-5, geo.space.s3, 0px],
+    children: words,
+
+    words = text : label {
+      contents: "Ask Nyte, or type / for skills and @ for context",
+      font-size: typeKit.font-size.text-lg,
+      line-height: typeKit.leading.text-lg,
+      letter-spacing: -1.8%,
+      fill[0].color: color.role.content-tertiary
+    }
+  }
+
+  controls = frame {
+    width: 100%,
+    layout: {stack: {align-items: .center, item-gap: geo.space.s0-5}},
+    padding: [0px, geo.space.s3, geo.space.s2],
+    children: [add, machine, folder, branch, access, space, model, send],
+
+    add = frame {
+      layout: {stack: {}},
+      fill: color.role.fill-tertiary,
+      corner-radius: geo.radius.pill,
+      children: plus,
+
+      plus = frame : nds.IconButton {
+        props: {icon: "plus", label: "Add to Message", pill: .true}
+      }
+    }
+
+    machine = frame : nds.Button {
+      meta: {
+        code: "apps/desktop/src/renderer/composer/context-bar.tsx#MachineMenu"
+      },
+      props: {
+        icon: "laptop",
+        iconEnd: "chevron-down",
+        label: "Studio",
+        size: "sm",
+        variant: "ghost"
+      }
+    }
+
+    folder = frame : nds.Button {
+      props: {
+        icon: "folder",
+        iconEnd: "chevron-down",
+        label: "nyte",
+        size: "sm",
+        variant: "ghost"
+      }
+    }
+
+    branch = frame : nds.Button {
+      props: {
+        icon: "git-branch",
+        iconEnd: "chevron-down",
+        label: "main",
+        size: "sm",
+        variant: "ghost"
+      }
+    }
+
+    access = frame : nds.Button {
+      props: {
+        icon: "pencil",
+        iconEnd: "chevron-down",
+        label: "Can Edit",
+        size: "sm",
+        variant: "ghost"
+      },
+      display: .none
+    }
+
+    space = frame {
+      width: 100%,
+      height: 1px
+    }
+
+    model = frame : nds.Button {
+      props: {
+        iconEnd: "chevron-down",
+        label: "Opus 5.6 High",
+        size: "sm",
+        variant: "ghost"
+      }
+    }
+
+    send = frame : nds.IconButton {
+      props: {
+        icon: "arrow-up",
+        label: "Send",
+        pill: .true,
+        tone: "primary",
+        variant: "solid"
+      }
+    }
+  }
+}
+
+export menuRow = frame {
+  left: 0px,
+  top: 480px,
+  width: 100%,
+  height: 28px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s1-5}},
+  corner-radius: geo.size.menu-item-radius,
+  padding: [0px, geo.space.s1-5],
+  children: [glyph, name, space, meta],
+
+  glyph = frame : nds.Icon {
+    props: {color: color.role.content-secondary, name: "arrow-up", size: "sm"}
+  }
+
+  name = text : label {
+    contents: "Send",
+    fill[0].color: color.role.content-primary
+  }
+
+  space = frame {
+    width: 100%,
+    height: 1px
+  }
+
+  meta = frame : nds.Shortcut {
+    props: {keys: "↩"}
+  }
+}
+
+export menu = frame {
+  left: 0px,
+  top: 560px,
+  width: 230px,
+  layout: {stack: {direction: .column}},
+  fill: color.role.bg-elevated,
+  border: color.role.stroke-tertiary,
+  shadow: {
+    drop-shadow: {
+      color: oklch(0%, 0, 0deg, 12%),
+      offset: point(0px, 8px),
+      blur-radius: 24px
+    }
+  },
+  corner-radius: geo.size.menu-radius,
+  padding: geo.size.menu-padding,
+  children: [first, second],
+
+  first = frame : menuRow {}
+
+  second = frame : menuRow {
+    glyph {
+      props: {color: color.role.content-secondary, name: "eye", size: "sm"}
+    }
+
+    meta {
+      props: {keys: "⌥ ↩"}
+    }
+
+    name {
+      contents: "Ask, Change Nothing"
+    }
+  }
+}
+
+export newChat = frame {
+  meta: {
+    code: "apps/desktop/src/renderer/screens/new-chat-screen.tsx#NewChatScreen"
+  },
+  left: 0px,
+  top: 760px,
+  width: 608px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s1-5}},
+  children: [answeredBy, message],
+
+  answeredBy = frame : answerers {}
+
+  message = frame : composer {
+    width: 100%
+  }
+}
+
+export window = frame {
+  meta: {code: "apps/desktop/src/renderer/shell/layout.tsx#ShellLayout"},
+  left: 900px,
+  top: 0px,
+  width: 1280px,
+  height: 800px,
+  fill: color.role.bg-chrome,
+  corner-radius: 12px,
+  overflow: .clip,
+  children: [side, pane],
+
+  side = frame : shell.sidebar {
+    left: 0px,
+    top: 0px
+  }
+
+  pane = frame {
+    left: 250px,
+    top: 8px,
+    width: 1022px,
+    height: 784px,
+    layout: {stack: {direction: .column}},
+    fill: color.role.bg-base,
+    border: color.role.stroke-quaternary,
+    corner-radius: 12px,
+    children: [header, body],
+
+    header = frame {
+      width: 100%,
+      height: 40px,
+      layout: {stack: {align-items: .center}},
+      padding: [0px, geo.space.s4],
+      children: title,
+
+      title = text : label {
+        contents: "New Chat",
+        fill[0].color: color.role.content-primary
+      }
+    }
+
+    body = frame {
+      width: 100%,
+      height: 100%,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      padding: [0px, 0px, 40px],
+      children: start,
+
+      start = frame : newChat {}
+    }
+  }
+}

@@ -1,0 +1,213 @@
+import "@nds/tokens/color.elyx" as color
+import "components/new-chat.elyx" as parts
+
+export today = frame : parts.newChat {
+  doc: "Today. Chat, the host and the harnesses share one row. Chat can't be undone after the first message, so the host is always the safe pick.",
+  left: 0px,
+  top: 0px
+}
+
+export noChat = frame : parts.newChat {
+  doc: "Proposed. The row only says who answers. To get an answer without changes, say so in the message.",
+  left: 920px,
+  top: 0px,
+
+  answeredBy {
+    chat {
+      display: .none
+    }
+  }
+}
+
+export askOnce = frame {
+  doc: "Tail. Option+Return sends one message whose run can only read. Nothing stays switched on, in a new chat or a running one.",
+  left: 1840px,
+  top: 0px,
+  width: 608px,
+  height: 216px,
+  children: [start, send],
+
+  start = frame : parts.newChat {
+    left: 0px,
+    top: 0px,
+
+    message {
+      message {
+        words {
+          fill[0].color: color.role.content-primary,
+          contents: "Why does the pin vanish on hover?"
+        }
+      }
+    }
+
+    answeredBy {
+      chat {
+        display: .none
+      }
+    }
+  }
+
+  send = frame : parts.menu {
+    doc: "Shown on hover of Send, and on right click.",
+    left: 378px,
+    top: 144px
+  }
+}
+
+export access = frame {
+  doc: "Access is a control of the chat, not a kind of chat. It can change before any message, in a running chat too, so a wrong pick costs one click.",
+  left: 2760px,
+  top: 0px,
+  width: 608px,
+  height: 216px,
+  children: [start, levels],
+
+  start = frame : parts.newChat {
+    left: 0px,
+    top: 0px,
+
+    answeredBy {
+      chat {
+        display: .none
+      }
+    }
+
+    message {
+      controls {
+        access {
+          display: .visible
+        }
+      }
+    }
+  }
+
+  levels = frame : parts.menu {
+    left: 150px,
+    top: 144px,
+    width: 200px,
+
+    first {
+      glyph {
+        props: {color: color.role.content-secondary, name: "eye", size: "sm"}
+      }
+
+      meta {
+        display: .none
+      }
+
+      name {
+        contents: "Read Only"
+      }
+    }
+
+    second {
+      glyph {
+        props: {
+          color: color.role.content-secondary,
+          name: "checkmark",
+          size: "sm"
+        }
+      }
+
+      meta {
+        display: .none
+      }
+
+      name {
+        contents: "Can Edit"
+      }
+    }
+  }
+}
+
+export agentPicked = frame : parts.newChat {
+  doc: "An agent is picked. The model menu lists only that agent's models.",
+  left: 0px,
+  top: 520px,
+
+  answeredBy {
+    claude {
+      fill[0].color: color.role.fill-secondary,
+
+      name {
+        fill[0].color: color.role.content-primary
+      }
+
+      glyph {
+        props: {
+          color: color.role.content-primary,
+          name: "provider-claude-code",
+          size: "sm"
+        }
+      }
+    }
+
+    host {
+      fill[0].color: .transparent,
+
+      name {
+        fill[0].color: color.role.content-secondary
+      }
+
+      glyph {
+        props: {color: color.role.content-secondary, name: "laptop", size: "sm"}
+      }
+    }
+
+    chat {
+      display: .none
+    }
+  }
+}
+
+export alone = frame : parts.newChat {
+  doc: "No agent is set up. A row with one answerer asks nothing, so only the button that adds one stays.",
+  left: 920px,
+  top: 520px,
+
+  answeredBy {
+    chat {
+      display: .none
+    }
+
+    host {
+      display: .none
+    }
+
+    divider {
+      display: .none
+    }
+
+    claude {
+      display: .none
+    }
+
+    codex {
+      display: .none
+    }
+  }
+}
+
+export windowToday = frame : parts.window {
+  doc: "Today, in the window at 1280 by 800.",
+  left: 0px,
+  top: 1040px
+}
+
+export windowProposed = frame : parts.window {
+  doc: "Proposed, in the window. Studio shows twice: as the answerer in the row, and as the machine in the composer.",
+  left: 1680px,
+  top: 1040px,
+
+  pane {
+    body {
+      start {
+        answeredBy {
+          chat {
+            display: .none
+          }
+        }
+      }
+    }
+  }
+}

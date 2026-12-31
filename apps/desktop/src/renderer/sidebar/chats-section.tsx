@@ -1,9 +1,7 @@
 import type { ChatsRow, IdWorkspace } from "@nyte-ai/sdk/server";
 import { ConfirmDialog } from "@nyte-ai/ui/alert-dialog";
-import { Collapsible } from "@nyte-ai/ui/collapsible";
 import { toast } from "@nyte-ai/ui/toast";
-import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
-import { truncate } from "@nyte-ai/ui/styles/text.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { useId, useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -11,9 +9,8 @@ import { preferences } from "./sidebar-view.ts";
 import { confirmations } from "../lib/confirmations.ts";
 import { usePersisted } from "../lib/persisted.ts";
 import { sidebarStyles as styles } from "../chrome/sidebar.stylex.ts";
-import { WorkspaceControls } from "./filter.tsx";
 import { useChatListContext, useFlatList } from "./hooks.ts";
-import { ChatsList, FolderList, StatusList, WorkspaceRow } from "./lists.tsx";
+import { ChatsList, FolderList, StatusList, WorkspaceGroup } from "./lists.tsx";
 import {
   chatDisplayTitle,
   groupByWorkspace,
@@ -24,70 +21,27 @@ import {
 import type { ChatMarks, SessionPlace } from "@nyte-ai/sdk/view";
 import { errorMessage } from "../../shared/error-message.ts";
 
-export function ChatsSection({
-  needing,
-  onOpenFolder,
-}: {
-  readonly needing: number;
-  readonly onOpenFolder: () => void;
-}): ReactElement {
-  const collectionId = useId();
+/** The chats under their projects, in one flat list, or by status, as the view says. */
+export function ChatsSection(): ReactElement {
   const listId = useId();
   const flat = useFlatList();
-  const view = usePersisted(preferences.sidebarView);
-  const homeVisible = usePersisted(preferences.homeVisible);
   const byStatus = usePersisted(preferences.byStatus);
-  const { entries } = useChatListContext();
-  const openFolder = onOpenFolder;
-  const [expanded, setExpanded] = useState(true);
+  const { listed, drafts, filtering } = useChatListContext();
   const label = byStatus ? "Status" : flat ? "Chats" : "Projects";
 
   return (
     <section aria-label={label} {...props(styles.section)}>
-      <Collapsible.Root
-        open={expanded}
-        onOpenChange={setExpanded}
-        data-list-group=""
-        {...props(styles.section)}
-      >
-        <div {...props(styles.sectionHeader)}>
-          <Collapsible.Trigger
-            data-list-header=""
-            aria-controls={collectionId}
-            xstyle={[styles.sectionToggle, focus.ringInset]}
-          >
-            <span {...props(truncate, styles.sectionLabel)}>{label}</span>
-            <Collapsible.Chevron xstyle={styles.sectionChevron} />
-          </Collapsible.Trigger>
-          <WorkspaceControls
-            byStatus={byStatus}
-            needing={needing}
-            onByStatusChange={preferences.byStatus.set}
-            value={view}
-            homeVisible={homeVisible}
-            onHomeVisibleChange={preferences.homeVisible.set}
-            onChange={preferences.sidebarView.set}
-            onOpenFolder={openFolder}
-            onCollapseAll={() =>
-              flat
-                ? setExpanded(false)
-                : preferences.sidebarFolded.set(
-                    entries.map((entry) => (entry.kind === "home" ? null : entry.id)),
-                  )
-            }
-          />
+      {filtering && listed.length === 0 && drafts.length === 0 ? (
+        <div role="status" {...props(text.base, styles.quiet)}>
+          No chats match
         </div>
-
-        <Collapsible.Panel id={collectionId} {...props(styles.workspaceCollection)}>
-          {byStatus ? (
-            <StatusList listId={`${listId}-status`} />
-          ) : flat ? (
-            <ChatsList listId={`${listId}-chats`} />
-          ) : (
-            <WorkspaceFolders listId={listId} />
-          )}
-        </Collapsible.Panel>
-      </Collapsible.Root>
+      ) : byStatus ? (
+        <StatusList listId={`${listId}-status`} />
+      ) : flat ? (
+        <ChatsList listId={`${listId}-chats`} />
+      ) : (
+        <WorkspaceFolders listId={listId} />
+      )}
     </section>
   );
 }
@@ -224,6 +178,15 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
             : { workspace: entry.id, path: entry.path };
 
         const sessions = localSessions(groups, place.workspace);
+
+        if (
+          list.filtering &&
+          (sessions === undefined || sessions.length === 0) &&
+          !list.drafts.some((draft) => list.draftWorkspace(draft) === place.workspace)
+        ) {
+          return null;
+        }
+
         const name = entry.kind === "home" ? "Home" : entry.name;
         const expanded = !folded.includes(place.workspace);
 
@@ -243,7 +206,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
         };
 
         return (
-          <WorkspaceRow
+          <WorkspaceGroup
             key={entry.kind === "home" ? "home" : entry.id}
             name={name}
             path={entry.kind === "home" ? name : entry.path}
@@ -278,7 +241,7 @@ function WorkspaceFolders({ listId }: { readonly listId: string }): ReactElement
               expanded={expanded}
               stored={entry.kind === "home" ? undefined : entry.chats}
             />
-          </WorkspaceRow>
+          </WorkspaceGroup>
         );
       })}
       {archiving !== undefined && (

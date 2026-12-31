@@ -9,7 +9,9 @@ import { MenuItem, MenuSeparator } from "@nyte-ai/ui/menu";
 import { Row } from "@nyte-ai/ui/row";
 import { ScrollArea } from "@nyte-ai/ui/scroll-area";
 import { intent } from "@nyte-ai/ui/surface-theme";
+import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
+import type { StyleXStyles } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { MouseEvent, ReactElement } from "react";
 import {
@@ -36,14 +38,14 @@ import { TaskMark } from "../shared/task-mark.tsx";
 import type { ChatStatus, Settling, TaskState } from "@nyte-ai/sdk/view";
 import { chatBeside } from "./chat-steps.ts";
 import { chatMenu, ChatMenuItems, settles } from "./chat-menu.tsx";
+import { matchesSearchWords } from "./chat-search.tsx";
 import { ChatsSection } from "./chats-section.tsx";
 import { useDeleteChat } from "./delete-chat.tsx";
 import type { ReadFamily } from "./delete-chat.tsx";
 import { ChatListContext, useChatListContext, useFlatList, useShowDrafts } from "./hooks.ts";
 import type { ChatLine, WorkspaceChange } from "./hooks.ts";
 import { ArchivedFailure, PinnedSection, SettledSection } from "./lists.tsx";
-import { ProfileFooter } from "./profile-footer.tsx";
-import type { ProfileAccount } from "./profile-footer.tsx";
+import { SidebarFooter } from "./sidebar-footer.tsx";
 import { preferences } from "./sidebar-view.ts";
 import { composes } from "../lib/composing.ts";
 import { usePersisted } from "../lib/persisted.ts";
@@ -80,12 +82,8 @@ export interface SidebarProps {
   /** The folder of what is open: null when it has none, undefined while that isn't known. */
   readonly openFolder?: string | null;
   readonly mac: boolean;
-  readonly account?: ProfileAccount;
-  readonly machineName?: string;
-  readonly customizeActive?: boolean;
   readonly onNewChat: () => void;
   readonly onOpenSearch: () => void;
-  readonly onOpenCustomize?: () => void;
   readonly onOpenSettings?: () => void;
   readonly onOpenFolder: () => void;
   readonly onNewChatInFolder?: (folder: string | null) => void;
@@ -106,8 +104,6 @@ export interface SidebarProps {
   readonly deletingChatIds?: ReadonlySet<IdChat>;
   readonly besideFull?: string | undefined;
   readonly onRenameChat: (chatId: IdChat, title: string) => void;
-  readonly onCheckForUpdates: () => void;
-  readonly onOpenExternal: (url: string) => void;
 }
 
 export function normalizeChatTitle(draft: string): string {
@@ -120,29 +116,26 @@ function openIntentForClick(event: MouseEvent): OpenChatIntent {
     : "here";
 }
 
-function PrimaryActions({
+function PinnedActions({
   mac,
   newChatActive,
-  customizeActive,
   onNewChat,
   onOpenSearch,
-  onOpenCustomize,
   onOpenSettings,
 }: {
   readonly mac: boolean;
   readonly newChatActive: boolean;
-  readonly customizeActive: boolean;
   readonly onNewChat: () => void;
   readonly onOpenSearch: () => void;
-  readonly onOpenCustomize?: () => void;
-  readonly onOpenSettings?: () => void;
+  readonly onOpenSettings: (() => void) | undefined;
 }): ReactElement {
   return (
     <div {...props(styles.primaryActions)}>
-      <Row interactive selected={newChatActive} xstyle={styles.navRow}>
+      <Row interactive selected={newChatActive} xstyle={[text.base, styles.navRow]}>
         <Row.Primary
-          data-testid="new-chat-button"
+          data-testid="sidebar-new-chat"
           aria-current={newChatActive ? "page" : undefined}
+          aria-keyshortcuts={mac ? "Meta+N" : "Control+N"}
           onClick={onNewChat}
         >
           <Row.Leading xstyle={styles.navLeading}>
@@ -155,7 +148,7 @@ function PrimaryActions({
         </Row.Primary>
       </Row>
 
-      <Row interactive xstyle={styles.navRow}>
+      <Row interactive xstyle={[text.base, styles.navRow]}>
         <Row.Primary data-testid="search-button" onClick={onOpenSearch}>
           <Row.Leading xstyle={styles.navLeading}>
             <Icon name="search" size="sm" />
@@ -167,20 +160,7 @@ function PrimaryActions({
         </Row.Primary>
       </Row>
 
-      <Row interactive selected={customizeActive} xstyle={styles.navRow}>
-        <Row.Primary
-          aria-haspopup="dialog"
-          aria-current={customizeActive ? "page" : undefined}
-          onClick={() => onOpenCustomize?.()}
-        >
-          <Row.Leading xstyle={styles.navLeading}>
-            <Icon name="customize" size="sm" />
-          </Row.Leading>
-          <Row.Label>Customize</Row.Label>
-        </Row.Primary>
-      </Row>
-
-      <Row interactive xstyle={styles.navRow}>
+      <Row interactive xstyle={[text.base, styles.navRow]}>
         <Row.Primary
           aria-keyshortcuts={mac ? "Meta+," : "Control+,"}
           onClick={() => onOpenSettings?.()}
@@ -200,10 +180,16 @@ function PrimaryActions({
 
 function RowAge({ at, now }: { readonly at: number; readonly now: number }): ReactElement {
   return (
-    <Row.Meta xstyle={styles.rowMeta}>
+    <Row.Meta xstyle={[text.xs, styles.rowMeta]}>
       <span {...props(styles.ageText)}>{formatTimeAgo(at, now)}</span>
     </Row.Meta>
   );
+}
+
+function draftTitle(draft: SidebarDraft): string {
+  return draft.title !== undefined && draft.title.trim().length > 0
+    ? draft.title.trim()
+    : DEFAULT_DRAFT_TITLE;
 }
 
 function DraftRow({
@@ -219,10 +205,7 @@ function DraftRow({
   readonly onSelect: (draftId: string) => void;
   readonly onDelete: (draftId: string) => void;
 }): ReactElement {
-  const title =
-    draft.title !== undefined && draft.title.trim().length > 0
-      ? draft.title.trim()
-      : DEFAULT_DRAFT_TITLE;
+  const title = draftTitle(draft);
 
   const row = (
     <Row
@@ -230,7 +213,7 @@ function DraftRow({
       revealActions
       data-testid="draft-row"
       data-draft-id={draft.id}
-      xstyle={[styles.rowSurface, styles.chatRow, selected && styles.rowSelected]}
+      xstyle={[text.base, styles.rowSurface, styles.chatRow, selected && styles.rowSelected]}
     >
       {selected && <Row.Backdrop xstyle={styles.rowSelection} />}
       <Row.Primary
@@ -241,14 +224,10 @@ function DraftRow({
         <Row.Leading xstyle={styles.rowIcon}>
           <span role="img" aria-label="Draft" {...props(styles.draftDot)} />
         </Row.Leading>
-        <Row.Label xstyle={[styles.rowTitle, styles.draftTitle]}>{title}</Row.Label>
+        <Row.Label xstyle={styles.rowTitle}>{title}</Row.Label>
         <RowAge at={draft.updatedAt} now={now} />
       </Row.Primary>
-      <Row.Actions
-        placement="overlay"
-        data-nyte-session-row-actions=""
-        xstyle={styles.rowActionsBesideMeta}
-      >
+      <Row.Actions placement="overlay" data-nyte-session-row-actions="">
         <Button
           size="sm"
           iconOnly
@@ -280,15 +259,21 @@ function ChatMark({
   readonly mark: TaskState;
   readonly status: ChatStatus;
   readonly unread: boolean;
-}): ReactElement | null {
-  if (status === "settled") return null;
+}): ReactElement {
+  if (status === "settled" || (mark === "done" && !unread && status !== "stopped")) {
+    return <Row.Leading xstyle={styles.rowIcon} />;
+  }
 
-  return status === "stopped" && mark === "done" ? (
-    <span role="img" aria-label="Stopped" {...props(styles.stoppedMark)}>
-      <Icon name="circle-ban" size="sm" />
-    </span>
-  ) : (
-    <TaskMark state={mark} unread={unread} />
+  return (
+    <Row.Leading xstyle={styles.rowIcon}>
+      {status === "stopped" && mark === "done" ? (
+        <span role="img" aria-label="Stopped" {...props(styles.stoppedMark)}>
+          <Icon name="circle-ban" size="sm" />
+        </span>
+      ) : (
+        <TaskMark state={mark} unread={unread} />
+      )}
+    </Row.Leading>
   );
 }
 
@@ -304,7 +289,6 @@ function statusText(mark: TaskState, status: ChatStatus): string {
 function ChatRow({
   chat,
   selected,
-  pinned,
   mark,
   status,
   detail,
@@ -314,7 +298,6 @@ function ChatRow({
   deleting,
   besideFull,
   readFamily,
-  byStatus,
   onSelect,
   onWarm,
   onPin,
@@ -329,14 +312,12 @@ function ChatRow({
   readonly besideFull: string | undefined;
   readonly readFamily: ReadFamily | undefined;
   readonly selected: boolean;
-  readonly pinned: boolean;
   readonly mark: TaskState;
   readonly status: ChatStatus;
   readonly detail?: ChatDetail;
   readonly project?: string;
   readonly now: number;
   readonly showUpdated: boolean;
-  readonly byStatus: boolean;
   readonly onSelect: (chatId: IdChat, intent: OpenChatIntent) => void;
   readonly onWarm?: (chatId: IdChat) => void;
   readonly onPin: (chatId: IdChat, pinned: boolean) => void;
@@ -375,10 +356,8 @@ function ChatRow({
 
   if (draftName !== undefined) {
     return (
-      <Row data-testid="chat-row-rename" xstyle={[styles.rowSurface, styles.renameRow]}>
-        <Row.Leading xstyle={styles.rowIcon}>
-          <ChatMark mark={mark} status={status} unread={unread} />
-        </Row.Leading>
+      <Row data-testid="chat-row-rename" xstyle={[text.base, styles.rowSurface, styles.renameRow]}>
+        <ChatMark mark={mark} status={status} unread={unread} />
         <Row.Label>
           <Input
             aria-label={`Rename ${title}`}
@@ -407,28 +386,35 @@ function ChatRow({
 
   if (deleting) {
     return (
-      <Row
-        aria-busy
-        data-testid="chat-row"
-        xstyle={[styles.rowSurface, styles.chatRow, styles.chatRowAsk, styles.chatDetail]}
-      >
-        <Row.Leading xstyle={[styles.rowIcon, styles.rowIconAsk]}>
+      <Row aria-busy data-testid="chat-row" xstyle={[text.base, styles.rowSurface, styles.chatRow]}>
+        <Row.Leading xstyle={styles.rowIcon}>
           <Loader />
         </Row.Leading>
-        <Row.Body>
-          <span {...props(styles.chatTitleLine)}>
-            <Row.Label xstyle={[styles.rowTitle, styles.chatTitle]}>{title}</Row.Label>
-          </span>
-          <Row.Description xstyle={styles.chatDetail}>Deleting…</Row.Description>
-        </Row.Body>
+        <Row.Label xstyle={[styles.rowTitle, styles.titleBeforeDetail]}>{title}</Row.Label>
+        <span {...props(truncate, styles.chatDetail)}>Deleting…</span>
       </Row>
     );
   }
 
-  const titleLine = (
+  const items = (
     <>
-      <Row.Label xstyle={[styles.rowTitle, styles.chatTitle]}>{title}</Row.Label>
-      {showUpdated && <RowAge at={updatedAt} now={now} />}
+      <MenuItem
+        icon="split-right"
+        disabled={besideFull !== undefined}
+        title={besideFull}
+        onClick={() => onSelect(chat.id, "beside")}
+      >
+        Open to the Side
+      </MenuItem>
+      <MenuSeparator />
+      <ChatMenuItems
+        title={title}
+        chat={menu}
+        onRename={() => setDraftName(title)}
+        onFork={onFork && (() => onFork(chat.id))}
+        onSettle={onSettle && (() => onSettle(chat.id))}
+        onDelete={question.ask}
+      />
     </>
   );
 
@@ -439,10 +425,11 @@ function ChatRow({
       data-testid="chat-row"
       data-chat-id={chat.id}
       xstyle={[
+        text.base,
         styles.rowSurface,
         styles.chatRow,
+        styles.actionsHeld,
         selected && styles.rowSelected,
-        detail !== undefined && styles.chatRowAsk,
       ]}
     >
       {selected && <Row.Backdrop xstyle={styles.rowSelection} />}
@@ -466,68 +453,40 @@ function ChatRow({
           if (event.button === 1) onSelect(chat.id, "beside");
         }}
       >
-        <Row.Leading xstyle={[styles.rowIcon, detail !== undefined && styles.rowIconAsk]}>
-          <ChatMark mark={mark} status={status} unread={unread} />
-        </Row.Leading>
+        <ChatMark mark={mark} status={status} unread={unread} />
         {detail === undefined ? (
-          titleLine
+          <Row.Label xstyle={[styles.rowTitle, !showUpdated && styles.rowTitleBesideAction]}>
+            {title}
+          </Row.Label>
         ) : (
-          <Row.Body>
-            <span {...props(styles.chatTitleLine)}>{titleLine}</span>
-            <Row.Description xstyle={styles.chatDetail}>
-              {project !== undefined && (
-                <>
-                  <span {...props(styles.chatProject)}>{project}</span>
-                  {" · "}
-                </>
-              )}
-              <span
-                {...props(
-                  detail.tone === "failure" && intent.danger,
-                  detail.tone !== "plain" && styles.chatAsk,
-                )}
-              >
-                {detail.text}
-              </span>
-            </Row.Description>
-          </Row.Body>
+          <>
+            <Row.Label xstyle={[styles.rowTitle, styles.titleBeforeDetail]}>{title}</Row.Label>
+            <DetailText
+              detail={detail}
+              project={project}
+              xstyle={!showUpdated && styles.rowTitleBesideAction}
+            />
+          </>
         )}
+        {showUpdated && <RowAge at={updatedAt} now={now} />}
       </Row.Primary>
-      <Row.Actions
-        placement="overlay"
-        data-nyte-session-row-actions=""
-        xstyle={[styles.rowActionsBesideMeta, detail !== undefined && styles.rowActionsAsk]}
-      >
-        {onSettle === undefined || !byStatus ? (
+      <Row.Actions placement="overlay" data-nyte-session-row-actions="">
+        {menu.pinnable && (
           <Button
             size="sm"
             iconOnly
-            icon={pinned ? "unpin" : "pin"}
-            aria-label={`${pinned ? "Unpin" : "Pin"} ${title}`}
-            title={pinned ? "Unpin" : "Pin"}
-            onClick={() => onPin(chat.id, !pinned)}
-          />
-        ) : (
-          <Button
-            size="sm"
-            iconOnly
-            icon="checkmark"
-            aria-label={`Settle ${title}`}
-            title="Settle"
-            onClick={() => onSettle(chat.id)}
+            icon={menu.pinned ? "unpin" : "pin"}
+            aria-label={`${menu.pinned ? "Unpin" : "Pin"} Chat: ${title}`}
+            onClick={() => onPin(chat.id, !menu.pinned)}
           />
         )}
         <Button
           size="sm"
           iconOnly
-          aria-label={`${archived ? "Restore" : "Archive"} ${title}`}
-          title={archived ? "Restore" : "Archive"}
+          icon={menu.archived ? "unarchive" : "archive"}
+          aria-label={`${menu.archived ? "Restore" : "Archive"} Chat: ${title}`}
           onClick={handleArchive}
-        >
-          <span {...props(styles.actionGlyphArchive)}>
-            <Icon name={archived ? "unarchive" : "archive"} size="xs" />
-          </span>
-        </Button>
+        />
       </Row.Actions>
     </Row>
   );
@@ -536,30 +495,39 @@ function ChatRow({
     <>
       <ContextMenu>
         <ContextMenuTrigger render={row} />
-        <ContextMenuContent aria-label={`Options for ${title}`}>
-          <MenuItem
-            icon="split-right"
-            disabled={besideFull !== undefined}
-            title={besideFull}
-            onClick={() => onSelect(chat.id, "beside")}
-          >
-            Open to the Side
-          </MenuItem>
-          <MenuSeparator />
-          <ChatMenuItems
-            title={title}
-            chat={menu}
-            onPin={(next) => onPin(chat.id, next)}
-            onRename={() => setDraftName(title)}
-            onFork={onFork && (() => onFork(chat.id))}
-            onSettle={onSettle && (() => onSettle(chat.id))}
-            onArchive={handleArchive}
-            onDelete={question.ask}
-          />
-        </ContextMenuContent>
+        <ContextMenuContent aria-label={`Options for ${title}`}>{items}</ContextMenuContent>
       </ContextMenu>
       {question.dialog}
     </>
+  );
+}
+
+function DetailText({
+  detail,
+  project,
+  xstyle,
+}: {
+  readonly detail: ChatDetail;
+  readonly project: string | undefined;
+  readonly xstyle: StyleXStyles | false;
+}): ReactElement {
+  return (
+    <span {...props(truncate, styles.chatDetail, xstyle)}>
+      {project !== undefined && (
+        <>
+          <span {...props(styles.chatProject)}>{project}</span>
+          {" · "}
+        </>
+      )}
+      <span
+        {...props(
+          detail.tone === "failure" && intent.danger,
+          detail.tone !== "plain" && styles.chatAsk,
+        )}
+      >
+        {detail.text}
+      </span>
+    </span>
   );
 }
 
@@ -578,12 +546,8 @@ export function Sidebar({
   workspaces,
   openFolder,
   mac,
-  account,
-  machineName,
-  customizeActive = false,
   onNewChat,
   onOpenSearch,
-  onOpenCustomize,
   onOpenSettings,
   onOpenFolder,
   onNewChatInFolder,
@@ -604,10 +568,11 @@ export function Sidebar({
   deletingChatIds,
   besideFull,
   onRenameChat,
-  onCheckForUpdates,
-  onOpenExternal,
 }: SidebarProps): ReactElement {
   const now = useNowMinute();
+  const [query, setQuery] = useState("");
+  const filtering = query.trim() !== "";
+  const matches = (title: string): boolean => !filtering || matchesSearchWords([title], query);
   const view = usePersisted(preferences.sidebarView);
   const homeVisible = usePersisted(preferences.homeVisible);
   const byStatus = usePersisted(preferences.byStatus);
@@ -619,7 +584,10 @@ export function Sidebar({
   const pages: ChatPages = view.archived
     ? (archivedChats ?? { rows: undefined, more: false, loadMore: () => undefined })
     : { rows: chats, more, loadMore: () => onLoadMore?.() };
-  const roots = (pages.rows ?? []).filter((chat) => chat.parent === undefined);
+  const roots = (pages.rows ?? []).filter(
+    (chat) => chat.parent === undefined && matches(chatDisplayTitle(chat)),
+  );
+  const shownDrafts = drafts.filter((draft) => matches(draftTitle(draft)));
   const rail = (workspaces ?? []).map((workspace) => ({
     ...workspace,
     available: workspace.exists,
@@ -629,7 +597,7 @@ export function Sidebar({
   const draftWorkspace = (draft: SidebarDraft): IdWorkspace | null =>
     findWorkspace(draft.folder, rail)?.id ?? null;
   const homeListed =
-    drafts.some((draft) => draft.title !== undefined && draftWorkspace(draft) === null) ||
+    shownDrafts.some((draft) => draft.title !== undefined && draftWorkspace(draft) === null) ||
     (homeVisible &&
       (pages.more ||
         (homeSessions !== undefined &&
@@ -659,14 +627,12 @@ export function Sidebar({
         key={chat.id}
         chat={chat}
         selected={chat.id === selectedChatId && activeDraftId === undefined}
-        pinned={chat.pinned === true}
         mark={mark}
         status={status}
         detail={describeRow(chat, project !== undefined)}
         project={project}
         now={now}
         showUpdated={showUpdated}
-        byStatus={byStatus}
         onSelect={onSelectChat}
         onWarm={onWarmChat}
         onPin={onPinChat}
@@ -700,11 +666,12 @@ export function Sidebar({
         settling,
         rowStatus,
         selectedChatId: activeDraftId === undefined ? selectedChatId : undefined,
-        drafts,
+        drafts: shownDrafts,
         draftWorkspace,
         activeDraftId,
         more: pages.more,
         loadMore: pages.loadMore,
+        filtering,
         renderChat,
         renderDraft: (draft, selected) => (
           <DraftRow
@@ -731,43 +698,24 @@ export function Sidebar({
       <div {...props(styles.column)}>
         <SidebarActions
           mac={mac}
-          customizeActive={customizeActive}
           onNewChat={onNewChat}
           onOpenSearch={onOpenSearch}
-          onOpenCustomize={onOpenCustomize}
-          {...(onOpenSettings === undefined ? {} : { onOpenSettings })}
+          onOpenSettings={onOpenSettings}
         />
-
         <ScrollArea gutter="none" xstyle={styles.scroll}>
           <PinnedSection />
-          <ChatsSection
-            needing={
-              chats.filter(
-                (chat) =>
-                  chat.parent === undefined &&
-                  chat.archived !== true &&
-                  rowStatus(chat) === "needs-you",
-              ).length
-            }
-            onOpenFolder={onOpenFolder}
-          />
+          <ChatsSection />
           {pages.retry !== undefined && <ArchivedFailure onRetry={pages.retry} />}
         </ScrollArea>
         {byStatus && <SettledSection />}
-        <ProfileFooter
-          account={account}
-          machineName={machineName}
-          mac={mac}
-          onCheckForUpdates={onCheckForUpdates}
-          onOpenExternal={onOpenExternal}
-        />
+        <SidebarFooter query={query} onQueryChange={setQuery} onOpenFolder={onOpenFolder} />
       </div>
     </ChatListContext>
   );
 }
 
 function SidebarActions(
-  input: Omit<Parameters<typeof PrimaryActions>[0], "newChatActive">,
+  input: Omit<Parameters<typeof PinnedActions>[0], "newChatActive">,
 ): ReactElement {
   const { drafts, activeDraftId, entries, openWorkspace } = useChatListContext();
   const showDrafts = useShowDrafts();
@@ -779,5 +727,5 @@ function SidebarActions(
 
   const listed = listsDrafts && drafts.some((draft) => draft.id === activeDraftId);
 
-  return <PrimaryActions {...input} newChatActive={activeDraftId !== undefined && !listed} />;
+  return <PinnedActions {...input} newChatActive={activeDraftId !== undefined && !listed} />;
 }

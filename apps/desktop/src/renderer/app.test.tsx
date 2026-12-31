@@ -30,8 +30,7 @@ const OPEN: ConnectionState = {
   fit: "fits",
 };
 
-const loadPanels = () =>
-  Promise.all([import("./customize/customize.tsx"), import("./editor/editor-panel.tsx")]);
+const loadPanels = () => import("./editor/editor-panel.tsx");
 
 beforeAll(loadPanels, 60_000);
 
@@ -382,7 +381,7 @@ test("a pane's header carries the title and the pane's actions", async () => {
   expect(header?.querySelector('[aria-label="Close Pane"]')).toBeNull();
 });
 
-test("the sidebar's head holds only the Nyte | Code switch, and Settings is a row", async () => {
+test("the sidebar's head ends with the status toggle and the switch to Nyte Code, and Settings is a row", async () => {
   Object.assign(window, { nyteCode: { open: () => undefined } });
   mounted.push(() => {
     delete window.nyteCode;
@@ -390,7 +389,7 @@ test("the sidebar's head holds only the Nyte | Code switch, and Settings is a ro
   const fake = fakeConnection(OPEN);
   render(fake.connection);
   await settle();
-  const head = document.querySelector('[aria-label="Window"]')?.parentElement?.parentElement;
+  const head = document.querySelector('[aria-label="Switch to Nyte Code"]')?.parentElement;
 
   expect(
     [...(head?.querySelectorAll("button") ?? [])].map((button) => [
@@ -398,8 +397,8 @@ test("the sidebar's head holds only the Nyte | Code switch, and Settings is a ro
       button.getAttribute("aria-pressed"),
     ]),
   ).toEqual([
-    ["Nyte", "true"],
-    ["Nyte Code", "false"],
+    ["Show by status", "false"],
+    ["Switch to Nyte Code", null],
   ]);
   const rows = [...document.querySelectorAll<HTMLElement>('aside [data-slot="row-label"]')].map(
     (label) => label.textContent,
@@ -407,50 +406,6 @@ test("the sidebar's head holds only the Nyte | Code switch, and Settings is a ro
 
   expect(rows).not.toContain("Nyte Code");
   expect(rows).toContain("Settings");
-});
-
-const sidebarButton = (label: string): HTMLElement | undefined =>
-  [...document.querySelectorAll<HTMLElement>("aside button")].find(
-    (button) => button.textContent === label,
-  );
-
-test("Customize shows in place of the panes, and its close or New Chat brings them back as they were", async () => {
-  const fake = fakeConnection(OPEN);
-  render(fake.connection);
-  await settle();
-  act(() => document.querySelector<HTMLElement>('[aria-label="Split Right"]')?.click());
-  expect(paneHosts()).toHaveLength(2);
-
-  act(() => sidebarButton("Customize")?.click());
-  await settle();
-
-  expect(paneHosts()).toHaveLength(0);
-  expect(document.querySelector("[data-nyte-customize-surface]")).not.toBeNull();
-
-  act(() => {
-    window.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Tab", code: "Tab", ctrlKey: true, bubbles: true }),
-    );
-  });
-  await settle();
-  expect(paneHosts()).toHaveLength(0);
-
-  act(() => document.querySelector<HTMLElement>('[aria-label="Close Customize"]')?.click());
-  await settle();
-
-  expect(document.querySelector("[data-nyte-customize-surface]")).toBeNull();
-  expect(paneHosts().map((pane) => paneHeader(pane)?.textContent)).toEqual([
-    "New Chat",
-    "New Chat",
-  ]);
-
-  act(() => sidebarButton("Customize")?.click());
-  await settle();
-  act(() => document.querySelector<HTMLElement>('[data-testid="new-chat-button"]')?.click());
-  await settle();
-
-  expect(document.querySelector("[data-nyte-customize-surface]")).toBeNull();
-  expect(paneHosts()).toHaveLength(2);
 });
 
 test("⌘W closes the focused pane while another is left, and does nothing to the last one", async () => {
@@ -845,7 +800,7 @@ async function workTheWindow(connection: Connection): Promise<void> {
   await settle();
   act(() => control(CHAT, "Open workbench panel").click());
   await settle();
-  act(() => document.querySelector<HTMLElement>('[data-testid="new-chat-button"]')?.click());
+  act(() => document.querySelector<HTMLElement>('[data-testid="sidebar-new-chat"]')?.click());
   await settle();
   act(() => control("New Chat", "Close Pane").click());
   await settle();

@@ -48,8 +48,6 @@ const HANDLERS = {
   onSettleChat: vi.fn(),
   onDeleteChat: vi.fn(),
   onRenameChat: vi.fn(),
-  onCheckForUpdates: vi.fn(),
-  onOpenExternal: vi.fn(),
 };
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -127,7 +125,7 @@ function listed(): Record<string, readonly (string | undefined)[]> {
   );
 }
 
-test("the eye groups every project's chats by status, questions and failures first, with Settled at the end", () => {
+test("by status, every project's chats group by status, questions and failures first, with Settled at the end", () => {
   render(
     [
       makeChat("c_unread", { unread: true, folder: "/dev/inky" }),
@@ -148,7 +146,7 @@ test("the eye groups every project's chats by status, questions and failures fir
     },
   );
 
-  act(() => button("Show by status, 2 chats need you").click());
+  act(() => preferences.byStatus.set(true));
 
   expect(listed()).toEqual({
     "Needs You": ["c_asks", "c_unread"],
@@ -161,39 +159,69 @@ test("the eye groups every project's chats by status, questions and failures fir
   act(() => button("Settled2").click());
   expect(listed().Settled).toEqual(["c_read", "c_old"]);
 
-  act(() => button("Show by status").click());
+  act(() => preferences.byStatus.set(false));
   expect(host.querySelector('section[aria-label="Projects"]')).not.toBeNull();
   expect(host.querySelector('section[aria-label="Settled"]')).toBeNull();
 });
 
-test("only a chat that is over and not settled offers Settle", () => {
-  preferences.byStatus.set(true);
-  render(
-    [
-      makeChat("c_unread", { unread: true }),
-      makeChat("c_asks", { status: "running" }),
-      makeChat("c_works", { status: "running" }),
-      makeChat("c_failed", { status: "failed" }),
-    ],
-    { blockedChatIds: new Set<IdChat>(["c_asks"]) },
-  );
+test("a status heading and its gaps match a project heading, so switching views moves nothing", () => {
+  render([makeChat("c_works", { status: "running" })]);
+  const projectHeading = host.querySelector("[data-list-header]")?.className;
+  const projectList = host.querySelector('section[aria-label="Projects"]')?.className;
 
-  const offers = [...host.querySelectorAll("button")].flatMap((item) => {
-    const label = item.getAttribute("aria-label") ?? "";
+  act(() => preferences.byStatus.set(true));
+  const status = host.querySelector('section[aria-label="Working"]');
 
-    return label.startsWith("Settle ") ? [label] : [];
-  });
-  expect(offers).toEqual(["Settle c_unread", "Settle c_failed"]);
-
-  act(() => button("Settle c_failed").click());
-  expect(HANDLERS.onSettleChat).toHaveBeenCalledWith("c_failed");
+  expect(projectHeading).toBeDefined();
+  expect(status?.firstElementChild?.className).toBe(projectHeading);
+  expect(status?.parentElement?.className).toBe(projectList);
 });
 
-test("outside the status list an unread chat offers Pin, not Settle", () => {
-  render([makeChat("c_unread", { unread: true })]);
+function menuItem(label: string): HTMLElement | undefined {
+  return [...document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')].find(
+    (item) => item.textContent === label,
+  );
+}
 
-  expect(button("Pin c_unread")).toBeDefined();
-  expect(host.querySelector('[aria-label="Settle c_unread"]')).toBeNull();
+async function openRowMenu(chatId: IdChat): Promise<void> {
+  await act(async () => {
+    host
+      .querySelector(`[data-chat-id="${chatId}"]`)
+      ?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    await Promise.resolve();
+  });
+}
+
+test("only a chat that is over and not settled offers Settle in its menu", async () => {
+  preferences.byStatus.set(true);
+  const chats = [
+    makeChat("c_unread", { unread: true }),
+    makeChat("c_asks", { status: "running" }),
+    makeChat("c_works", { status: "running" }),
+    makeChat("c_failed", { status: "failed" }),
+  ];
+  const offers: string[] = [];
+
+  render(chats, { blockedChatIds: new Set<IdChat>(["c_asks"]) });
+  for (const chat of chats) {
+    await openRowMenu(chat.id);
+    const settle = menuItem("Settle Chat");
+
+    if (settle !== undefined) offers.push(chat.id);
+    await act(async () => {
+      document
+        .querySelector('[role="menu"]')
+        ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  }
+
+  await openRowMenu("c_failed");
+  act(() => menuItem("Settle Chat")?.click());
+
+  expect(offers).toEqual(["c_unread", "c_failed"]);
+  expect(HANDLERS.onSettleChat).toHaveBeenCalledWith("c_failed");
 });
 
 test("the open chat stays in Needs You once it is read, and settles when another opens or by hand", () => {
@@ -217,22 +245,4 @@ test("the open chat stays in Needs You once it is read, and settles when another
 
   render([makeChat("c_open", { settled: true }), other], { selectedChatId: "c_open" });
   expect(listed()).toEqual({ Working: ["c_other"], Settled: ["c_open"] });
-});
-
-test("the eye dot tracks active needing chats, even while viewing archived chats", () => {
-  const archivedChats = {
-    rows: [makeChat("c_archived_unread", { archived: true, unread: true })],
-    more: false,
-    loadMore: () => undefined,
-  };
-
-  preferences.sidebarView.set({ ...DEFAULT_SESSION_VIEW, archived: true });
-  render(
-    [makeChat("c_active_unread", { unread: true }), makeChat("c_working", { status: "running" })],
-    { archivedChats },
-  );
-  expect(button("Show by status, 1 chat needs you")).toBeDefined();
-
-  render([makeChat("c_working", { status: "running" })], { archivedChats });
-  expect(button("Show by status")).toBeDefined();
 });

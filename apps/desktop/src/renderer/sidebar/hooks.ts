@@ -43,6 +43,7 @@ export interface ChatListContext {
   readonly activeDraftId: string | undefined;
   readonly more: boolean;
   readonly loadMore: () => void;
+  readonly filtering: boolean;
   readonly renderChat: (chat: ChatsRow, line: ChatLine) => ReactElement;
   readonly renderDraft: (draft: SidebarDraft, selected: boolean) => ReactElement;
   readonly onNewChat: (folder: string | null) => void;
@@ -126,8 +127,8 @@ export function useListReveal(): ListReveal {
 }
 
 export function useFill(wants: boolean): void {
-  const { more, loadMore } = useChatListContext();
-  const asking = wants && more;
+  const { more, loadMore, filtering } = useChatListContext();
+  const asking = wants && more && !filtering;
 
   // oxlint-disable-next-line nyte-code/no-direct-effect -- Asks the server for older rows after the list renders short.
   useEffect(() => {

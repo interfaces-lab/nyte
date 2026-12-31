@@ -51,15 +51,38 @@ export function WindowHead({
   );
 }
 
+export interface SidebarHeadActions {
+  readonly expanded: readonly ReactElement[];
+  readonly compact: ReactNode;
+}
+
+const TOGGLE_END_PX = 93 + 28;
+const HEAD_CLEARANCE_PX = 10;
+const HEAD_END_PX = 10;
+const ACTION_PX = 28;
+const ACTION_GAP_PX = 4;
+
+/** The sidebar's title row: its own controls at the start, and at the end the expanded actions when they keep 10px clear of the sidebar toggle, else the compact one. */
 export function SidebarHead({
   open,
   width,
+  end,
   children,
 }: {
   readonly open: boolean;
   readonly width: number;
+  readonly end?: SidebarHeadActions;
   readonly children?: ReactNode;
 }): ReactElement {
+  const count = end?.expanded.length ?? 0;
+  const expandedFits =
+    width >=
+    TOGGLE_END_PX +
+      HEAD_CLEARANCE_PX +
+      count * ACTION_PX +
+      (count - 1) * ACTION_GAP_PX +
+      HEAD_END_PX;
+
   return (
     <div {...props(styles.sidebarHead)}>
       <div
@@ -69,6 +92,11 @@ export function SidebarHead({
         {Children.map(children, (child) => (
           <span {...props(styles.control)}>{child}</span>
         ))}
+        {end !== undefined && (
+          <span {...props(styles.control, styles.controlEnd)}>
+            {expandedFits ? end.expanded : end.compact}
+          </span>
+        )}
       </div>
     </div>
   );

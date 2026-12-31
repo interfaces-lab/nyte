@@ -1,0 +1,617 @@
+import "@nds/components/controls.tsx" as nds
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "@nds/tokens/type.elyx" as typeKit
+import "./sidebar-rows.elyx" as rows
+
+export item = frame {
+  left: 0px,
+  top: 0px,
+  width: 188px,
+  height: geo.size.row-height-md,
+  corner-radius: geo.size.menu-item-radius,
+  children: [glyph, title, end],
+
+  glyph = frame : nds.Icon {
+    props: {color: color.role.content-primary, name: "folder", size: "sm"},
+    left: geo.size.menu-item-padding-inline,
+    top: 7px
+  }
+
+  title = text : rows.label {
+    left: 24px,
+    top: geo.size.menu-item-padding-block,
+    contents: "Project",
+    fill[0].color: color.role.content-primary
+  }
+
+  end = frame : nds.Icon {
+    props: {
+      color: color.role.content-secondary,
+      name: "chevron-right",
+      size: "2xs"
+    },
+    top: 9px,
+    right: geo.size.menu-item-padding-inline,
+    display: .none
+  }
+}
+
+export divider = frame {
+  left: 0px,
+  top: 96px,
+  width: 188px,
+  height: 9px,
+  children: line,
+
+  line = frame {
+    left: -6px,
+    top: 4px,
+    right: -6px,
+    height: 1px,
+    fill: color.role.stroke-quaternary
+  }
+}
+
+export popup = frame {
+  left: 0px,
+  top: 180px,
+  width: geo.size.menu-width,
+  layout: {stack: {direction: .column}},
+  fill: color.role.popup-material,
+  border: {color: color.role.stroke-quaternary, position: .outside},
+  shadow: [
+    {
+      drop-shadow: {
+        color: oklch(0%, 0, 0deg, 1.9608%),
+        offset: point(0px, 6px),
+        blur-radius: 18px
+      }
+    },
+    {
+      drop-shadow: {
+        color: oklch(0%, 0, 0deg, 3.9216%),
+        offset: point(0px, 3px),
+        blur-radius: 9px
+      }
+    },
+    {
+      drop-shadow: {
+        color: oklch(0%, 0, 0deg, 3.9216%),
+        offset: point(0px, 1px),
+        blur-radius: 1px
+      }
+    }
+  ],
+  corner-radius: geo.size.menu-radius,
+  padding: geo.size.menu-padding
+}
+
+export compact = frame : popup {
+  meta: {
+    actions: "frame.options-status frame.options-home",
+    code: "apps/desktop/src/renderer/sidebar/titlebar-view-toggles.tsx#ViewTogglesMenu",
+    surface: "desktop-shell/Sidebar view options"
+  },
+  left: 340px,
+  top: 0px,
+  width: geo.size.menu-width,
+  overrides: [insert(status, after = .nil), insert(home, after = status)],
+
+  status = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "eye", size: "sm"}
+    }
+
+    title {
+      contents: "Status"
+    }
+  }
+
+  home = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "folder", size: "sm"}
+    }
+
+    end {
+      props: {
+        color: color.role.content-secondary,
+        name: "checkmark",
+        size: "2xs"
+      },
+      display: .visible
+    }
+
+    title {
+      contents: "Home"
+    }
+  }
+}
+
+export chat = frame : popup {
+  meta: {
+    actions: "chat-menu.open-side chat-menu.pin chat-menu.rename chat-menu.fork chat-menu.copy chat-menu.archive chat-menu.delete",
+    code: "apps/desktop/src/renderer/sidebar/chat-menu.tsx#ChatMenuItems",
+    surface: "desktop-shell/Chat row menu"
+  },
+  left: 0px,
+  top: 260px,
+  width: geo.size.menu-width,
+  overrides: [
+    insert(beside, after = .nil),
+    insert(afterOpen, after = beside),
+    insert(pin, after = afterOpen),
+    insert(rename, after = pin),
+    insert(fork, after = rename),
+    insert(copy, after = fork),
+    insert(afterCopy, after = copy),
+    insert(archive, after = afterCopy),
+    insert(beforeDelete, after = archive),
+    insert(remove, after = beforeDelete)
+  ],
+
+  beside = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {
+        color: color.role.content-primary,
+        name: "split-right",
+        size: "sm"
+      }
+    }
+
+    title {
+      contents: "Open to the Side"
+    }
+  }
+
+  afterOpen = frame : divider {
+    width: 100%
+  }
+
+  pin = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "pin", size: "sm"}
+    }
+
+    title {
+      contents: "Pin Chat"
+    }
+  }
+
+  rename = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "pencil", size: "sm"}
+    }
+
+    title {
+      contents: "Rename Chat…"
+    }
+  }
+
+  fork = frame : item {
+    width: 100%,
+
+    title {
+      fill[0].color: color.role.content-disabled,
+      contents: "Fork Chat"
+    }
+
+    glyph {
+      props: {color: color.role.content-disabled, name: "fork", size: "sm"}
+    }
+  }
+
+  copy = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "copy", size: "sm"}
+    }
+
+    title {
+      contents: "Copy"
+    }
+
+    end {
+      display: .visible
+    }
+  }
+
+  afterCopy = frame : divider {
+    width: 100%
+  }
+
+  archive = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "archive", size: "sm"}
+    }
+
+    title {
+      contents: "Archive Chat"
+    }
+  }
+
+  beforeDelete = frame : divider {
+    width: 100%
+  }
+
+  remove = frame : item {
+    width: 100%,
+
+    title {
+      fill[0].color: color.intent-danger.content-accent,
+      contents: "Delete Chat…"
+    }
+
+    glyph {
+      props: {
+        color: color.intent-danger.content-accent,
+        name: "trash",
+        size: "sm"
+      }
+    }
+  }
+}
+
+export folder = frame : popup {
+  meta: {
+    actions: "folder-menu.fold folder-menu.new-chat folder-menu.pin folder-menu.rename folder-menu.move-up folder-menu.move-down folder-menu.mark-read folder-menu.archive-all folder-menu.remove",
+    code: "apps/desktop/src/renderer/sidebar/lists.tsx#WorkspaceGroup",
+    surface: "desktop-shell/Folder row menu"
+  },
+  left: 340px,
+  top: 260px,
+  width: geo.size.menu-width,
+  overrides: [
+    insert(collapse, after = .nil),
+    insert(beforeNew, after = collapse),
+    insert(create, after = beforeNew),
+    insert(pin, after = create),
+    insert(rename, after = pin),
+    insert(up, after = rename),
+    insert(down, after = up),
+    insert(read, after = down),
+    insert(archive, after = read),
+    insert(afterArchive, after = archive),
+    insert(remove, after = afterArchive)
+  ],
+
+  collapse = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "collapse", size: "sm"}
+    }
+
+    title {
+      contents: "Collapse Folder"
+    }
+  }
+
+  beforeNew = frame : divider {
+    width: 100%
+  }
+
+  create = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {
+        color: color.role.content-primary,
+        name: "new-chat-folder",
+        size: "sm"
+      }
+    }
+
+    title {
+      contents: "New Chat"
+    }
+  }
+
+  pin = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "unpin", size: "sm"}
+    }
+
+    title {
+      contents: "Unpin Folder"
+    }
+  }
+
+  rename = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "pencil", size: "sm"}
+    }
+
+    title {
+      contents: "Rename Folder…"
+    }
+  }
+
+  up = frame : item {
+    width: 100%,
+
+    title {
+      fill[0].color: color.role.content-disabled,
+      contents: "Move Up"
+    }
+
+    glyph {
+      props: {color: color.role.content-disabled, name: "arrow-up", size: "sm"}
+    }
+  }
+
+  down = frame : item {
+    width: 100%,
+
+    title {
+      fill[0].color: color.role.content-disabled,
+      contents: "Move Down"
+    }
+
+    glyph {
+      props: {
+        color: color.role.content-disabled,
+        name: "arrow-down",
+        size: "sm"
+      }
+    }
+  }
+
+  read = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "eye", size: "sm"}
+    }
+
+    title {
+      contents: "Mark All as Read"
+    }
+  }
+
+  archive = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "archive", size: "sm"}
+    }
+
+    title {
+      contents: "Archive All Chats…"
+    }
+  }
+
+  afterArchive = frame : divider {
+    width: 100%
+  }
+
+  remove = frame : item {
+    width: 100%,
+
+    title {
+      fill[0].color: color.intent-danger.content-accent,
+      contents: "Remove Folder…"
+    }
+
+    glyph {
+      props: {
+        color: color.intent-danger.content-accent,
+        name: "trash",
+        size: "sm"
+      }
+    }
+  }
+}
+
+export view = frame : popup {
+  meta: {
+    actions: "view-menu.grouping view-menu.sort view-menu.show view-menu.status view-menu.archived view-menu.collapse-all",
+    code: "apps/desktop/src/renderer/sidebar/filter.tsx#ViewMenu",
+    surface: "desktop-shell/Sidebar view menu"
+  },
+  left: 680px,
+  top: 260px,
+  width: geo.size.parameter-menu-width,
+  overrides: [
+    insert(grouping, after = .nil),
+    insert(sort, after = grouping),
+    insert(show, after = sort),
+    insert(beforeFilters, after = show),
+    insert(filters, after = beforeFilters),
+    insert(status, after = filters),
+    insert(archived, after = status),
+    insert(afterFilters, after = archived),
+    insert(collapse, after = afterFilters)
+  ],
+
+  grouping = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "folder", size: "sm"}
+    }
+
+    title {
+      contents: "Grouping"
+    }
+
+    end {
+      display: .visible
+    }
+  }
+
+  sort = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {
+        color: color.role.content-primary,
+        name: "chevron-up-down",
+        size: "sm"
+      }
+    }
+
+    title {
+      contents: "Sort"
+    }
+
+    end {
+      display: .visible
+    }
+  }
+
+  show = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "eye", size: "sm"}
+    }
+
+    title {
+      contents: "Show"
+    }
+
+    end {
+      display: .visible
+    }
+  }
+
+  beforeFilters = frame : divider {
+    width: 100%
+  }
+
+  filters = frame {
+    width: 100%,
+    height: 22px,
+    children: caption,
+
+    caption = text : rows.small {
+      left: geo.size.menu-item-padding-inline,
+      top: geo.space.s1,
+      contents: "Filters",
+      font-style: typeKit.weight.semibold
+    }
+  }
+
+  status = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "status", size: "sm"}
+    }
+
+    title {
+      contents: "Status"
+    }
+
+    end {
+      display: .visible
+    }
+  }
+
+  archived = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "archive", size: "sm"}
+    }
+
+    title {
+      contents: "Archived"
+    }
+  }
+
+  afterFilters = frame : divider {
+    width: 100%
+  }
+
+  collapse = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "folder", size: "sm"}
+    }
+
+    title {
+      contents: "Collapse All Projects"
+    }
+  }
+}
+
+export grouping = frame : popup {
+  meta: {
+    actions: "view-menu.grouping-project view-menu.grouping-none view-menu.grouping-updated",
+    code: "apps/desktop/src/renderer/sidebar/filter.tsx#ViewMenu",
+    surface: "desktop-shell/Sidebar view menu"
+  },
+  left: 680px,
+  top: 0px,
+  width: geo.size.parameter-menu-width,
+  overrides: [
+    insert(none, after = .nil),
+    insert(project, after = none),
+    insert(updated, after = project)
+  ],
+
+  none = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "list", size: "sm"}
+    }
+
+    title {
+      contents: "None"
+    }
+  }
+
+  project = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "folder", size: "sm"}
+    }
+
+    end {
+      props: {
+        color: color.role.content-secondary,
+        name: "checkmark",
+        size: "2xs"
+      },
+      display: .visible
+    }
+
+    title {
+      contents: "Project"
+    }
+  }
+
+  updated = frame : item {
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-primary, name: "clock", size: "sm"}
+    }
+
+    title {
+      contents: "Updated"
+    }
+  }
+}

@@ -5,7 +5,7 @@ import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App, describeRefusal } from "./app.tsx";
 import { chooseDraftFolder } from "./composer/draft-folder.ts";
 import { getShellBridge } from "./lib/shell-bridge.ts";
@@ -138,8 +138,6 @@ function fakeServer(
   };
 }
 
-beforeAll(() => import("./customize/customize.tsx"), 60_000);
-
 const mounted: (() => void)[] = [];
 
 let hear: ((command: string) => void) | undefined;
@@ -269,11 +267,14 @@ test("⌘W with the keyboard in the workbench closes its tab and leaves the pane
 
 test("the keyboard goes to the composer when the control that had it is gone", async () => {
   await open(fakeServer([chat("a", "Fix it")], [showing("a")]));
-  await press('aside [data-slot="row-primary"]', "Customize");
-  const close = find("button", "Close Customize");
+  act(() => {
+    workbench.dispatch(FOLDER, { kind: "add", tab: { id: "one", kind: "side" }, activate: true });
+  });
+  await settle();
+  document.getElementById(`${FOLDER}-tab-one`)?.focus();
+  expect(document.activeElement?.id).toBe(`${FOLDER}-tab-one`);
 
-  close.focus();
-  act(() => close.click());
+  act(() => workbench.dispatch(FOLDER, { kind: "close", id: "one" }));
   await settle();
   expect(document.activeElement?.closest("form[data-composer-frame]")).not.toBeNull();
 });
@@ -339,7 +340,7 @@ test("/rename without a title opens the name in the pane's header, and with one 
   expect(document.activeElement).toBe(field);
 });
 
-test("the title's button and the sidebar row offer the same actions on a chat", async () => {
+test("the sidebar row's menu offers the title's actions but Pin and Archive", async () => {
   await open(fakeServer([chat("a", "Fix it")], [showing("a")]));
   await press("button", "Chat Actions");
   const title = menuItems();
@@ -359,7 +360,10 @@ test("the title's button and the sidebar row offer the same actions on a chat", 
   });
   await settle();
   await openMenu(rowNamed("Fix it"));
-  expect(menuItems()).toEqual(["Open to the Side", ...title]);
+  expect(menuItems()).toEqual([
+    "Open to the Side",
+    ...title.filter((item) => item !== "Pin Chat" && item !== "Archive Chat"),
+  ]);
 });
 
 test("Archive Chat in the menu bar archives the open chat", async () => {
@@ -562,8 +566,7 @@ test("the archived list is read again after a chat in it is renamed", async () =
       },
     }),
   );
-  await openMenu(rowNamed("Old name"));
-  await press('[role="menuitem"]', "Unpin").catch(() => press('[role="menuitem"]', "Pin Chat"));
+  await press("button", "Pin Chat: Old name");
   expect(rowNamed("New name")).toBeDefined();
 });
 
@@ -579,7 +582,7 @@ test("Archive All Chats asks with the number, the pinned and the ones at work, a
   });
 
   await open(fake);
-  await openMenu(find('[data-slot="row-primary"]', "nyte"));
+  await openMenu(find('[data-list-header=""]', "nyte"));
   await press('[role="menuitem"]', "Archive All Chats");
   expect(fake.calls.some(({ method }) => method === "chats.archive")).toBe(false);
   expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(

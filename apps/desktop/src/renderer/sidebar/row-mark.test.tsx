@@ -22,8 +22,6 @@ const HANDLERS = {
   onArchiveChat: vi.fn(),
   onDeleteChat: vi.fn(),
   onRenameChat: vi.fn(),
-  onCheckForUpdates: vi.fn(),
-  onOpenExternal: vi.fn(),
 };
 
 describe("rowMark", () => {

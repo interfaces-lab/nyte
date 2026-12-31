@@ -1,0 +1,386 @@
+import "@nds/components/controls.tsx" as nds
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "./sidebar-rows.elyx" as rows
+import "./sidebar-lists.elyx" as lists
+
+export attention = frame {
+  left: 0px,
+  top: 0px,
+  width: 8px,
+  height: 8px,
+  fill: color.intent-primary.content-accent,
+  border: {color: color.role.bg-chrome, width: 2px, position: .outside},
+  corner-radius: geo.radius.pill
+}
+
+export windowSwitch = frame {
+  meta: {
+    actions: "frame.switch-nyte frame.switch-code",
+    code: "apps/desktop/src/renderer/shell/window-switch.tsx#WindowSwitch",
+    surface: "desktop-shell/Window frame"
+  },
+  left: 0px,
+  top: 72px,
+  width: 45px,
+  height: 24px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.px}},
+  border: color.role.stroke-quaternary,
+  corner-radius: geo.radius.pill,
+  padding: geo.space.s0-5,
+  children: [nyte, code],
+
+  nyte = frame {
+    width: 20px,
+    height: 20px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    fill: color.role.fill-secondary,
+    corner-radius: geo.radius.pill,
+    children: glyph,
+
+    glyph = frame : nds.Icon {
+      props: {name: "moon", size: "xs"}
+    }
+  }
+
+  code = frame {
+    width: 20px,
+    height: 20px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    corner-radius: geo.radius.pill,
+    children: glyph,
+
+    glyph = frame : nds.Icon {
+      props: {
+        color: color.role.content-secondary,
+        name: "code-brackets",
+        size: "xs"
+      }
+    }
+  }
+}
+
+export statusToggle = frame {
+  left: 140px,
+  top: 72px,
+  width: 28px,
+  height: 28px,
+  corner-radius: geo.radius.control,
+  children: glyph,
+
+  glyph = frame : nds.IconButton {
+    props: {icon: "eye", label: "Show by status", size: "md"}
+  }
+}
+
+export titlebar = frame {
+  meta: {
+    actions: "frame.move-window",
+    code: "apps/desktop/src/renderer/chrome/titlebar.tsx#SidebarHead",
+    surface: "desktop-shell/Window frame"
+  },
+  left: 0px,
+  top: 180px,
+  width: 250px,
+  height: 42px,
+  overflow: .clip,
+  children: [lights, toggle, apps, views, compact],
+
+  lights = frame {
+    left: 18px,
+    top: 18px,
+    layout: {stack: {item-gap: 9px}},
+    children: [close, minimize, zoom],
+
+    close = frame {
+      width: 14px,
+      height: 14px,
+      fill: oklch(69.36%, 0.1963, 26.3643deg),
+      corner-radius: 7px
+    }
+
+    minimize = frame {
+      width: 14px,
+      height: 14px,
+      fill: oklch(83.7723%, 0.1618, 81.0646deg),
+      corner-radius: 7px
+    }
+
+    zoom = frame {
+      width: 14px,
+      height: 14px,
+      fill: oklch(72.8032%, 0.2173, 144.7116deg),
+      corner-radius: 7px
+    }
+  }
+
+  toggle = frame {
+    meta: {
+      actions: "frame.toggle-sidebar",
+      surface: "desktop-shell/Window frame"
+    },
+    left: 93px,
+    top: 11px,
+    width: 28px,
+    height: 28px,
+    layout: {stack: {justify-content: .center, align-items: .center}},
+    children: [glyph, dot],
+
+    glyph = frame : nds.PanelToggleIcon {
+      props: {side: "left", size: "md", visible: .true}
+    }
+
+    dot = frame : attention {
+      left: 18px,
+      top: 2px,
+      display: .none,
+      ignore-stack: .true
+    }
+  }
+
+  apps = frame : windowSwitch {
+    left: 125px,
+    top: 13px
+  }
+
+  views = frame {
+    meta: {
+      actions: "frame.sidebar-status frame.sidebar-home",
+      code: "apps/desktop/src/renderer/sidebar/titlebar-view-toggles.tsx#ViewToggles",
+      surface: "desktop-shell/Window frame"
+    },
+    top: 11px,
+    right: 10px,
+    layout: {stack: {align-items: .center, item-gap: geo.space.s0-5}},
+    children: [status, home],
+
+    status = frame : statusToggle {}
+
+    home = frame {
+      width: 28px,
+      height: 28px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      fill: color.role.fill-secondary,
+      corner-radius: geo.radius.control,
+      children: glyph,
+
+      glyph = frame : nds.Icon {
+        props: {color: color.role.content-primary, name: "folder", size: "md"}
+      }
+    }
+  }
+
+  compact = frame : nds.IconButton {
+    meta: {
+      actions: "frame.sidebar-options",
+      surface: "desktop-shell/Window frame"
+    },
+    props: {icon: "more-horizontal", label: "Sidebar view options", size: "md"},
+    top: 11px,
+    right: 10px,
+    width: 28px,
+    height: 28px,
+    display: .none
+  }
+}
+
+export command = frame {
+  left: 0px,
+  top: 310px,
+  width: 230px,
+  height: 30px,
+  corner-radius: geo.radius.control,
+  children: [glyph, title, keys],
+
+  glyph = frame : nds.Icon {
+    props: {color: color.role.content-secondary, name: "new-chat", size: "sm"},
+    left: 9px,
+    top: 8px
+  }
+
+  title = text : rows.label {
+    left: 32px,
+    top: 6px
+  }
+
+  keys = frame : nds.Shortcut {
+    props: {keys: "⌘ N"},
+    top: 6px,
+    right: 6px,
+    display: .none
+  }
+}
+
+export navigation = frame {
+  meta: {
+    code: "apps/desktop/src/renderer/sidebar/sidebar.tsx#PinnedActions",
+    surface: "desktop-shell/Sidebar navigation"
+  },
+  left: 0px,
+  top: 420px,
+  width: 250px,
+  height: 100px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+  padding: [geo.space.s1-5, geo.space.s2-5, 0px],
+  children: [newChat, search, settings],
+
+  newChat = frame : command {
+    meta: {actions: "nav.new-chat", surface: "desktop-shell/Sidebar navigation"},
+    width: 100%
+  }
+
+  search = frame : command {
+    meta: {actions: "nav.search", surface: "desktop-shell/Sidebar navigation"},
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-secondary, name: "search", size: "sm"}
+    }
+
+    keys {
+      props: {keys: "⌘ K"}
+    }
+
+    title {
+      contents: "Search"
+    }
+  }
+
+  settings = frame : command {
+    meta: {actions: "nav.settings", surface: "desktop-shell/Sidebar navigation"},
+    width: 100%,
+
+    glyph {
+      props: {color: color.role.content-secondary, name: "settings", size: "sm"}
+    }
+
+    keys {
+      props: {keys: "⌘ ,"}
+    }
+
+    title {
+      contents: "Settings"
+    }
+  }
+}
+
+export footer = frame {
+  meta: {
+    code: "apps/desktop/src/renderer/sidebar/sidebar-footer.tsx#SidebarFooter",
+    surface: "desktop-shell/Sidebar footer"
+  },
+  left: 0px,
+  top: 640px,
+  width: 250px,
+  height: 48px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s1}},
+  padding: geo.space.s2-5,
+  children: [filter, status, openFolder],
+
+  filter = frame {
+    width: 100%,
+    height: 28px,
+    corner-radius: geo.radius.pill,
+    children: [view, field, clear],
+
+    view = frame {
+      meta: {
+        actions: "list.customize-sidebar",
+        surface: "desktop-shell/Sidebar footer"
+      },
+      left: 4px,
+      top: 4px,
+      width: 20px,
+      height: 20px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      corner-radius: geo.radius.indicator,
+      children: glyph,
+
+      glyph = frame : nds.FilterToggleIcon {
+        props: {open: .false}
+      }
+    }
+
+    field = text : rows.small {
+      meta: {actions: "list.filter", surface: "desktop-shell/Sidebar footer"},
+      left: 34px,
+      top: 6px,
+      display: .none,
+      contents: "Filter"
+    }
+
+    clear = frame : nds.IconButton {
+      meta: {
+        actions: "list.clear-query",
+        surface: "desktop-shell/Sidebar footer"
+      },
+      props: {icon: "close", label: "Clear Filter", size: "xs"},
+      top: 4px,
+      right: 4px,
+      width: 20px,
+      height: 20px,
+      display: .none
+    }
+  }
+
+  status = frame : statusToggle {
+    meta: {
+      actions: "list.show-by-status",
+      surface: "desktop-shell/Sidebar footer"
+    },
+    overrides: [insert(dot, after = statusToggle.glyph)],
+
+    dot = frame : attention {
+      left: 18px,
+      top: 2px
+    }
+  }
+
+  openFolder = frame : nds.IconButton {
+    meta: {actions: "list.open-folder", surface: "desktop-shell/Sidebar footer"},
+    props: {icon: "folder-add", label: "Open folder", size: "md"},
+    width: 28px,
+    height: 28px
+  }
+}
+
+export sidebar = frame {
+  meta: {
+    actions: "frame.resize-sidebar frame.resize-sidebar-step frame.resize-sidebar-reset",
+    code: "apps/desktop/src/renderer/shell/layout.tsx#ShellLayout",
+    surface: "desktop-shell/Window frame"
+  },
+  left: 420px,
+  top: 0px,
+  width: 250px,
+  height: 800px,
+  layout: {stack: {direction: .column}},
+  fill: color.role.sidebar-material,
+  children: [head, nav, list, space, settled, footer],
+
+  head = frame : titlebar {
+    width: 100%
+  }
+
+  nav = frame : navigation {
+    width: 100%
+  }
+
+  list = frame : lists.byProject {
+    width: 100%
+  }
+
+  space = frame {
+    width: 1px,
+    height: 100%
+  }
+
+  settled = frame : lists.settled {
+    width: 100%,
+    display: .none
+  }
+
+  footer = frame : ::footer {
+    width: 100%
+  }
+}

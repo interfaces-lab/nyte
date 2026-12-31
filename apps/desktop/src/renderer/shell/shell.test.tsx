@@ -4,6 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ShellLayout } from "./layout.tsx";
 
+const ACTIONS = {
+  expanded: [<span key="switch">Window switch</span>],
+  compact: <span>Window menu</span>,
+};
+
 describe("ShellLayout", () => {
   it("puts the window switch at the sidebar's head, and only the toggle over the window", () => {
     const html = renderToStaticMarkup(
@@ -14,7 +19,7 @@ describe("ShellLayout", () => {
         onSidebarWidthChange={() => undefined}
         onCloseAbout={() => undefined}
         mac
-        codeSwitch={<span>Window switch</span>}
+        sidebarActions={ACTIONS}
         sidebar={<div>Sidebar Content</div>}
       >
         <div>Main Content</div>
@@ -39,7 +44,7 @@ describe("ShellLayout", () => {
         onCloseAbout={() => undefined}
         mac
         attention
-        codeSwitch={<span>Window switch</span>}
+        sidebarActions={ACTIONS}
         sidebar={<div>Hidden Sidebar</div>}
       >
         <div>Full Width Main</div>

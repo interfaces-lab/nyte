@@ -1,0 +1,5 @@
+{
+  "name": "desktop",
+  "color": { "space": "sRGB", "depth": "RGBA8" },
+  "dependencies": { "nds": "../nds" }
+}

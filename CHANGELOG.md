@@ -27,6 +27,7 @@
 - TypeScript content mappers run where a project's folder is trusted, so an import of a mapped file, such as `./users.sql`, has its types. Each such import was an error before. `"runExternalCode": false` in the `typescript` provider's `options` in `.nyte/code.json` turns them off.
 - **Find All References** and `nyte code refs` are one search and give the same answer. In the editor it now also lists the uses in files of another build, as Go has for another system, and says what was not checked as `nyte code refs` does. It still follows a TypeScript import that renames the symbol, and a default export. It no longer marks a file that uses a built copy of the symbol's package, such as one in a folder git ignores, as not checked.
 - Rename, **New File** and **New Folder** in the explorer are typed in the row, as in the main window's Editor tab, instead of in a field above the tree. A name can't hold a `/`: drag a file to move it into another folder.
+- The Nyte | Code switch at the top of the sidebar is one button with the moon, which switches to Nyte.
 
 ### Desktop
 
@@ -42,7 +43,12 @@
 - Unsaved text of a file you delete, or of a new file you discard in Changes, is dropped with it.
 - Unsaved text whose folder is gone goes to a file of its own. Nyte says where it is, and you keep or discard it.
 - Chats from Nyte 0.3 come over the first time the server starts, in the background, the last used first. They keep their title, folder, model, files, pin and archive state. Subagents' and side chats stay behind. The old database isn't changed.
-- A chat row in the sidebar offers Pin and Archive on hover whatever its state. Settle takes Pin's place only in the list by status, and stays in the row's menu.
+- A chat row in the sidebar shows **Pin** and **Archive** on hover, in place of its age. Its other actions, such as Rename, Settle and Delete, are in the menu that opens on right click.
+- The sidebar is laid out anew. New Chat is a **+** in the titlebar. Search and Settings stay at the top. A folder is a plain label over its chats; its menu, with New Chat and Collapse Folder, opens on right click. Every chat keeps the room of its mark, so titles line up whether a chat has a mark or not, and its age takes only the room it needs. Folder and group labels are semibold. A question or failure follows the chat's title on its one line.
+- The foot of the sidebar starts with the view menu's button, whose lines narrow into a funnel while the menu is open or anything filters the list. Beside it a Filter field shows while the pointer is over it, it has the focus or it holds text, and narrows the chats to the titles that match as you type. Escape clears it. New Chat in Folder follows, then Pair with a Host where hosts can pair. The view menu's button has no background of its own: on hover it shares the Filter field's, and a click adds none.
+- The top of the sidebar ends with Show by Status, marked while a chat needs you, and one button that switches to Nyte Code in place of the Nyte | Code switch. They sit in the same columns as the buttons at the foot. In a sidebar too narrow for them, both are in a **…** menu. Grouping in the view menu offers Status beside None, Project and Updated.
+- The sidebar no longer shows the GitHub account and its picture, and no longer asks the GitHub CLI for them.
+- Give Feedback is gone from the Help menu.
 - An edited message is one message in the chat. The count and arrows that moved between its versions are gone.
 - A steer waiting for the agent's next step can no longer be edited or removed: it is part of the chat once sent.
 - Stop sends the steers the run had not taken once it has stopped. They stay in the chat meanwhile, instead of moving to the queued tray and back.

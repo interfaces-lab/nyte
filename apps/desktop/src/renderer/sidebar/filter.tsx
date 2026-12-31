@@ -1,8 +1,6 @@
 import { create, props } from "@stylexjs/stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { role } from "@nyte-ai/ui/styles/vars.stylex";
-import { intent } from "@nyte-ai/ui/surface-theme";
-import { Icon } from "@nyte-ai/ui/icon";
+import { FilterToggleIcon } from "@nyte-ai/ui/icon";
+import { useState } from "react";
 import type { ReactElement } from "react";
 import {
   Menu,
@@ -21,8 +19,6 @@ import {
 } from "@nyte-ai/ui/menu";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { TaskMark } from "../shared/task-mark.tsx";
-import { Button } from "@nyte-ai/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import {
   amongOptions,
@@ -37,19 +33,7 @@ import {
 import type { SessionShowField, SessionStatus, SessionViewSettings } from "@nyte-ai/sdk/view";
 
 const styles = create({
-  controls: { display: "inline-flex", alignItems: "center", gap: space.s2, flexShrink: 0 },
-  statusToggle: { position: "relative", display: "inline-flex" },
-  needing: {
-    position: "absolute",
-    insetBlockStart: space.s0_5,
-    insetInlineEnd: space.s0_5,
-    width: space.s2,
-    height: space.s2,
-    borderRadius: radius.pill,
-    backgroundColor: role.contentAccent,
-    boxShadow: `0 0 0 ${space.s0_5} ${role.bgChrome}`,
-    pointerEvents: "none",
-  },
+  trigger: { "--_ghost-layer": "none", "--_ghost-fill": "transparent" },
   popup: {
     width: "min(220px, var(--available-width))",
     minWidth: 0,
@@ -79,220 +63,186 @@ const STATUS_ICONS = {
   settled: "checkmark",
 } as const satisfies Readonly<Record<SessionStatus, IconName | undefined>>;
 
-interface WorkspaceControlsProps {
+const STATUS_GROUPING = "status";
+
+interface ViewMenuProps {
   readonly byStatus: boolean;
-  readonly needing: number;
-  readonly onByStatusChange: (byStatus: boolean) => void;
+  readonly flat: boolean;
   readonly value: SessionViewSettings;
   readonly homeVisible: boolean;
   readonly onHomeVisibleChange: (visible: boolean) => void;
+  readonly onByStatusChange: (byStatus: boolean) => void;
   readonly onChange: (value: SessionViewSettings) => void;
-  readonly onOpenFolder: (() => void) | undefined;
   readonly onCollapseAll: () => void;
+  readonly query: string;
 }
 
-export function WorkspaceControls({
+/** The sidebar's view menu: grouping, sort, shown fields and filters. Its lines narrow into a funnel while it is open or anything filters the list. */
+export function ViewMenu({
   byStatus,
-  needing,
-  onByStatusChange,
+  flat,
   value,
   homeVisible,
   onHomeVisibleChange,
+  onByStatusChange,
   onChange,
-  onOpenFolder,
   onCollapseAll,
-}: WorkspaceControlsProps): ReactElement {
+  query,
+}: ViewMenuProps): ReactElement {
+  const [open, setOpen] = useState(false);
   const filtersActive = hasSessionFilters(value);
-  const marked = needing > 0 && !byStatus;
+  const filtering = filtersActive || query !== "";
 
   return (
-    <span {...props(styles.controls)}>
-      <span {...props(styles.statusToggle)}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
-                size="sm"
-                iconOnly
-                icon="eye"
-                aria-label={
-                  marked
-                    ? `Show by status, ${String(needing)} ${needing === 1 ? "chat needs" : "chats need"} you`
-                    : "Show by status"
+    <Menu onOpenChange={setOpen}>
+      <MenuTrigger
+        render={
+          <Toggle
+            size="xs"
+            iconOnly
+            aria-label="Customize sidebar"
+            pressed={filtering}
+            xstyle={styles.trigger}
+            onPressedChange={() => undefined}
+          >
+            <FilterToggleIcon open={open || filtering} />
+          </Toggle>
+        }
+      />
+      <MenuContent side="top" align="start" xstyle={styles.popup}>
+        <MenuSub>
+          <MenuSubTrigger icon="folder">Grouping</MenuSubTrigger>
+          <MenuSubContent xstyle={styles.popup}>
+            <MenuRadioGroup
+              value={byStatus ? STATUS_GROUPING : value.grouping}
+              onValueChange={(grouping) => {
+                if (grouping === STATUS_GROUPING) {
+                  onByStatusChange(true);
+                  return;
                 }
-                pressed={byStatus}
-                onPressedChange={onByStatusChange}
-              />
-            }
-          />
-          <TooltipContent side="bottom" align="end">
-            {byStatus ? "Show by Project" : "Show by Status"}
-          </TooltipContent>
-        </Tooltip>
-        {marked && <span aria-hidden {...props(intent.primary, styles.needing)} />}
-      </span>
-      <Menu>
-        <MenuTrigger
-          render={
-            <Toggle
-              size="sm"
-              iconOnly
-              aria-label="Customize sidebar"
-              pressed={filtersActive}
-              onPressedChange={() => undefined}
+                if (!amongOptions(grouping, GROUPINGS)) return;
+                onByStatusChange(false);
+                onChange({ ...value, grouping });
+              }}
             >
-              <Icon name="filters" size="sm" />
-            </Toggle>
-          }
-        />
-        <MenuContent side="bottom" align="start" xstyle={styles.popup}>
-          {!byStatus && (
-            <MenuSub>
-              <MenuSubTrigger icon="folder">Grouping</MenuSubTrigger>
-              <MenuSubContent xstyle={styles.popup}>
-                <MenuRadioGroup
-                  value={value.grouping}
-                  onValueChange={(grouping) => {
-                    if (amongOptions(grouping, GROUPINGS)) onChange({ ...value, grouping });
-                  }}
-                >
-                  <MenuRadioItem value="none" icon="list" closeOnClick={false}>
-                    None
-                  </MenuRadioItem>
-                  <MenuRadioItem value="repository" icon="folder" closeOnClick={false}>
-                    Project
-                  </MenuRadioItem>
-                  <MenuRadioItem value="updated" icon="clock" closeOnClick={false}>
-                    Updated
-                  </MenuRadioItem>
-                </MenuRadioGroup>
-              </MenuSubContent>
-            </MenuSub>
-          )}
-          <MenuSub>
-            <MenuSubTrigger icon="chevron-up-down">Sort</MenuSubTrigger>
-            <MenuSubContent xstyle={styles.popup}>
-              <MenuRadioGroup
-                value={value.sort}
-                onValueChange={(sort) => {
-                  if (amongOptions(sort, SORTS)) onChange({ ...value, sort });
-                }}
+              <MenuRadioItem value="none" icon="list" closeOnClick={false}>
+                None
+              </MenuRadioItem>
+              <MenuRadioItem value="repository" icon="folder" closeOnClick={false}>
+                Project
+              </MenuRadioItem>
+              <MenuRadioItem value={STATUS_GROUPING} icon="status" closeOnClick={false}>
+                Status
+              </MenuRadioItem>
+              <MenuRadioItem value="updated" icon="clock" closeOnClick={false}>
+                Updated
+              </MenuRadioItem>
+            </MenuRadioGroup>
+          </MenuSubContent>
+        </MenuSub>
+        <MenuSub>
+          <MenuSubTrigger icon="chevron-up-down">Sort</MenuSubTrigger>
+          <MenuSubContent xstyle={styles.popup}>
+            <MenuRadioGroup
+              value={value.sort}
+              onValueChange={(sort) => {
+                if (amongOptions(sort, SORTS)) onChange({ ...value, sort });
+              }}
+            >
+              <MenuRadioItem value="created" icon="new-chat" closeOnClick={false}>
+                Created
+              </MenuRadioItem>
+              <MenuRadioItem value="updated" icon="clock" closeOnClick={false}>
+                Updated
+              </MenuRadioItem>
+              <MenuRadioItem value="status" icon="status" closeOnClick={false}>
+                Status
+              </MenuRadioItem>
+            </MenuRadioGroup>
+          </MenuSubContent>
+        </MenuSub>
+        <MenuSub>
+          <MenuSubTrigger icon="eye">Show</MenuSubTrigger>
+          <MenuSubContent xstyle={styles.popup}>
+            <MenuCheckboxItem checked={homeVisible} onCheckedChange={onHomeVisibleChange}>
+              Home
+            </MenuCheckboxItem>
+            <MenuSeparator />
+            {SHOW_FIELDS.map((field) => (
+              <MenuCheckboxItem
+                key={field}
+                icon={SHOW_FIELD_ICONS[field]}
+                checked={value.show.includes(field)}
+                onCheckedChange={(checked) =>
+                  onChange({
+                    ...value,
+                    show: toggleOption(SHOW_FIELDS, value.show, field, checked),
+                  })
+                }
               >
-                <MenuRadioItem value="created" icon="new-chat" closeOnClick={false}>
-                  Created
-                </MenuRadioItem>
-                <MenuRadioItem value="updated" icon="clock" closeOnClick={false}>
-                  Updated
-                </MenuRadioItem>
-                <MenuRadioItem value="status" icon="status" closeOnClick={false}>
-                  Status
-                </MenuRadioItem>
-              </MenuRadioGroup>
-            </MenuSubContent>
-          </MenuSub>
-          <MenuSub>
-            <MenuSubTrigger icon="eye">Show</MenuSubTrigger>
-            <MenuSubContent xstyle={styles.popup}>
-              <MenuCheckboxItem checked={homeVisible} onCheckedChange={onHomeVisibleChange}>
-                Home
+                {field[0]?.toLocaleUpperCase() + field.slice(1)}
               </MenuCheckboxItem>
-              <MenuSeparator />
-              {SHOW_FIELDS.map((field) => (
+            ))}
+          </MenuSubContent>
+        </MenuSub>
+        <MenuSeparator />
+        <MenuGroup>
+          <div {...props(styles.groupHeading)}>
+            <MenuGroupLabel xstyle={styles.groupLabel}>Filters</MenuGroupLabel>
+            {filtersActive && (
+              <MenuItem
+                layout="action"
+                closeOnClick={false}
+                onClick={() => onChange(clearSessionFilters(value))}
+              >
+                Reset
+              </MenuItem>
+            )}
+          </div>
+          <MenuSub>
+            <MenuSubTrigger icon="status">Status</MenuSubTrigger>
+            <MenuSubContent xstyle={styles.popup}>
+              {STATUSES.map((status) => (
                 <MenuCheckboxItem
-                  key={field}
-                  icon={SHOW_FIELD_ICONS[field]}
-                  checked={value.show.includes(field)}
+                  key={status}
+                  icon={STATUS_ICONS[status]}
+                  checked={value.statuses.includes(status)}
+                  leading={
+                    status === "needs-you" ? (
+                      <TaskMark state="waiting" />
+                    ) : status === "working" ? (
+                      <TaskMark state="working" />
+                    ) : undefined
+                  }
                   onCheckedChange={(checked) =>
                     onChange({
                       ...value,
-                      show: toggleOption(SHOW_FIELDS, value.show, field, checked),
+                      statuses: toggleOption(STATUSES, value.statuses, status, checked),
                     })
                   }
                 >
-                  {field[0]?.toLocaleUpperCase() + field.slice(1)}
+                  {STATUS_LABELS[status]}
                 </MenuCheckboxItem>
               ))}
             </MenuSubContent>
           </MenuSub>
-          <MenuSeparator />
-          <MenuGroup>
-            <div {...props(styles.groupHeading)}>
-              <MenuGroupLabel xstyle={styles.groupLabel}>Filters</MenuGroupLabel>
-              {filtersActive && (
-                <MenuItem
-                  layout="action"
-                  closeOnClick={false}
-                  onClick={() => onChange(clearSessionFilters(value))}
-                >
-                  Reset
-                </MenuItem>
-              )}
-            </div>
-            <MenuSub>
-              <MenuSubTrigger icon="status">Status</MenuSubTrigger>
-              <MenuSubContent xstyle={styles.popup}>
-                {STATUSES.map((status) => (
-                  <MenuCheckboxItem
-                    key={status}
-                    icon={STATUS_ICONS[status]}
-                    checked={value.statuses.includes(status)}
-                    leading={
-                      status === "needs-you" ? (
-                        <TaskMark state="waiting" />
-                      ) : status === "working" ? (
-                        <TaskMark state="working" />
-                      ) : undefined
-                    }
-                    onCheckedChange={(checked) =>
-                      onChange({
-                        ...value,
-                        statuses: toggleOption(STATUSES, value.statuses, status, checked),
-                      })
-                    }
-                  >
-                    {STATUS_LABELS[status]}
-                  </MenuCheckboxItem>
-                ))}
-              </MenuSubContent>
-            </MenuSub>
-            <MenuCheckboxItem
-              checked={value.archived}
-              icon="archive"
-              onCheckedChange={(archived) => onChange({ ...value, archived })}
-            >
-              Archived
-            </MenuCheckboxItem>
-          </MenuGroup>
-          {!byStatus && (
-            <>
-              <MenuSeparator />
-              <MenuItem icon="folder" onClick={onCollapseAll}>
-                Collapse All Projects
-              </MenuItem>
-            </>
-          )}
-        </MenuContent>
-      </Menu>
-      {onOpenFolder !== undefined && (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                size="sm"
-                iconOnly
-                aria-label="Open folder"
-                onClick={onOpenFolder}
-                title={undefined}
-              >
-                <Icon name="folder-add" size="sm" />
-              </Button>
-            }
-          />
-          <TooltipContent side="bottom" align="end">
-            Open Folder
-          </TooltipContent>
-        </Tooltip>
-      )}
-    </span>
+          <MenuCheckboxItem
+            checked={value.archived}
+            icon="archive"
+            onCheckedChange={(archived) => onChange({ ...value, archived })}
+          >
+            Archived
+          </MenuCheckboxItem>
+        </MenuGroup>
+        {!flat && (
+          <>
+            <MenuSeparator />
+            <MenuItem icon="folder" onClick={onCollapseAll}>
+              Collapse All Projects
+            </MenuItem>
+          </>
+        )}
+      </MenuContent>
+    </Menu>
   );
 }

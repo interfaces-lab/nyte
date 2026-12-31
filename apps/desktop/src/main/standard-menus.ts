@@ -1,5 +1,5 @@
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
-import { DOCS_URL, FEEDBACK_URL } from "../shared/links.ts";
+import { DOCS_URL } from "../shared/links.ts";
 
 export interface StandardMenuOptions {
   readonly platform?: NodeJS.Platform;
@@ -83,7 +83,6 @@ export function helpMenu(options: StandardMenuOptions): MenuItemConstructorOptio
     role: "help",
     submenu: [
       { label: `${options.name} Help`, click: () => options.openLink(DOCS_URL) },
-      { label: "Give Feedback", click: () => options.openLink(FEEDBACK_URL) },
       ...choices,
       ...(macOS ? [] : [{ type: "separator" } as const, updateItem(options), aboutItem(options)]),
     ],

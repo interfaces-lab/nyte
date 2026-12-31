@@ -36,14 +36,15 @@ function copy(text: string): void {
 }
 
 export interface ChatMenuActions {
-  readonly onPin: (pinned: boolean) => void;
+  readonly onPin?: (pinned: boolean) => void;
   readonly onRename: () => void;
   readonly onFork: (() => void) | undefined;
   readonly onSettle: (() => void) | undefined;
-  readonly onArchive: () => void;
+  readonly onArchive?: () => void;
   readonly onDelete: () => void;
 }
 
+/** A chat's actions as menu items. Pin and Archive appear only when given: a sidebar row has them as buttons instead. */
 export function ChatMenuItems({
   title,
   chat,
@@ -61,14 +62,16 @@ export function ChatMenuItems({
 }): ReactElement {
   return (
     <>
-      <MenuItem
-        icon={chat.pinned ? "unpin" : "pin"}
-        disabled={!chat.pinnable}
-        title={chat.pinnable ? undefined : "Subagent chats can't be pinned"}
-        onClick={() => onPin(!chat.pinned)}
-      >
-        {chat.pinned ? "Unpin Chat" : "Pin Chat"}
-      </MenuItem>
+      {onPin !== undefined && (
+        <MenuItem
+          icon={chat.pinned ? "unpin" : "pin"}
+          disabled={!chat.pinnable}
+          title={chat.pinnable ? undefined : "Subagent chats can't be pinned"}
+          onClick={() => onPin(!chat.pinned)}
+        >
+          {chat.pinned ? "Unpin Chat" : "Pin Chat"}
+        </MenuItem>
+      )}
       <MenuItem icon="pencil" onClick={onRename}>
         Rename Chat…
       </MenuItem>
@@ -99,19 +102,21 @@ export function ChatMenuItems({
           </MenuItem>
         </MenuSubContent>
       </MenuSub>
-      <MenuSeparator />
+      {(onSettle !== undefined || onArchive !== undefined) && <MenuSeparator />}
       {onSettle !== undefined && (
         <MenuItem icon="checkmark" onClick={onSettle}>
           Settle Chat
         </MenuItem>
       )}
-      <MenuItem
-        icon={chat.archived ? "unarchive" : "archive"}
-        meta={archiveShortcut && <Kbd keys={archiveShortcut} variant="plain" />}
-        onClick={onArchive}
-      >
-        {chat.archived ? "Restore Chat" : "Archive Chat"}
-      </MenuItem>
+      {onArchive !== undefined && (
+        <MenuItem
+          icon={chat.archived ? "unarchive" : "archive"}
+          meta={archiveShortcut && <Kbd keys={archiveShortcut} variant="plain" />}
+          onClick={onArchive}
+        >
+          {chat.archived ? "Restore Chat" : "Archive Chat"}
+        </MenuItem>
+      )}
       <MenuSeparator />
       <MenuItem icon="trash" variant="danger" onClick={onDelete}>
         Delete Chat…

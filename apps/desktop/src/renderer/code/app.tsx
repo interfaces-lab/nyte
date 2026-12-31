@@ -33,7 +33,7 @@ import {
   closeDeletedTabs,
 } from "./app-commands.ts";
 import { ChangesPanel } from "./changes-panel.tsx";
-import { WindowSwitch } from "../shell/window-switch.tsx";
+import { WindowSwitch } from "../chrome/window-switch.tsx";
 import { ChatDock, DockedChatMark, useChatDock } from "./chat-dock.tsx";
 import { CommandMenu } from "./command-menu.tsx";
 import { ConnectionNotice } from "./connection-notice.tsx";

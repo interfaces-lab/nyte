@@ -1,0 +1,741 @@
+import "../../code/components/wide-field.tsx" as fields
+import "@nds/tokens/color.elyx" as color
+import "components/sidebar.elyx" as shell
+import "components/sidebar-rows.elyx" as rows
+import "components/sidebar-lists.elyx" as lists
+import "components/sidebar-menus.elyx" as menus
+
+export projects = frame : shell.sidebar {
+  doc: "Desktop at 250 px. The top and bottom eyes both group chats by status. Only the bottom one signals that two chats need attention.",
+  left: 0px,
+  top: 0px,
+
+  footer {
+    status {
+      connections[0].target: status
+    }
+
+    filter {
+      connections[0].target: filterOpen,
+
+      view {
+        connections[0].target: viewMenu
+      }
+
+      connections[0].label: "Hover or focus"
+    }
+  }
+
+  list {
+    folders {
+      nyte {
+        active {
+          connections[0].target: hover,
+          connections[1].target: rename,
+          connections[0].label: "Hover",
+          connections[1].label: "Double-click"
+        }
+
+        header {
+          connections[0].target: folderMenu,
+          connections[0].label: "Right-click"
+        }
+      }
+    }
+  }
+
+  head {
+    views {
+      status {
+        connections[0].target: status
+      }
+    }
+
+    toggle {
+      connections[0].target: floating,
+      connections[0].label: "Hide, then point at the left edge"
+    }
+  }
+}
+
+export status = frame : shell.sidebar {
+  doc: "The same chats by status. The project and status compete with the title for one line. The Home toggle changes a preference without changing this list.",
+  left: 620px,
+  top: 0px,
+
+  footer {
+    status {
+      fill[0].color: color.role.fill-secondary,
+      connections[0].target: projects,
+
+      dot {
+        display: .none
+      }
+    }
+  }
+
+  settled {
+    header {
+      connections[0].target: settledOpen
+    }
+
+    items {
+      display: .none
+    }
+
+    display: .visible
+  }
+
+  @with-variant(lists.byStatus)
+  list {}
+
+  head {
+    views {
+      status {
+        fill[0].color: color.role.fill-secondary,
+        connections[0].target: projects
+      }
+    }
+  }
+}
+
+export settledOpen = frame : status {
+  doc: "Settled expands upward from the footer. Its six chats scroll separately from active work.",
+  left: 1240px,
+  top: 0px,
+
+  settled {
+    header {
+      connections[0].target: status,
+
+      chevron {
+        glyph {
+          props: {
+            color: color.role.content-secondary,
+            name: "chevron-down",
+            size: "xs"
+          }
+        }
+      }
+    }
+
+    items {
+      display: .visible
+    }
+  }
+}
+
+export flat = frame : shell.sidebar {
+  doc: "Grouping set to None. Drafts and pinned chats go first. There is no section header.",
+  left: 1980px,
+  top: 0px,
+
+  footer {
+    filter {
+      view {
+        connections[0].target: viewMenu
+      }
+    }
+  }
+
+  @with-variant(lists.flat)
+  list {}
+}
+
+export folded = frame : shell.sidebar {
+  doc: "Collapsing nyte keeps the selected chat visible. There is no disclosure arrow. Right-click the folder name to expand it.",
+  left: 2600px,
+  top: 0px,
+
+  list {
+    folders {
+      nyte {
+        header {
+          connections[0].target: projects,
+          connections[0].label: "Expand Folder"
+        }
+
+        more {
+          display: .none
+        }
+
+        log {
+          display: .none
+        }
+
+        failure {
+          display: .none
+        }
+
+        unread {
+          display: .none
+        }
+
+        release {
+          display: .none
+        }
+
+        draft {
+          display: .none
+        }
+      }
+    }
+  }
+}
+
+export byUpdated = frame : shell.sidebar {
+  doc: "Updated groups chats by day inside each folder. Drafts stay above the dates. The last row scrolls under the fixed footer.",
+  left: 3220px,
+  top: 0px,
+
+  footer {
+    filter {
+      view {
+        connections[0].target: viewMenu
+      }
+    }
+  }
+
+  @with-variant(lists.byUpdated)
+  list {
+    height: 610px,
+    overflow: .clip
+  }
+}
+
+export filterOpen = frame : shell.sidebar {
+  doc: "Hover or focus in the bottom left reveals Filter. Search in the top section opens a separate palette.",
+  left: 0px,
+  top: 1050px,
+
+  footer {
+    filter {
+      fill[0].color: color.role.fill-secondary,
+
+      field {
+        connections[0].target: filtered,
+        connections[0].label: "Type release",
+        display: .visible
+      }
+
+      view {
+        connections[0].target: viewMenu
+      }
+    }
+  }
+}
+
+export filtered = frame : filterOpen {
+  doc: "Filter matches titles already loaded. The pinned chat stays above the matching project. Clear or Escape restores the full list.",
+  left: 620px,
+  top: 1050px,
+
+  footer {
+    filter {
+      border[0].color: color.role.focus-color,
+
+      clear {
+        connections[0].target: filterOpen,
+        display: .visible
+      }
+
+      field {
+        fill[0].color: color.role.content-primary,
+        connections[0].target: noMatches,
+        connections[0].label: "Type releases",
+        contents: "release"
+      }
+
+      view {
+        fill[0].color: color.role.fill-secondary,
+
+        glyph {
+          props: {open: .true}
+        }
+      }
+    }
+  }
+
+  @with-variant(lists.matches)
+  list {}
+}
+
+export noMatches = frame : filtered {
+  doc: "No loaded titles match. Escape clears the query first. A second Escape leaves the field.",
+  left: 1240px,
+  top: 1050px,
+
+  footer {
+    filter {
+      field {
+        connections[0].target: filterOpen,
+        connections[0].label: "Escape",
+        contents: "releases"
+      }
+    }
+  }
+
+  @with-variant(lists.noMatches)
+  list {}
+}
+
+export viewMenu = frame : shell.sidebar {
+  doc: "The footer menu changes grouping, sort, visibility and filters. Status mode omits Grouping and Collapse All Projects.",
+  left: 1980px,
+  top: 1050px,
+  overrides: [
+    insert(popup, after = shell.sidebar.footer),
+    insert(choices, after = popup)
+  ],
+
+  footer {
+    filter {
+      fill[0].color: color.role.fill-secondary,
+
+      view {
+        glyph {
+          props: {open: .true}
+        }
+      }
+
+      field {
+        display: .visible
+      }
+    }
+  }
+
+  popup = frame : menus.view {
+    left: 14px,
+    top: 542px,
+    ignore-stack: .true,
+
+    grouping {
+      fill[0].color: color.role.fill-secondary
+    }
+  }
+
+  choices = frame : menus.grouping {
+    left: 234px,
+    top: 544px,
+    ignore-stack: .true,
+
+    updated {
+      connections[0].target: byUpdated
+    }
+
+    project {
+      connections[0].target: projects
+    }
+
+    none {
+      connections[0].target: flat
+    }
+  }
+}
+
+export compactMenu = frame : shell.sidebar {
+  doc: "With the window switch, the two top buttons become one menu below 242 px. Its two choices stay open when toggled.",
+  left: 2600px,
+  top: 1050px,
+  width: 240px,
+  overrides: [insert(popup, after = shell.sidebar.footer)],
+
+  head {
+    views {
+      display: .none
+    }
+
+    compact {
+      display: .visible
+    }
+  }
+
+  popup = frame : menus.compact {
+    left: 30px,
+    top: 43px,
+    ignore-stack: .true
+  }
+}
+
+export fitted = frame : shell.sidebar {
+  doc: "242 px, the narrowest width that keeps both buttons. They follow the switch with the same 4 px gap as the toggle, and end 10 px from the edge.",
+  left: 3220px,
+  top: 1050px,
+  width: 242px,
+
+  head {
+    views {
+      left: 174px,
+      right: .auto
+    }
+  }
+}
+
+export hover = frame : shell.sidebar {
+  doc: "Hover or keyboard focus replaces the age with one Actions button. Pin, Fork and Archive are in its menu.",
+  left: 0px,
+  top: 2100px,
+
+  list {
+    folders {
+      nyte {
+        active {
+          overrides: [insert(actions, after = rows.chat.time)],
+
+          time {
+            display: .none
+          }
+        }
+      }
+    }
+  }
+
+  actions = frame : rows.action {
+    left: .auto,
+    top: 3px,
+    right: 6px,
+    ignore-stack: .true,
+    connections[0].target: chatMenu
+  }
+}
+
+export chatMenu = frame : hover {
+  doc: "The chat is running, so Fork Chat is disabled. Right-clicking the row opens the same choices.",
+  left: 620px,
+  top: 2100px,
+  overrides: [insert(popup, after = shell.sidebar.footer)],
+
+  list {
+    folders {
+      nyte {
+        active {
+          actions {
+            connections[0].target: hover,
+            connections[0].label: "Escape"
+          }
+        }
+      }
+    }
+  }
+
+  popup = frame : menus.chat {
+    left: 34px,
+    top: 369px,
+    ignore-stack: .true,
+
+    rename {
+      connections[0].target: rename
+    }
+  }
+}
+
+export rename = frame : shell.sidebar {
+  doc: "Rename selects the title. Enter or blur saves it. Escape cancels and returns focus to the chat row.",
+  left: 1240px,
+  top: 2100px,
+
+  list {
+    folders {
+      nyte {
+        active {
+          fill[0].color: color.role.fill-tertiary,
+          overrides: [insert(field, after = rows.chat.lead)],
+
+          title {
+            display: .none
+          }
+
+          time {
+            display: .none
+          }
+        }
+      }
+    }
+  }
+
+  field = frame : fields.WideField {
+    meta: {actions: "chat-row.rename-field", surface: "desktop-shell/Chat row"},
+    props: {size: "md", value: "Fix reconnect backoff"},
+    pseudo-states: [.focus],
+    width: 192px,
+    height: 28px,
+    connections[0].label: "Escape",
+    connections[0].target: hover
+  }
+}
+
+export folderMenu = frame : shell.sidebar {
+  doc: "Right-click nyte to fold it or start a chat there. The only pinned folder cannot move up or down. Archiving all chats asks first.",
+  left: 1980px,
+  top: 2100px,
+  overrides: [insert(popup, after = shell.sidebar.footer)],
+
+  popup = frame : menus.folder {
+    left: 33px,
+    top: 287px,
+    ignore-stack: .true,
+
+    collapse {
+      connections[0].target: folded
+    }
+  }
+}
+
+export floating = frame {
+  doc: "The first 8 px reveal the hidden sidebar without resizing the chat. It floats below the titlebar with an 8 px inset.",
+  meta: {
+    actions: "frame.float-sidebar",
+    code: "apps/desktop/src/renderer/sidebar/rail.tsx#SidebarRail",
+    surface: "desktop-shell/Window frame"
+  },
+  left: 2600px,
+  top: 2100px,
+  width: 300px,
+  height: 800px,
+  fill: color.role.bg-chrome,
+  overflow: .clip,
+  children: [pane, head, overlay],
+
+  pane = frame {
+    left: 8px,
+    top: 8px,
+    width: 560px,
+    height: 784px,
+    fill: color.role.bg-base,
+    border: color.role.stroke-quaternary,
+    corner-radius: 10px
+  }
+
+  head = frame : shell.titlebar {
+    left: 0px,
+    top: 0px,
+
+    toggle {
+      connections[0].target: projects,
+
+      glyph {
+        props: {side: "left", size: "md", visible: .false}
+      }
+
+      dot {
+        display: .visible
+      }
+    }
+
+    views {
+      display: .none
+    }
+
+    apps {
+      display: .none
+    }
+  }
+
+  overlay = frame : shell.sidebar {
+    left: 8px,
+    top: 42px,
+    height: 750px,
+    corner-radius: 10px,
+    overflow: .clip,
+    border[0].color: color.role.stroke-tertiary,
+    border[0].position: .outside,
+    shadow[0].drop-shadow.blur-radius: 6px,
+    shadow[0].drop-shadow.color: oklch(0%, 0, 0deg, 3.5294%),
+    shadow[0].drop-shadow.offset: [0px, 0px],
+    shadow[0].drop-shadow.spread: 8px,
+    shadow[1].drop-shadow.blur-radius: 16px,
+    shadow[1].drop-shadow.color: oklch(0%, 0, 0deg, 3.9216%),
+    shadow[1].drop-shadow.offset: [0px, 24px],
+    shadow[1].drop-shadow.spread: 6px,
+
+    head {
+      display: .none
+    }
+  }
+}
+
+export minimum = frame : shell.sidebar {
+  doc: "Minimum width. The top menu ends at x 202 and loses 2 px. The pending question has 24 px left.",
+  left: 0px,
+  top: 3150px,
+  width: 200px,
+
+  head {
+    compact {
+      connections[0].target: compactMenu,
+      left: 174px,
+      right: .auto,
+      display: .visible
+    }
+
+    views {
+      display: .none
+    }
+  }
+
+  list {
+    folders {
+      nyte {
+        release {
+          detail {
+            meta: {full: "Publish 0.5.0?"},
+            contents: "P…"
+          }
+
+          title {
+            meta: {full: "Review the release approval flow for all workspaces"},
+            contents: "Review the r…"
+          }
+        }
+
+        unread {
+          title {
+            contents: "Review sidebar …"
+          }
+        }
+
+        active {
+          title {
+            contents: "Fix reconnect ba…"
+          }
+        }
+
+        draft {
+          title {
+            contents: "Audit keyboard f…"
+          }
+        }
+
+        failure {
+          detail {
+            contents: "Request fail…"
+          }
+        }
+
+        log {
+          title {
+            contents: "Update the cha…"
+          }
+        }
+      }
+
+      home {
+        plan {
+          title {
+            contents: "Plan the next s…"
+          }
+        }
+      }
+
+      bakery {
+        photos {
+          title {
+            contents: "Compress brea…"
+          }
+        }
+
+        orders {
+          title {
+            contents: "Order form valid…"
+          }
+        }
+      }
+    }
+  }
+}
+
+export longTitle = frame : shell.sidebar {
+  doc: "Default width. The long title takes 130 px and the question gets 34 px. Both truncate.",
+  left: 620px,
+  top: 3150px,
+
+  list {
+    folders {
+      nyte {
+        release {
+          title {
+            meta: {full: "Review the release approval flow for all workspaces"},
+            contents: "Review the release…"
+          }
+
+          detail {
+            meta: {full: "Publish 0.5.0?"},
+            contents: "Pu…"
+          }
+        }
+      }
+    }
+  }
+}
+
+export maximum = frame : shell.sidebar {
+  doc: "Maximum width. The same question still loses its version number. The status mark and age keep their size.",
+  left: 1240px,
+  top: 3150px,
+  width: 420px,
+
+  list {
+    folders {
+      nyte {
+        release {
+          title {
+            meta: {full: "Review the release approval flow for all workspaces"},
+            contents: "Review the release approval flow for all …"
+          }
+
+          detail {
+            meta: {full: "Publish 0.5.0?"},
+            contents: "Publish 0…"
+          }
+        }
+      }
+    }
+  }
+}
+
+export zoomedOut = frame : shell.sidebar {
+  doc: "60% zoom at 250 CSS px. The Mac button inset grows to 155 px. Home is entirely clipped, and only half of Status is clickable.",
+  left: 1980px,
+  top: 3150px,
+
+  head {
+    lights {
+      left: 30px,
+      top: 13.33px,
+      transform: [1.6667, 0, 0, 0, 1.6667, 0]
+    }
+
+    toggle {
+      left: 155px
+    }
+
+    apps {
+      left: 187px
+    }
+
+    views {
+      left: 236px,
+      right: .auto
+    }
+  }
+}
+
+export shortcut = frame : shell.sidebar {
+  doc: "The shortcut appears on hover or keyboard focus. The top Search action looks beyond the loaded rows.",
+  left: 2600px,
+  top: 3150px,
+
+  nav {
+    search {
+      fill[0].color: color.role.fill-tertiary,
+
+      title {
+        fill[0].color: color.role.content-primary
+      }
+
+      keys {
+        display: .visible
+      }
+    }
+  }
+}

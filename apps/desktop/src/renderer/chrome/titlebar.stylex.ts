@@ -26,6 +26,7 @@ export const titlebarStyles = create({
     flexShrink: 0,
     WebkitAppRegion: "no-drag",
   },
+  controlEnd: { gap: space.s1, marginInlineStart: "auto" },
   attention: {
     position: "absolute",
     insetBlockStart: space.s0_5,

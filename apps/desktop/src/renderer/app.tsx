@@ -29,7 +29,7 @@ import {
   taskStateForChat,
 } from "@nyte-ai/sdk/view";
 import { ManageProviders } from "./models/picker.tsx";
-import { useFooterIdentity } from "./sidebar/footer-identity.ts";
+import { sidebarHeadActions } from "./sidebar/head-actions.tsx";
 import { openSettings } from "./settings/open-settings.ts";
 import { focusedElement, keyOwner } from "./lib/focus-owner.ts";
 import { getShellBridge } from "./lib/shell-bridge.ts";
@@ -54,7 +54,6 @@ import { workspaceFile } from "./workbench/paths.ts";
 import { closeShownTab, holdsKeyboard } from "./workbench/slot-actions.ts";
 import { workbench } from "./workbench/store.ts";
 import { openCode } from "./editor/open-code.tsx";
-import { WindowSwitch } from "./shell/window-switch.tsx";
 import { BrowserWindow } from "./browser/browser-window.tsx";
 import { createDeskStore } from "./layout/desk-store.ts";
 import { findChatPane, listDraftPanes, MAX_CHAT_PANES } from "./shell/chat-layout.ts";
@@ -80,16 +79,11 @@ import { preferences as sidebarPreferences } from "./sidebar/sidebar-view.ts";
 import { preferences } from "./theme/appearance-store.ts";
 import { useNowMinute } from "./lib/use-now-minute.ts";
 import { usePersisted } from "./lib/persisted.ts";
-import { deferredComponent } from "./lib/deferred-component.ts";
 import { usePaneRows } from "./shell/pane-rows.ts";
 import { useMenuState } from "./lib/menu-state.ts";
 import "./shell/workbench-tabs.ts";
 import { WINDOW_COMMANDS } from "../shared/bridge-contract.ts";
 import { errorMessage } from "../shared/error-message.ts";
-
-const CustomizeSurface = deferredComponent(
-  async () => (await import("./customize/customize.tsx")).CustomizeSurface,
-);
 
 const styles = create({
   screen: { display: "contents" },
@@ -114,11 +108,6 @@ const orToast = (title: string, work: Promise<unknown>): void => {
 };
 
 const nextDeskId = (): string => crypto.randomUUID();
-
-interface CustomizeView {
-  readonly section: string | undefined;
-  readonly folder: string | undefined;
-}
 
 function setWindowTitle(title: string | undefined): void {
   const label = title?.trim();
@@ -245,7 +234,6 @@ export function App({
   const [openedChildren, setOpenedChildren] = useState<
     ReadonlyMap<IdChat, { readonly parent: IdChat; readonly row: ChatsRow | undefined }>
   >(() => new Map());
-  const [customize, setCustomize] = useState<CustomizeView | undefined>();
   const now = useNowMinute();
   const [archivedRevision, setArchivedRevision] = useState(0);
   const [deletingChatIds, setDeletingChatIds] = useState<ReadonlySet<IdChat>>(() => new Set());
@@ -294,21 +282,14 @@ export function App({
     paneRows.find((row) => row.id === chatId) ?? openedChildren.get(chatId)?.row;
 
   const focused = shown === undefined ? undefined : focusedPane(shown.layout).content;
-  const panesShown = customize === undefined;
-  const selectedChatId =
-    customize === undefined && focused?.kind === "chat" ? focused.chat : undefined;
-  const activeDraftId =
-    customize === undefined && focused?.kind === "draft" ? focused.draft : undefined;
+  const selectedChatId = focused?.kind === "chat" ? focused.chat : undefined;
+  const activeDraftId = focused?.kind === "draft" ? focused.draft : undefined;
   const draftFolder = folderOfDraft(activeDraftId);
   const activeChat = selectedChatId === undefined ? undefined : findRow(selectedChatId);
 
   const mac = getShellBridge().platform === "darwin";
-  const identity = useFooterIdentity(connection, workspaces.find((folder) => folder.git)?.path);
-
-  const showPanes = (): void => setCustomize(undefined);
 
   const dispatchLayout = (action: ChatLayoutAction): void => {
-    if (action.kind === "open") showPanes();
     layoutStore.dispatch(action);
   };
 
@@ -360,17 +341,6 @@ export function App({
     openChat(child);
   };
 
-  const openCustomize = (): void => {
-    const folder =
-      focused?.kind === "chat"
-        ? findRow(focused.chat)?.folder
-        : focused?.kind === "draft"
-          ? folderOfDraft(focused.draft)
-          : undefined;
-
-    setCustomize((current) => ({ section: current?.section, folder: folder ?? current?.folder }));
-  };
-
   const readArchivedAgain = (): void => setArchivedRevision((revision) => revision + 1);
 
   const markRead = (chat: IdChat, sequence: StoreSequence | undefined): void => {
@@ -394,7 +364,6 @@ export function App({
     },
     [
       selectedChatId ?? activeDraftId,
-      panesShown,
       workbenchOpen,
       ...chats.map(({ id, archived, pinned }) => `${id} ${String(archived)} ${String(pinned)}`),
     ].join(),
@@ -449,7 +418,7 @@ export function App({
   const splitPane = (action: "pane.split.right" | "pane.split.down"): void => {
     const current = layoutStore.getSnapshot();
 
-    if (panesShown && current.status === "ready") {
+    if (current.status === "ready") {
       chatPanes.current?.dispatch(action, focusedPane(current.shown.layout).id);
     }
   };
@@ -457,7 +426,7 @@ export function App({
   const changePanes = (action: ChatLayoutAction): void => {
     if (action.kind === "split") {
       splitPane(action.edge === "bottom" ? "pane.split.down" : "pane.split.right");
-    } else if (panesShown) dispatchLayout(action);
+    } else dispatchLayout(action);
   };
 
   const stepTo = (chatId: IdChat | undefined): void => {
@@ -487,9 +456,9 @@ export function App({
         splitPane("pane.split.down");
         break;
       case "close-pane":
-        if (panesShown && shownFolder !== undefined && holdsKeyboard()) {
+        if (shownFolder !== undefined && holdsKeyboard()) {
           closeShownTab(shownFolder);
-        } else if (panesShown) {
+        } else {
           layoutStore.dispatch((current) => ({
             kind: "close-pane",
             pane: focusedPane(current.layout).id,
@@ -548,7 +517,6 @@ export function App({
       shownFolder !== undefined &&
       workspaceFile(file, [shownFolder]) !== undefined
     ) {
-      showPanes();
       openFile(shownFolder, file);
 
       return;
@@ -576,7 +544,6 @@ export function App({
     off: paused
       ? [...WINDOW_COMMANDS, "new-chat", "open-folder", "search", "open-code"]
       : [
-          ...(panesShown ? [] : ["split-right", "split-down", "close-pane", "focus-composer"]),
           ...(selectedChatId === undefined ? ["archive-chat"] : []),
           ...(chats.length === 0 ? ["next-chat", "previous-chat"] : []),
           ...(needing.some((id) => id !== selectedChatId) ? [] : ["next-needing-you"]),
@@ -679,7 +646,6 @@ export function App({
       return;
     }
 
-    showPanes();
     layoutStore.dispatch((current) => ({
       kind: "drop-chat",
       chatId,
@@ -775,22 +741,21 @@ export function App({
   return (
     <ManageProviders value={() => openSettings("providers")}>
       <ShellLayout
-        cards={panesShown && shown !== undefined}
+        cards={shown !== undefined}
         sidebarOpen={sidebarOpen}
         sidebarWidth={sidebarWidth}
         onSidebarWidthChange={setSidebarWidth}
         onToggleSidebar={toggleSidebar}
         mac={mac}
         attention={needing.length > 0}
-        codeSwitch={
-          window.nyteCode === undefined ? undefined : (
-            <WindowSwitch
-              here="nyte"
-              mac={mac}
-              onSwitch={() => fire(openCode(codeFolder, () => pickHostFolder(connection)))}
-            />
-          )
-        }
+        sidebarActions={sidebarHeadActions({
+          needing: needing.length,
+          mac,
+          onSwitchToCode:
+            window.nyteCode === undefined
+              ? undefined
+              : () => fire(openCode(codeFolder, () => pickHostFolder(connection))),
+        })}
         banner={<ConnectionBanner connection={connection} />}
         about={aboutInfo}
         onCloseAbout={() => setAboutInfo(undefined)}
@@ -811,10 +776,8 @@ export function App({
               workspaces={workspacesFeed.status === "ready" ? workspaces : undefined}
               openFolder={folderKnown ? (activeChat?.project ?? shownFolder ?? null) : undefined}
               mac={mac}
-              customizeActive={customize !== undefined}
               onNewChat={startNewChat}
               onOpenSearch={() => setSearchOpen(true)}
-              onOpenCustomize={openCustomize}
               onOpenSettings={() => openSettings()}
               onOpenFolder={pickFolderForNext}
               onNewChatInFolder={(folder) => startNewChatIn(folder ?? undefined)}
@@ -853,92 +816,76 @@ export function App({
                   : undefined
               }
               onRenameChat={chatActions.onRenameChat}
-              onCheckForUpdates={() => fire(getShellBridge().checkForUpdates())}
-              onOpenExternal={(url) => fire(getShellBridge().openExternal(url))}
-              account={identity.account}
-              machineName={identity.machineName}
             />
           </nav>
         }
       >
         <div {...props(styles.screen)}>
-          {customize !== undefined ? (
-            <CustomizeSurface
-              connection={connection}
-              section={customize.section}
-              folder={customize.folder}
-              onSection={(section) =>
-                setCustomize((current) => ({ section, folder: current?.folder }))
-              }
-              onClose={() => setCustomize(undefined)}
-            />
-          ) : (
-            <WhenOpen connection={connection}>
-              {(open) => (
-                <ChatStage
-                  connection={connection}
-                  chatId={selectedChatId}
-                  fallbackFolder={selectedChatId === undefined ? draftFolder : activeChat?.folder}
-                  mac={mac}
-                  chatMinWidth={
-                    shown === undefined ? undefined : chatLayoutMinWidth(shown.layout, paneStyle)
-                  }
-                  screen={{
-                    modelsView,
-                    activityRecords,
-                    chats: paneRows,
-                    onOpenChat: openChild,
-                    onForked: openChat,
-                    disabled: !open,
-                  }}
-                >
-                  {shown !== undefined && (
-                    <ChatPanes
-                      key={shown.tabId}
-                      ref={chatPanes}
-                      layout={shown.layout}
-                      services={{
-                        connection,
-                        mac,
-                        disabled: !open,
-                        chats: paneRows,
-                        rowFor: findRow,
-                        blockedChatIds: blocked.blockedChatIds,
-                        chatActions,
-                        findParent: (chatId) =>
-                          openedChildren.get(chatId)?.parent ?? findRow(chatId)?.parent,
-                        onOpenParent: openChat,
-                        modelsView,
-                        activityRecords,
-                        workspaces,
-                        draftFolder: folderOfDraft,
-                        onLayoutAction: dispatchLayout,
-                        onSelectFolder: selectFolder,
-                        onPickFolder: (draft) => fire(pickFolder(draft)),
-                        onNewChat: startNewChatIn,
-                        onStartedChat: showStarted,
-                        onShowDraft: showDraft,
-                        onOpenChat: openChild,
-                        onForked: openChat,
-                        onMarkRead: markRead,
-                        onOpenInNewWindow: (pane) => {
-                          fire(
-                            getShellBridge().newWindow(
-                              windowUrl(
-                                window.location.href,
-                                pane.content.kind === "chat" ? pane.content.chat : undefined,
-                              ),
+          <WhenOpen connection={connection}>
+            {(open) => (
+              <ChatStage
+                connection={connection}
+                chatId={selectedChatId}
+                fallbackFolder={selectedChatId === undefined ? draftFolder : activeChat?.folder}
+                mac={mac}
+                chatMinWidth={
+                  shown === undefined ? undefined : chatLayoutMinWidth(shown.layout, paneStyle)
+                }
+                screen={{
+                  modelsView,
+                  activityRecords,
+                  chats: paneRows,
+                  onOpenChat: openChild,
+                  onForked: openChat,
+                  disabled: !open,
+                }}
+              >
+                {shown !== undefined && (
+                  <ChatPanes
+                    key={shown.tabId}
+                    ref={chatPanes}
+                    layout={shown.layout}
+                    services={{
+                      connection,
+                      mac,
+                      disabled: !open,
+                      chats: paneRows,
+                      rowFor: findRow,
+                      blockedChatIds: blocked.blockedChatIds,
+                      chatActions,
+                      findParent: (chatId) =>
+                        openedChildren.get(chatId)?.parent ?? findRow(chatId)?.parent,
+                      onOpenParent: openChat,
+                      modelsView,
+                      activityRecords,
+                      workspaces,
+                      draftFolder: folderOfDraft,
+                      onLayoutAction: dispatchLayout,
+                      onSelectFolder: selectFolder,
+                      onPickFolder: (draft) => fire(pickFolder(draft)),
+                      onNewChat: startNewChatIn,
+                      onStartedChat: showStarted,
+                      onShowDraft: showDraft,
+                      onOpenChat: openChild,
+                      onForked: openChat,
+                      onMarkRead: markRead,
+                      onOpenInNewWindow: (pane) => {
+                        fire(
+                          getShellBridge().newWindow(
+                            windowUrl(
+                              window.location.href,
+                              pane.content.kind === "chat" ? pane.content.chat : undefined,
                             ),
-                          );
-                          dispatchLayout({ kind: "detach-pane", pane: pane.id });
-                        },
-                      }}
-                    />
-                  )}
-                </ChatStage>
-              )}
-            </WhenOpen>
-          )}
+                          ),
+                        );
+                        dispatchLayout({ kind: "detach-pane", pane: pane.id });
+                      },
+                    }}
+                  />
+                )}
+              </ChatStage>
+            )}
+          </WhenOpen>
         </div>
       </ShellLayout>
       <TrustDialogHost />
@@ -968,7 +915,6 @@ export function App({
         onNewChat={startNewChat}
         onOpenFolder={pickFolderForNext}
         onOpenSettings={openSettings}
-        onOpenCustomize={openCustomize}
         findChats={async (query) => {
           const [open, archived] = await Promise.all([
             connection.call("chats.list", { query }),

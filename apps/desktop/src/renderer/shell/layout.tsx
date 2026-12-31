@@ -14,6 +14,7 @@ import { shellLayoutStyles as styles } from "../chrome/window.stylex.ts";
 import { cardSurface } from "../chrome/pane-chrome.tsx";
 import { titlebarStyles } from "../chrome/titlebar.stylex.ts";
 import { SidebarHead, WindowHead } from "../chrome/titlebar.tsx";
+import type { SidebarHeadActions } from "../chrome/titlebar.tsx";
 import { WindowShell } from "../chrome/window-shell.tsx";
 
 export const SIDEBAR_DEFAULT_WIDTH = 250;
@@ -43,7 +44,7 @@ export interface ShellLayoutProps {
   readonly onToggleSidebar: () => void;
   readonly onSidebarWidthChange: (width: number) => void;
   readonly mac: boolean;
-  readonly codeSwitch?: ReactNode;
+  readonly sidebarActions?: SidebarHeadActions;
   readonly attention?: boolean;
   readonly cards?: boolean;
   readonly sidebar: ReactNode;
@@ -63,7 +64,7 @@ export function ShellLayout({
   onSidebarWidthChange,
   onToggleSidebar,
   mac,
-  codeSwitch,
+  sidebarActions,
   attention = false,
   cards = false,
   sidebar,
@@ -89,9 +90,7 @@ export function ShellLayout({
               !active && titlebarStyles.windowInactive,
             )}
           >
-            <SidebarHead open={sidebarOpen} width={width}>
-              {codeSwitch}
-            </SidebarHead>
+            <SidebarHead open={sidebarOpen} width={width} end={sidebarActions} />
             <div {...props(styles.railSeat)}>
               <div {...props(styles.railClip)}>
                 <SidebarRail open={sidebarOpen} width={width}>

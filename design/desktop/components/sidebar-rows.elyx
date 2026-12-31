@@ -1,0 +1,458 @@
+import "@nds/components/controls.tsx" as nds
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "@nds/tokens/type.elyx" as typeKit
+
+export label = text {
+  left: 0px,
+  top: 0px,
+  fill: color.role.content-secondary,
+  contents: "New Chat",
+  font-size: typeKit.font-size.text-base,
+  font-family: typeKit.family.sans,
+  font-style: "Regular",
+  line-height: typeKit.leading.text-base
+}
+
+export small = text : label {
+  left: 0px,
+  top: 80px,
+  contents: "Pinned",
+  font-size: typeKit.font-size.text-sm,
+  line-height: typeKit.leading.text-sm,
+  fill[0].color: color.role.content-tertiary
+}
+
+export age = text : label {
+  left: 0px,
+  top: 160px,
+  contents: "2m",
+  font-size: typeKit.font-size.text-xs,
+  line-height: typeKit.leading.text-xs
+}
+
+@variants(folder, status, day)
+export heading = frame {
+  doc: "Every group label in the list, by project or by status.",
+  left: 0px,
+  top: 240px,
+  width: 230px,
+  height: 32px,
+  layout: {stack: {align-items: .center, item-gap: geo.space.s1}},
+  padding: [geo.space.s3, geo.size.row-padding-inline-lg, geo.space.s1],
+  children: [name, pin, count],
+
+  name = text : small {
+    font-style: typeKit.weight.semibold
+  }
+
+  pin = frame : nds.Icon {
+    props: {color: color.role.content-tertiary, name: "pin", size: "xs"},
+    display: .none
+  }
+
+  count = text : small {
+    display: .none,
+    contents: "2"
+  }
+}
+
+export folder = frame : heading {
+  meta: {
+    actions: "folder-row.menu",
+    code: "apps/desktop/src/renderer/sidebar/lists.tsx#WorkspaceGroup",
+    surface: "desktop-shell/Folder row"
+  },
+  left: 0px,
+  top: 320px,
+
+  name {
+    contents: "nyte"
+  }
+}
+
+export status = frame : heading {
+  left: 0px,
+  top: 400px,
+  height: geo.size.control-height-sm,
+  padding-top: 0px,
+  padding-left: geo.size.row-padding-inline-lg,
+  padding-bottom: 0px,
+  padding-right: geo.size.row-padding-inline-lg,
+  layout.stack.item-gap: geo.space.s1-5,
+
+  name {
+    contents: "Needs You"
+  }
+
+  count {
+    display: .visible
+  }
+}
+
+export day = frame : heading {
+  left: 320px,
+  top: 560px,
+  height: geo.size.control-height-sm,
+  padding-top: 0px,
+  padding-left: geo.size.row-padding-inline-lg,
+  padding-bottom: 0px,
+  padding-right: geo.size.row-padding-inline-lg,
+
+  name {
+    contents: "Today"
+  }
+}
+
+@variants(
+  draftMark,
+  workingMark,
+  waitingMark,
+  unreadMark,
+  failedMark,
+  stoppedMark
+)
+export mark = frame {
+  doc: "The slot before every chat title. It holds the chat's status, or stays empty, so every title starts at the same x.",
+  left: 320px,
+  top: 0px,
+  width: 20px,
+  height: 20px,
+  layout: {stack: {justify-content: .center, align-items: .center}}
+}
+
+export draftMark = frame : mark {
+  left: 360px,
+  top: 0px,
+  overrides: [insert(ring, after = .nil)],
+
+  ring = frame {
+    width: 8px,
+    height: 8px,
+    border: color.role.content-secondary,
+    corner-radius: geo.radius.pill
+  }
+}
+
+export workingMark = frame : mark {
+  left: 400px,
+  top: 0px,
+  overrides: [insert(spinner, after = .nil)],
+
+  spinner = frame : nds.Spinner {
+    props: {color: color.intent-primary.content-secondary},
+    width: 16px,
+    height: 16px
+  }
+}
+
+export waitingMark = frame : mark {
+  left: 440px,
+  top: 0px,
+  overrides: [insert(glyph, after = .nil)],
+
+  glyph = frame : nds.FilledIcon {
+    props: {
+      color: color.intent-warning.content-secondary,
+      name: "bubble-question",
+      size: "sm"
+    }
+  }
+}
+
+export unreadMark = frame : mark {
+  left: 480px,
+  top: 0px,
+  overrides: [insert(dot, after = .nil)],
+
+  dot = frame {
+    width: 8px,
+    height: 8px,
+    fill: color.intent-primary.content-accent,
+    corner-radius: geo.radius.pill
+  }
+}
+
+export failedMark = frame : mark {
+  left: 520px,
+  top: 0px,
+  overrides: [insert(glyph, after = .nil)],
+
+  glyph = frame : nds.FilledIcon {
+    props: {
+      color: color.intent-danger.content-secondary,
+      name: "warning",
+      size: "sm"
+    }
+  }
+}
+
+export stoppedMark = frame : mark {
+  left: 560px,
+  top: 0px,
+  overrides: [insert(glyph, after = .nil)],
+
+  glyph = frame : nds.Icon {
+    props: {color: color.role.content-tertiary, name: "circle-ban", size: "sm"}
+  }
+}
+
+@variants(draft, working, waiting, unread, stopped)
+export chat = frame {
+  doc: "A chat row: the status slot, the title, an optional detail and the age. The slot stays when it is empty.",
+  meta: {
+    actions: "chat-row.open chat-row.open-beside chat-row.warm chat-row.rename-start chat-row.drag chat-row.menu",
+    code: "apps/desktop/src/renderer/sidebar/sidebar.tsx#ChatRow",
+    surface: "desktop-shell/Chat row"
+  },
+  left: 0px,
+  top: 480px,
+  width: 230px,
+  height: 30px,
+  layout: {stack: {align-items: .center, item-gap: geo.size.row-gap}},
+  corner-radius: geo.radius.control,
+  overflow: .clip,
+  padding: [0px, geo.size.row-padding-inline-lg],
+  children: [lead, title, detail, time],
+
+  lead = frame : mark {}
+
+  title = text : label {
+    contents: "Release checklist",
+    letter-spacing: 0.5%
+  }
+
+  detail = text : label {
+    display: .none,
+    contents: "Detail",
+    fill[0].color: color.role.content-tertiary
+  }
+
+  time = text : age {
+    doc: "Pinned to the right padding. Hover actions take its place.",
+    left: .auto,
+    top: geo.space.s2,
+    right: geo.size.row-padding-inline-lg,
+    ignore-stack: .true,
+    contents: "2d"
+  }
+}
+
+export draft = frame : chat {
+  meta: {
+    actions: "draft-row.open",
+    code: "apps/desktop/src/renderer/sidebar/sidebar.tsx#DraftRow",
+    surface: "desktop-shell/Draft row"
+  },
+  left: 0px,
+  top: 560px,
+
+  time {
+    contents: "now"
+  }
+
+  title {
+    contents: "Audit keyboard focus"
+  }
+
+  @with-variant(draftMark)
+  lead {}
+}
+
+@variants(current)
+export working = frame : chat {
+  left: 0px,
+  top: 640px,
+
+  time {
+    contents: "41m"
+  }
+
+  title {
+    contents: "Order form validation"
+  }
+
+  @with-variant(workingMark)
+  lead {}
+}
+
+export current = frame : working {
+  left: 0px,
+  top: 720px,
+  fill[0].color: color.role.fill-secondary,
+
+  time {
+    fill[0].color: color.role.content-tertiary,
+    contents: "2m"
+  }
+
+  title {
+    fill[0].color: color.role.content-primary,
+    contents: "Fix reconnect backoff"
+  }
+}
+
+@variants(failed)
+export waiting = frame : chat {
+  left: 0px,
+  top: 800px,
+
+  detail {
+    fill[0].color: color.role.content-accent,
+    contents: "Publish 0.5.0?",
+    display: .visible
+  }
+
+  time {
+    contents: "7m"
+  }
+
+  title {
+    contents: "Release"
+  }
+
+  @with-variant(waitingMark)
+  lead {}
+}
+
+export unread = frame : chat {
+  left: 0px,
+  top: 880px,
+
+  time {
+    contents: "14m"
+  }
+
+  title {
+    contents: "Review sidebar spacing"
+  }
+
+  @with-variant(unreadMark)
+  lead {}
+}
+
+export failed = frame : waiting {
+  left: 0px,
+  top: 960px,
+
+  detail {
+    fill[0].color: color.intent-danger.content-accent,
+    contents: "Request failed."
+  }
+
+  time {
+    contents: "28m"
+  }
+
+  title {
+    contents: "CI"
+  }
+
+  @with-variant(failedMark)
+  lead {}
+}
+
+export stopped = frame : chat {
+  left: 0px,
+  top: 1040px,
+
+  time {
+    contents: "3d"
+  }
+
+  title {
+    contents: "Menu updates"
+  }
+
+  @with-variant(stoppedMark)
+  lead {}
+}
+
+export showMore = frame : chat {
+  meta: {actions: "list.show-more", surface: "desktop-shell/Sidebar chat list"},
+  left: 0px,
+  top: 1120px,
+  height: geo.size.row-height-md,
+
+  time {
+    display: .none
+  }
+
+  title {
+    contents: "Show 2 More"
+  }
+}
+
+export homeChat = frame : chat {
+  left: 320px,
+  top: 80px,
+
+  title {
+    contents: "Plan the next sprint"
+  }
+
+  time {
+    contents: "1d"
+  }
+}
+
+export changelog = frame : chat {
+  left: 320px,
+  top: 160px,
+
+  title {
+    contents: "Update the changelog"
+  }
+
+  time {
+    contents: "1h"
+  }
+}
+
+export photos = frame : chat {
+  left: 320px,
+  top: 240px,
+
+  title {
+    contents: "Compress bread photos"
+  }
+}
+
+export releaseNotes = frame : chat {
+  left: 320px,
+  top: 320px,
+
+  title {
+    contents: "Release notes"
+  }
+
+  time {
+    contents: "2h"
+  }
+}
+
+export groupChat = frame : chat {
+  left: 320px,
+  top: 400px,
+
+  title {
+    contents: "Group by status"
+  }
+
+  time {
+    contents: "3h"
+  }
+}
+
+export action = frame : nds.IconButton {
+  meta: {actions: "chat-row.actions", surface: "desktop-shell/Chat row"},
+  props: {
+    icon: "more-horizontal",
+    label: "Actions for Fix reconnect backoff",
+    size: "sm"
+  },
+  left: 320px,
+  top: 480px,
+  width: 24px,
+  height: 24px
+}

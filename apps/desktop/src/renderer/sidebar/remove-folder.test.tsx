@@ -26,8 +26,6 @@ const HANDLERS = {
   onArchiveChat: vi.fn(),
   onDeleteChat: vi.fn(),
   onRenameChat: vi.fn(),
-  onCheckForUpdates: vi.fn(),
-  onOpenExternal: vi.fn(),
 };
 
 const onRemoveWorkspace = vi.fn<(workspace: IdWorkspace) => Promise<"ok" | "busy">>();
@@ -99,7 +97,7 @@ async function click(target: HTMLElement): Promise<void> {
 
 async function chooseRemove(): Promise<void> {
   act(() => {
-    find("button", "nyte").dispatchEvent(
+    find('[data-list-header=""]', "nyte").dispatchEvent(
       new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }),
     );
   });

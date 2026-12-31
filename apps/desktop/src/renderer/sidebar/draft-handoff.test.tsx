@@ -213,6 +213,21 @@ async function press(selector: string, text = ""): Promise<void> {
   await settle();
 }
 
+async function newChatIn(folder: string): Promise<void> {
+  const label = [...document.querySelectorAll<HTMLElement>('[data-list-header=""]')].find(
+    (each) => each.textContent === folder,
+  );
+
+  if (label === undefined) throw new Error(`no folder ${folder}`);
+  act(() => {
+    label.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 9, clientY: 9 }),
+    );
+  });
+  await settle();
+  await press('[role="menuitem"]', "New Chat");
+}
+
 async function writeDraft(text: string): Promise<void> {
   const paragraph = document.querySelector('form[data-composer-frame="new-chat"] p');
 
@@ -227,9 +242,9 @@ async function writeDraft(text: string): Promise<void> {
 test("a draft goes to the project it was written for after another New Chat in another project", async () => {
   const server = fakeServer([], PROJECTS);
   await open(server.connection);
-  await press('[aria-label="New Chat in alpha"]');
+  await newChatIn("alpha");
   await writeDraft("Fix alpha");
-  await press('[aria-label="New Chat in beta"]');
+  await newChatIn("beta");
   await writeDraft("Fix beta");
 
   const listing = document.querySelector("aside")?.textContent ?? "";
@@ -248,7 +263,7 @@ test("a draft goes to the project it was written for after another New Chat in a
 test("a chat that has started leaves the one opened meanwhile in its pane", async () => {
   const server = fakeServer([READ], PROJECTS);
   await open(server.connection);
-  await press('[aria-label="New Chat in alpha"]');
+  await newChatIn("alpha");
   await writeDraft("Fix alpha");
   await press('[data-testid="send-button"]');
   await press('[data-testid="chat-row"] [data-slot="row-primary"]', READ.title);

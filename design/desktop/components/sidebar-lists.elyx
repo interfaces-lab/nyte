@@ -1,0 +1,556 @@
+import "@nds/components/controls.tsx" as nds
+import "@nds/tokens/color.elyx" as color
+import "@nds/tokens/size.elyx" as geo
+import "./sidebar-rows.elyx" as rows
+
+export pinned = frame {
+  left: 0px,
+  top: 0px,
+  width: 230px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+  children: [header, checklist],
+
+  header = frame : rows.heading {
+    width: 100%
+  }
+
+  checklist = frame : rows.chat {
+    width: 100%
+  }
+}
+
+export home = frame {
+  left: 0px,
+  top: 140px,
+  width: 230px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+  children: [header, plan],
+
+  header = frame : rows.folder {
+    width: 100%,
+
+    name {
+      contents: "Home"
+    }
+  }
+
+  plan = frame : rows.homeChat {
+    width: 100%
+  }
+}
+
+export nyte = frame {
+  left: 0px,
+  top: 280px,
+  width: 230px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+  children: [header, draft, active, release, unread, failure, log, more],
+
+  header = frame : rows.folder {
+    width: 100%,
+
+    pin {
+      display: .visible
+    }
+  }
+
+  draft = frame : rows.draft {
+    width: 100%
+  }
+
+  active = frame : rows.current {
+    width: 100%
+  }
+
+  release = frame : rows.waiting {
+    width: 100%
+  }
+
+  unread = frame : rows.unread {
+    width: 100%
+  }
+
+  failure = frame : rows.failed {
+    width: 100%
+  }
+
+  log = frame : rows.changelog {
+    width: 100%
+  }
+
+  more = frame : rows.showMore {
+    width: 100%
+  }
+}
+
+export bakery = frame {
+  left: 0px,
+  top: 630px,
+  width: 230px,
+  layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+  children: [header, orders, photos, menu],
+
+  header = frame : rows.folder {
+    width: 100%,
+
+    name {
+      contents: "bakery-site"
+    }
+  }
+
+  orders = frame : rows.working {
+    width: 100%
+  }
+
+  photos = frame : rows.photos {
+    width: 100%
+  }
+
+  menu = frame : rows.stopped {
+    width: 100%
+  }
+}
+
+@variants(byStatus, flat, byUpdated, matches, noMatches)
+export byProject = frame {
+  meta: {
+    code: "apps/desktop/src/renderer/sidebar/chats-section.tsx#ChatsSection",
+    surface: "desktop-shell/Sidebar chat list"
+  },
+  left: 340px,
+  top: 0px,
+  width: 250px,
+  layout: {stack: {direction: .column}},
+  padding: [0px, geo.space.s2-5],
+  children: [pinned, folders],
+
+  pinned = frame : ::pinned {
+    width: 100%
+  }
+
+  folders = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+    children: [home, nyte, bakery],
+
+    home = frame : ::home {
+      width: 100%
+    }
+
+    nyte = frame : ::nyte {
+      width: 100%
+    }
+
+    bakery = frame : ::bakery {
+      width: 100%
+    }
+  }
+}
+
+export byStatus = frame : byProject {
+  left: 720px,
+  top: 0px,
+  layout.stack.item-gap: geo.space.s2,
+  overrides: [
+    insert(draft, after = .nil),
+    insert(needs, after = draft),
+    insert(working, after = needs),
+    insert(stopped, after = working),
+    remove(byProject.folders),
+    remove(byProject.pinned)
+  ],
+
+  draft = frame : rows.draft {
+    width: 100%
+  }
+
+  needs = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+    children: [heading, release, unread],
+
+    heading = frame : rows.status {
+      width: 100%
+    }
+
+    release = frame : rows.waiting {
+      width: 100%,
+
+      detail {
+        subrange[0].range: [0, 4],
+        subrange[0].fill[0].color: color.role.content-secondary,
+        contents: "nyte · Publish 0.5…"
+      }
+
+      title {
+        contents: "Relea…"
+      }
+    }
+
+    unread = frame : rows.unread {
+      width: 100%,
+
+      detail {
+        subrange[0].fill[0].color: color.role.content-secondary,
+        subrange[0].range: [0, 4],
+        display: .visible,
+        contents: "nyte · …"
+      }
+
+      title {
+        contents: "Review sidebar…"
+      }
+    }
+  }
+
+  working = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+    children: [heading, active, orders],
+
+    heading = frame : rows.status {
+      width: 100%,
+
+      name {
+        contents: "Working"
+      }
+    }
+
+    active = frame : rows.current {
+      width: 100%,
+
+      detail {
+        subrange[0].fill[0].color: color.role.content-secondary,
+        subrange[0].range: [0, 4],
+        display: .visible,
+        contents: "nyte · W…"
+      }
+
+      title {
+        contents: "Fix reconnect…"
+      }
+    }
+
+    orders = frame : rows.working {
+      width: 100%,
+
+      detail {
+        fill[0].color: color.role.content-secondary,
+        display: .visible,
+        contents: "bakery-sit…"
+      }
+
+      title {
+        contents: "Order for…"
+      }
+    }
+  }
+
+  stopped = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+    children: [heading, failure, menu],
+
+    heading = frame : rows.status {
+      width: 100%,
+
+      name {
+        contents: "Stopped"
+      }
+    }
+
+    failure = frame : rows.failed {
+      width: 100%,
+
+      detail {
+        subrange[0].range: [0, 4],
+        subrange[0].fill[0].color: color.role.content-secondary,
+        subrange[1].range: [4, 7],
+        subrange[1].fill[0].color: color.role.content-tertiary,
+        contents: "nyte · Request failed."
+      }
+    }
+
+    menu = frame : rows.stopped {
+      width: 100%,
+
+      detail {
+        fill[0].color: color.role.content-secondary,
+        subrange[0].fill[0].color: color.role.content-tertiary,
+        subrange[0].range: [11, 15],
+        display: .visible,
+        contents: "bakery-site · …"
+      }
+
+      title {
+        contents: "Menu up…"
+      }
+    }
+  }
+}
+
+export settled = frame {
+  meta: {
+    actions: "settled.toggle",
+    code: "apps/desktop/src/renderer/sidebar/lists.tsx#SettledSection",
+    surface: "desktop-shell/Settled section"
+  },
+  left: 720px,
+  top: 420px,
+  width: 250px,
+  layout: {stack: {direction: .column}},
+  border: {color: color.role.stroke-quaternary, sides: .top},
+  padding: [geo.space.s1, geo.space.s2-5, 0px],
+  children: [header, items],
+
+  header = frame {
+    width: 100%,
+    height: 30px,
+    layout: {stack: {align-items: .center, item-gap: geo.size.row-gap}},
+    padding: [0px, geo.size.row-padding-inline-lg],
+    children: [chevron, title, count],
+
+    chevron = frame {
+      width: 20px,
+      height: 20px,
+      layout: {stack: {justify-content: .center, align-items: .center}},
+      children: glyph,
+
+      glyph = frame : nds.Icon {
+        props: {
+          color: color.role.content-secondary,
+          name: "chevron-right",
+          size: "xs"
+        }
+      }
+    }
+
+    title = text : rows.label {
+      contents: "Settled"
+    }
+
+    count = text : rows.age {
+      contents: "6",
+      fill[0].color: color.role.content-tertiary
+    }
+  }
+
+  items = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: geo.space.s0-5}},
+    children: [checklist, log, notes, grouped, plan, photos],
+
+    checklist = frame : rows.chat {
+      width: 100%
+    }
+
+    log = frame : rows.changelog {
+      width: 100%
+    }
+
+    notes = frame : rows.releaseNotes {
+      width: 100%
+    }
+
+    grouped = frame : rows.groupChat {
+      width: 100%
+    }
+
+    plan = frame : rows.homeChat {
+      width: 100%
+    }
+
+    photos = frame : rows.photos {
+      width: 100%
+    }
+  }
+}
+
+export flat = frame : byProject {
+  left: 1100px,
+  top: 0px,
+  layout.stack.item-gap: geo.space.s0-5,
+  overrides: [
+    insert(draft, after = .nil),
+    insert(checklist, after = draft),
+    insert(active, after = checklist),
+    insert(release, after = active),
+    insert(unread, after = release),
+    insert(failure, after = unread),
+    insert(orders, after = failure),
+    insert(log, after = orders),
+    insert(notes, after = log),
+    insert(grouped, after = notes),
+    insert(more, after = grouped),
+    remove(byProject.folders),
+    remove(byProject.pinned)
+  ],
+
+  draft = frame : rows.draft {
+    width: 100%
+  }
+
+  checklist = frame : rows.chat {
+    width: 100%
+  }
+
+  active = frame : rows.current {
+    width: 100%
+  }
+
+  release = frame : rows.waiting {
+    width: 100%
+  }
+
+  unread = frame : rows.unread {
+    width: 100%
+  }
+
+  failure = frame : rows.failed {
+    width: 100%
+  }
+
+  orders = frame : rows.working {
+    width: 100%
+  }
+
+  log = frame : rows.changelog {
+    width: 100%
+  }
+
+  notes = frame : rows.releaseNotes {
+    width: 100%
+  }
+
+  grouped = frame : rows.groupChat {
+    width: 100%
+  }
+
+  more = frame : rows.showMore {
+    width: 100%,
+
+    title {
+      contents: "Show 3 More"
+    }
+  }
+}
+
+export byUpdated = frame : byProject {
+  left: 1480px,
+  top: 0px,
+
+  folders {
+    home {
+      overrides: [insert(yesterday, after = home.header)]
+    }
+
+    nyte {
+      overrides: [insert(today, after = nyte.draft)]
+    }
+
+    bakery {
+      overrides: [
+        insert(bakeryToday, after = bakery.header),
+        insert(week, after = bakery.orders)
+      ]
+    }
+  }
+
+  yesterday = frame : rows.day {
+    width: 100%,
+
+    name {
+      contents: "Yesterday"
+    }
+  }
+
+  today = frame : rows.day {
+    width: 100%
+  }
+
+  bakeryToday = frame : rows.day {
+    width: 100%
+  }
+
+  week = frame : rows.day {
+    width: 100%,
+
+    name {
+      contents: "Last 7 Days"
+    }
+  }
+}
+
+export matches = frame : byProject {
+  left: 1100px,
+  top: 450px,
+
+  folders {
+    home {
+      display: .none
+    }
+
+    bakery {
+      display: .none
+    }
+
+    nyte {
+      overrides: [insert(notes, after = nyte.release)],
+
+      draft {
+        display: .none
+      }
+
+      active {
+        display: .none
+      }
+
+      unread {
+        display: .none
+      }
+
+      failure {
+        display: .none
+      }
+
+      log {
+        display: .none
+      }
+
+      more {
+        display: .none
+      }
+    }
+  }
+
+  notes = frame : rows.releaseNotes {
+    width: 100%
+  }
+}
+
+export noMatches = frame : byProject {
+  left: 1100px,
+  top: 700px,
+  overrides: [
+    insert(empty, after = .nil),
+    remove(byProject.folders),
+    remove(byProject.pinned)
+  ],
+
+  empty = frame : rows.chat {
+    meta: {surface: "desktop-shell/Sidebar chat list"},
+    width: 100%,
+
+    lead {
+      display: .none
+    }
+
+    time {
+      display: .none
+    }
+
+    title {
+      contents: "No chats match"
+    }
+  }
+}

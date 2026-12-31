@@ -1,6 +1,5 @@
 import type { ChatsRow } from "@nyte-ai/sdk/server";
 import { Collapsible } from "@nyte-ai/ui/collapsible";
-import { Button } from "@nyte-ai/ui/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@nyte-ai/ui/context-menu";
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input } from "@nyte-ai/ui/input";
@@ -11,7 +10,7 @@ import { focus } from "@nyte-ai/ui/styles/a11y.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { preferences } from "./sidebar-view.ts";
 import { composes } from "../lib/composing.ts";
@@ -72,7 +71,7 @@ export function ArchivedFailure({ onRetry }: { readonly onRetry: () => void }): 
       <div role="status" {...props(text.base, styles.quiet)}>
         Couldn't load archived chats
       </div>
-      <Row interactive xstyle={styles.showMore}>
+      <Row interactive xstyle={[text.base, styles.showMore]}>
         <Row.Primary onClick={onRetry}>Try Again</Row.Primary>
       </Row>
     </>
@@ -98,7 +97,7 @@ function EmptyList({
             : "No chats yet"}
       </div>
       {filtered && (
-        <Row interactive xstyle={styles.showMore}>
+        <Row interactive xstyle={[text.base, styles.showMore]}>
           <Row.Primary onClick={() => preferences.sidebarView.set(clearSessionFilters(view))}>
             Clear Filters
           </Row.Primary>
@@ -118,7 +117,7 @@ function ShowMore({
   readonly onClick: () => void;
 }): ReactElement {
   return (
-    <Row interactive xstyle={styles.showMore}>
+    <Row interactive xstyle={[text.base, styles.showMore]}>
       <Row.Primary aria-expanded={false} aria-controls={listId} onClick={onClick}>
         {count === undefined ? "Show More" : `Show ${count} More`}
       </Row.Primary>
@@ -242,12 +241,8 @@ export function StatusList({ listId }: { readonly listId: string }): ReactElemen
   });
 
   return (
-    <div id={listId} {...props(styles.statusGroups)}>
-      {drafts.length > 0 && (
-        <div {...props(styles.section)}>
-          <Drafts drafts={drafts} activeDraftId={activeDraftId} />
-        </div>
-      )}
+    <div id={listId} {...props(styles.section)}>
+      <Drafts drafts={drafts} activeDraftId={activeDraftId} />
       {groups.length === 0 &&
         drafts.length === 0 &&
         (hasSessionFilters(view) && rows.length === 0 ? (
@@ -259,8 +254,8 @@ export function StatusList({ listId }: { readonly listId: string }): ReactElemen
         ))}
       {groups.map(({ status, members }) => (
         <section key={status} aria-label={STATUS_LABELS[status]} {...props(styles.section)}>
-          <div {...props(text.xs, styles.statusLabel)}>
-            {STATUS_LABELS[status]}
+          <div {...props(text.sm, styles.sectionHeader)}>
+            <span {...props(truncate, styles.sectionLabel)}>{STATUS_LABELS[status]}</span>
             <span {...props(styles.count)}>{members.length}</span>
           </div>
           <ListedRows rows={members} projects />
@@ -450,7 +445,7 @@ export function PinnedSection(): ReactElement | null {
 
   return (
     <section aria-label="Pinned" {...props(styles.section)}>
-      <div {...props(styles.sectionHeader, styles.sectionTitle)}>
+      <div {...props(text.sm, styles.sectionHeader)}>
         <span {...props(truncate, styles.sectionLabel)}>Pinned</span>
       </div>
       <ListedRows rows={rows} />
@@ -466,7 +461,8 @@ export interface WorkspaceArrange {
   readonly onMoveDown: (() => void) | undefined;
 }
 
-export function WorkspaceRow({
+/** A folder's label over its chats, with the folder's menu on right click. */
+export function WorkspaceGroup({
   name,
   path,
   available,
@@ -499,8 +495,6 @@ export function WorkspaceRow({
 }): ReactElement {
   const [draftName, setDraftName] = useState<string | undefined>(undefined);
   const confirmRemove = usePersisted(confirmations.removeFolder);
-  const returnFocusRef = useRef<HTMLButtonElement>(null);
-  const contentId = useId();
 
   const commitRename = (): void => {
     if (draftName === undefined) return;
@@ -511,6 +505,10 @@ export function WorkspaceRow({
 
   const menuItems = (
     <>
+      <MenuItem icon={expanded ? "collapse" : "expand"} onClick={() => onExpandedChange(!expanded)}>
+        {expanded ? "Collapse Folder" : "Expand Folder"}
+      </MenuItem>
+      <MenuSeparator />
       <MenuItem
         icon="new-chat-folder"
         disabled={onNewChat === undefined}
@@ -569,93 +567,53 @@ export function WorkspaceRow({
     </>
   );
 
-  const row =
-    draftName !== undefined ? (
-      <Row xstyle={[styles.rowSurface, styles.renameRow]}>
-        <Row.Leading xstyle={styles.rowIcon}>
-          <Icon name="folder" size="sm" />
-        </Row.Leading>
-        <Row.Label>
-          <Input
-            aria-label={`Rename ${name}`}
-            autoFocus
-            xstyle={styles.renameInput}
-            value={draftName}
-            onFocus={(event) => event.currentTarget.select()}
-            onValueChange={setDraftName}
-            onBlur={commitRename}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" && event.key !== "Escape") return;
-              if (composes(event.nativeEvent)) return;
-              if (event.key === "Enter") commitRename();
-              if (event.key === "Escape") setDraftName(undefined);
-              requestAnimationFrame(() => returnFocusRef.current?.focus());
-            }}
-          />
-        </Row.Label>
-      </Row>
-    ) : (
-      <Row
-        revealActions
-        xstyle={[styles.rowSurface, styles.workspaceRow, !available && styles.workspaceUnavailable]}
-      >
-        <Row.Primary
-          ref={returnFocusRef}
-          xstyle={styles.workspacePrimary}
+  if (draftName !== undefined) {
+    return (
+      <div {...props(styles.folder)}>
+        <Input
+          aria-label={`Rename ${name}`}
+          autoFocus
+          size="sm"
+          xstyle={styles.renameInput}
+          value={draftName}
+          onFocus={(event) => event.currentTarget.select()}
+          onValueChange={setDraftName}
+          onBlur={commitRename}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== "Escape") return;
+            if (composes(event.nativeEvent)) return;
+            if (event.key === "Enter") commitRename();
+            else setDraftName(undefined);
+          }}
+        />
+        {children}
+      </div>
+    );
+  }
+
+  return (
+    <div {...props(styles.folder)}>
+      <ContextMenu>
+        <ContextMenuTrigger
           render={
-            <Collapsible.Trigger
-              variant="plain"
+            <div
               data-list-header=""
-              aria-controls={contentId}
               title={available ? path : `${path} (${unavailableDetail})`}
               aria-current={active ? "location" : undefined}
+              {...props(text.sm, styles.sectionHeader, !available && styles.workspaceUnavailable)}
             />
           }
         >
-          <Row.Leading xstyle={styles.rowIcon}>
-            <span {...props(styles.workspaceGlyph)}>
-              <span {...props(styles.workspaceFolder)}>
-                <Icon name={expanded ? "folder-open" : "folder"} size="sm" />
-              </span>
-              <span {...props(styles.workspaceChevron, expanded && styles.workspaceChevronOpen)}>
-                <Icon name="chevron-down" size="xs" />
-              </span>
-            </span>
-          </Row.Leading>
-          <Row.Label>{name}</Row.Label>
+          <span {...props(truncate, styles.sectionLabel)}>{name}</span>
           {arrange?.pinned === true && (
             <span aria-label="Pinned" {...props(styles.workspacePin)}>
               <Icon name="pin" size="xs" />
             </span>
           )}
-        </Row.Primary>
-        <Row.Actions placement="overlay">
-          <Button
-            size="sm"
-            iconOnly
-            icon="new-chat-folder"
-            aria-label={`New Chat in ${name}`}
-            disabled={onNewChat === undefined}
-            onClick={onNewChat}
-          />
-        </Row.Actions>
-      </Row>
-    );
-
-  return (
-    <Collapsible.Root
-      open={expanded}
-      onOpenChange={onExpandedChange}
-      data-list-group=""
-      {...props(styles.folder)}
-    >
-      <ContextMenu>
-        <ContextMenuTrigger render={row} />
+        </ContextMenuTrigger>
         <ContextMenuContent aria-label={`Options for ${name}`}>{menuItems}</ContextMenuContent>
       </ContextMenu>
-      <div id={contentId} {...props(styles.folder)}>
-        {children}
-      </div>
-    </Collapsible.Root>
+      {children}
+    </div>
   );
 }

@@ -44,7 +44,19 @@ async function toggle() {
   const tops = [open.getBoundingClientRect().top];
   let whole = true;
 
-  document.querySelector<HTMLElement>('[title="/dev/nyte"]')?.click();
+  document
+    .querySelector('[title="/dev/nyte"]')
+    ?.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 9, clientY: 9 }),
+    );
+  let item: HTMLElement | undefined;
+  while (item === undefined) {
+    await nextFrame();
+    item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((each) =>
+      /^(Collapse|Expand) Folder$/u.test(each.textContent),
+    );
+  }
+  item.click();
 
   for (let rest = 0; rest < 5; rest = document.getAnimations().length === 0 ? rest + 1 : 0) {
     await nextFrame();
@@ -92,8 +104,6 @@ async function foldAndUnfold(chats: readonly ChatsRow[]) {
           onArchiveChat={ignore}
           onDeleteChat={ignore}
           onRenameChat={ignore}
-          onCheckForUpdates={ignore}
-          onOpenExternal={ignore}
         />
       </TooltipProvider>,
     );
