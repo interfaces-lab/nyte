@@ -60,9 +60,6 @@ export async function sendUi(
     } catch {
       return missing(res);
     }
-    if (name.includes("\\") || name.includes("\0") || name.split("/").includes("..")) {
-      return missing(res);
-    }
   }
   let bytes = await readUi(source, name);
 
