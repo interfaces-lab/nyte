@@ -73,6 +73,7 @@
 - Settings › Models calls the ChatGPT account ChatGPT. It was called Codex, like the Codex app in the same list.
 - Renaming or moving a file in the explorer, in the Editor tab and in Nyte Code, asks first when other files refer to it: **Update Imports** changes them, **Rename Only** or **Move Only** leaves them as they are, and Cancel leaves everything where it was. A move that changes no other file is made without asking. **Don't ask again** keeps the answer in **Update Imports on File Move** in Settings › Nyte Server, which is Ask, Always or Never. When a language server can't be asked, such as one that failed to start, the question names what wasn't checked; with Never the file moves without asking. Agents' moves always update imports.
 - Dragging several files that one file imports, or that import each other, moves them all after one **Update Imports**. The second file stayed where it was, with an error.
+- The Editor tab and Nyte Code open, edit and save text files up to 32 MB. The previous limit was 8 MB.
 - **Settings › Frontend** opens chat windows from a build folder or a local development server. **Help › Frontend › Restore Default Frontend** works even when the custom page cannot load.
 
 ### iPhone
@@ -119,6 +120,11 @@
 - `runs.read` is gone, and so are the engine callbacks `models.offered`, `models.probe` and `models.add_provider`, which the server never called. A turn in `turns.watch`, `turns.list` and `chats.read` no longer carries `branch` or `work.compacted`.
 - `nyte code relocate <PATH> <NEW_PATH>` and `code.relocate` move a file or a folder and update the imports that refer to it. When a language server can't start or answer, nothing changes and the answer names what it could not update and why; `--partial` moves it anyway. `--plan` prints the move as a diff that `git apply` takes.
 - `language.move` is gone; `code.relocate` moves a file or a folder and updates what refers to it.
+- A terminal can resize as soon as it reconnects, even while its old connection is still open.
+- A late report from a terminal's previous program can no longer erase the new program's resume command.
+- Switching focus no longer clears a terminal's completion or error notice when several focus changes arrive together. Typing still clears it when a terminal reply arrives with the key.
+- A dropped port forward no longer holds up server shutdown while the forwarded service is idle.
+- If Tailscale fails while HTTPS is starting, the server tries to join again.
 - You can steer the main agent while it waits for a subagent. The subagent keeps working and reports back later, even if the tool call is canceled. **Stop** still ends the runs the chat is waiting for.
 - A subagent that works again after its report went out reports again, which restarts the chat that started it: when you answer its question late, send it a message, or a job it left running ends. A job's end now starts a run in an idle subagent. A subagent you stop still sends nothing.
 - After you stop a chat, the reports of its background subagents and of commands its agent left running wait in the queue and go with your next message. They no longer start a run in the chat you stopped.

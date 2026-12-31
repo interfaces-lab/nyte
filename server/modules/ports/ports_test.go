@@ -32,9 +32,8 @@ func listenTCP(t *testing.T) (net.Listener, int) {
 	return listener, listener.Addr().(*net.TCPAddr).Port
 }
 
-func open(t *testing.T, port int) *data.Stream {
+func open(t *testing.T, owner *nytetest.Client, port int) *data.Stream {
 	t.Helper()
-	owner := nytetest.New(t).Owner()
 	ticket := owner.Call("ports.forward", params{"port": port}).String("ticket")
 	stream, err := data.Dial(t.Context(), connections.Client(owner.Socket()), "ws://nyte"+data.Path, ticket)
 	if err != nil {
@@ -81,7 +80,7 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 			_, _ = fmt.Fprintf(conn, "got %d bytes", got)
 		}()
 
-		stream := open(t, port)
+		stream := open(t, nytetest.New(t).Owner(), port)
 		sent := 3 * data.Window
 		if _, err := stream.Write(make([]byte, sent)); err != nil {
 			t.Fatal(err)
@@ -105,7 +104,7 @@ func TestAForwardCarriesBytesBothWays(t *testing.T) {
 		closed, port := listenTCP(t)
 		_ = closed.Close()
 
-		stream := open(t, port)
+		stream := open(t, nytetest.New(t).Owner(), port)
 		_, err := stream.Read(make([]byte, 1))
 		if reset, ok := errors.AsType[*data.ResetError](err); !ok || !strings.Contains(reset.Reason, "refused") {
 			t.Errorf("read closed port = %v, want ResetError containing refused", err)

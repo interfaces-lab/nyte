@@ -14,7 +14,8 @@ import (
 
 const (
 	patchLimit   = 4 << 20
-	contentLimit = 8 << 20
+	blameLimit   = 8 << 20
+	contentLimit = 32 << 20
 )
 
 func TestGitFileReadsALargeCommittedSideOnlyUpToItsLimit(t *testing.T) {
@@ -44,56 +45,72 @@ func TestGitFileReadsALargeCommittedSideOnlyUpToItsLimit(t *testing.T) {
 	}
 }
 
-func TestADocumentHoldsUpTo8MBAndARefusedChangeChangesNothing(t *testing.T) {
+func TestTheEditorOpensAndSavesChangesToALargeTextFile(t *testing.T) {
+	t.Parallel()
+
+	server := nytetest.New(t).Owner()
+	folder := realTempDir(t)
+	doc := params{"folder": folder, "path": "notes.txt"}
+	text := strings.Repeat("x", 9<<20)
+	server.Call("files.write", with(doc, params{"text": text})).AssertOK()
+
+	opened := server.First("documents.open", doc).Decode[workspace.Opened]("")
+	if opened.Text != text {
+		t.Fatalf("opened %d bytes, want all %d", len(opened.Text), len(text))
+	}
+
+	edit := params{"range": wholeLines(0, 0), "text": "added\n"}
+	server.Call("documents.change", with(doc, params{"version": opened.Version, "changes": []params{edit}})).AssertOK()
+	server.Call("documents.save", doc).AssertOK()
+	if saved := server.Call("files.read", doc).Decode[workspace.Content](""); saved.Text != "added\n"+text {
+		t.Errorf("files.read returned %d bytes, want the new line and the original text", len(saved.Text))
+	}
+
+	if err := os.Truncate(filepath.Join(folder, "notes.txt"), contentLimit+1); err != nil {
+		t.Fatal(err)
+	}
+	server.First("files.follow", doc).JSON().Equals("limit", contentLimit).Missing("text").Missing("version")
+}
+
+func TestADocumentHoldsUpTo32MBAndARefusedChangeChangesNothing(t *testing.T) {
 	t.Parallel()
 
 	folder := realTempDir(t)
 	server := nytetest.New(t).Owner()
 	doc := params{"folder": folder, "path": "notes.txt"}
-	change := func(version int, edit params) params {
-		return params{"folder": folder, "path": "notes.txt", "version": version, "changes": []params{edit}}
+	change := func(version int, edit params) *nytetest.Result {
+		return server.Call("documents.change", with(doc, params{"version": version, "changes": []params{edit}}))
 	}
 
-	opened := server.Call("documents.read", doc).Decode[workspace.Revision]("")
+	version := server.Call("documents.read", doc).Decode[int]("version")
+	text := strings.Repeat("x", contentLimit+1)
+	change(version, params{"text": text}).AssertCode(api.CodeBadRequest)
+	server.Call("documents.read", doc).JSON().Equals("version", version).Equals("text", "")
 
-	server.Call("documents.change", change(opened.Version, params{"text": strings.Repeat("x", contentLimit+1)})).AssertCode(api.CodeBadRequest)
-
-	if now := server.Call("documents.read", doc).Decode[workspace.Revision](""); now.Version != opened.Version || now.Text != "" {
-		t.Errorf("after a refused change the document is at version %d with %d bytes, want version %d and empty", now.Version, len(now.Text), opened.Version)
+	full := change(version, params{"text": text[:contentLimit]}).Decode[int]("version")
+	change(full, params{"range": wholeLines(0, 0), "text": "x"}).AssertCode(api.CodeBadRequest)
+	server.Call("documents.save", doc).AssertOK()
+	if saved, err := os.ReadFile(filepath.Join(folder, "notes.txt")); err != nil || string(saved) != text[:contentLimit] {
+		t.Errorf("after a refused insertion, saved %d bytes (%v), want the unchanged %d bytes", len(saved), err, contentLimit)
 	}
-
-	full := server.Call("documents.change", change(opened.Version, params{"text": strings.Repeat("x", contentLimit)})).Decode[workspace.Revision]("")
-
-	server.Call("documents.change", change(full.Version, params{"range": params{"start": params{"line": 0, "character": 0}, "end": params{"line": 0, "character": 0}}, "text": "x"})).AssertCode(api.CodeBadRequest)
 }
 
 func TestAMergeTooLargeToHoldLeavesTheDocumentInConflict(t *testing.T) {
 	t.Parallel()
 
 	folder := realTempDir(t)
-	big := filepath.Join(folder, "big.txt")
-
-	if err := os.WriteFile(big, []byte("base\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	server := nytetest.New(t).Owner()
-	doc := params{"folder": folder, "path": "big.txt"}
-	opened := server.Call("documents.read", doc).Decode[workspace.Revision]("")
+	events, doc, write := opensDocument(t, server, folder, "big.txt", "base\n")
+	server.Call("documents.change", with(doc, params{"version": 1, "changes": []params{{"text": "ours\n"}}})).AssertOK()
 
-	server.Call("documents.change", params{"folder": folder, "path": "big.txt", "version": opened.Version, "changes": []params{{"text": "base\n" + strings.Repeat("ours\n", 1<<20)}}}).AssertOK()
+	theirs := strings.Repeat("x", contentLimit)
+	write(theirs)
+	untilDocument(events, func(now workspace.Opened) bool { return now.Conflict })
 
-	theirs := "base\n" + strings.Repeat("theirs\n", 700_000)
-
-	if err := os.WriteFile(big, []byte(theirs), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	server.Call("documents.reload", params{"folder": folder, "path": "big.txt", "merge": true}).AssertCode(api.CodeBadRequest)
-
+	server.Call("documents.reload", with(doc, params{"merge": true})).AssertCode(api.CodeBadRequest)
 	server.Call("documents.save", doc).AssertCode(api.CodeConflict)
 
-	if onDisk, err := os.ReadFile(big); err != nil || string(onDisk) != theirs {
+	if onDisk, err := os.ReadFile(filepath.Join(folder, "big.txt")); err != nil || string(onDisk) != theirs {
 		t.Errorf("the file on disk holds %d bytes (%v) after the refused merge, want what was written there", len(onDisk), err)
 	}
 }
@@ -105,7 +122,7 @@ func TestGitBlameBoundsItsArgumentsAndOutput(t *testing.T) {
 	r.Write("-flag.txt", "dash\n")
 	r.Write("dir/sub.txt", "sub\n")
 	r.Write("many.txt", strings.Repeat("a\n", 200_000))
-	r.Write("huge.txt", strings.Repeat("x", contentLimit+1))
+	r.Write("huge.txt", strings.Repeat("x", blameLimit+1))
 	r.Commit("initial")
 
 	outside := t.TempDir()

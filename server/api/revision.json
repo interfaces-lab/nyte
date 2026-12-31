@@ -1,5 +1,5 @@
 {
-  "revision": 43,
+  "revision": 45,
   "oldest_client": 3,
   "oldest_server": 0,
   "since": {
@@ -28,7 +28,7 @@
     "chats.edit.params.thinking": 18,
     "chats.settle": 1,
     "code.Answer.untrusted": 27,
-    "code.Change.from": 43,
+    "code.Change.from": 44,
     "code.Unchecked.files": 12,
     "code.act": 11,
     "code.actions": 11,
@@ -48,7 +48,7 @@
     "code.inline": 11,
     "code.move": 11,
     "code.references": 11,
-    "code.relocate": 43,
+    "code.relocate": 44,
     "code.rename": 11,
     "code.show": 15,
     "code.signature": 11,

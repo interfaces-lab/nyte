@@ -371,7 +371,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Archive a chat, or bring it back with archived false. An archived chat leaves the list chats.list and chats.watch show but goes on working: a run that is going goes on, and messages sent to it are delivered. It comes back by itself when its run fails, or when it or a chat it started asks the owner something. chats.list with archived lists the archived chats. Archiving a chat already archived, or bringing back one that isn't, changes nothing.",
+      "description": "Archive a chat, or bring it back with archived false. Archiving removes the chat from chats.list and chats.watch without stopping its run. It comes back when the owner sends a new message, when its run fails, or when it or a chat it started asks the owner something. chats.list with archived lists the archived chats. Archiving a chat already archived, or bringing back one that isn't, changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -623,7 +623,7 @@
             "full_inbox": { "type": "boolean" },
             "brief": {
               "type": "boolean",
-              "description": "read each turn's steps as work.list does with brief, and live as work.watch does with brief"
+              "description": "read each turn's steps as work.list does with brief, and only those a chat draws of an ended turn before its latest: its delegates, canvases, questions and compactions, with a thinking step without text where others were left out, and the answer's step without its text; work.list has them all, and live as work.watch does with brief"
             }
           },
           "required": ["chat"],
@@ -654,7 +654,7 @@
         },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Send a message. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
+      "description": "Send a message. A new message restores an archived chat. On an idle chat it lands at once and starts a run. While a run is live it waits in the inbox: a steer (the default) joins the run at its next step, and a queued message waits for the run to end. A message keeps its ID when it lands as an entry. Sending to a chat whose inbox is held lifts the hold. files are files on the server's host to send with the text, or without it: each path absolute, or relative to the chat's folder. A client on another host uploads a file with PUT /api/attachments first and sends the path it answers. Each must be a regular file the server can read when the message is sent, or the message is refused, naming the path. The message lands as its text part followed by a file part for each file, which carries its absolute path, its name, its media type and its size; a message waiting in the inbox carries its files the same way. GET /api/attachments serves the bytes of a file part. The caller makes the ID, and it is what makes a resend safe: a call that names an ID already used answers as the first one did and changes nothing.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3610,7 +3610,7 @@
           "required": ["version"]
         }
       },
-      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. A character past the end of its line stands for the end of the line, before the line break, and documents.open sends the edit with the character where it landed. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the edits made meanwhile. Pass an origin to know your own changes when they come back to you. Pass base when you send unsaved text that a server which has ended held, or that was typed while it was away: base is the file's text that the unsaved text was made from, and when the file holds another by now the document is in conflict. A document holds up to 8 MB of text, as much as files.read reads; changes that would make it longer are refused as bad_request and change nothing. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Change a document's text. changes are applied in order; each replaces the span from start to end with text, where a position is a line counted from 0 and a character counted in UTF-16 units, or replaces the whole text when it has no range. A character past the end of its line stands for the end of the line, before the line break, and documents.open sends the edit with the character where it landed. version is the version the changes were made against, and they are taken only when that is the latest: otherwise the call is a conflict that changes nothing, and documents.open sends the edits made meanwhile. Pass an origin to know your own changes when they come back to you. Pass base when you send unsaved text that a server which has ended held, or that was typed while it was away: base is the file's text that the unsaved text was made from, and when the file holds another by now the document is in conflict. Changes that would take the document over 32 MB of UTF-8 text are refused as bad_request and change nothing. The answer is the new version. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -3634,7 +3634,7 @@
         "events": { "$ref": "#/$defs/workspace.Opened" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow a file's text as its editors share it, unsaved changes included. The first event has the whole text and its version. Each event after it has from, the version of the event before, and edits, which turn the text at from into the text at version when applied in order as documents.change applies changes. When those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from equals its version changes no text, only what else it says. Every change increments the version by one, however many edits it holds. origin identifies who made the event's edits. disk is the version of the file on disk, or absent; dirty says the text differs from the file it was made from, and conflict that the file holds another text by now. base is that file, sent with unsaved text to a follower that can't know it: a client that keeps it can send its unsaved text to a server that lost it, which unsaved_id of server.version tells. The conflict ends when the file is again as it was. unreadable says why a file that is there can't be read as text for now, and the text stays. path is where files.move took the file, relative to folder, and the document goes along. The path it was opened at leads there too, until a file is there again: documents.open and documents.read follow it and say path, and the calls that change something are refused as not_found. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Follow a file's text as its editors share it, unsaved changes included. A document holds up to 32 MB of UTF-8 text. The first event has the whole text and its version. Each event after it has from, the version of the event before, and edits, which turn the text at from into the text at version when applied in order as documents.change applies changes. When those edits are no longer kept, as for a follower far behind, the event has the whole text again and no from. An event whose from equals its version changes no text, only what else it says. Every change increments the version by one, however many edits it holds. origin identifies who made the event's edits. disk is the version of the file on disk, or absent; dirty says the text differs from the file it was made from, and conflict that the file holds another text by now. base is that file, sent with unsaved text to a follower that can't know it: a client that keeps it can send its unsaved text to a server that lost it, which unsaved_id of server.version tells. The conflict ends when the file is again as it was. unreadable says why a file that is there can't be read as text for now, and the text stays. path is where files.move took the file, relative to folder, and the document goes along. The path it was opened at leads there too, until a file is there again: documents.open and documents.read follow it and say path, and the calls that change something are refused as not_found. A file that changes on disk under text that isn't dirty is taken as a change with the origin disk. A file that isn't there yet opens as an empty text. The text is kept while anyone follows it, and while it is dirty. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -3991,7 +3991,7 @@
         },
         "result": { "$ref": "#/$defs/workspace.Content" }
       },
-      "description": "Read a file. A file that is UTF-8 text has text, and any other says binary; with base64 the bytes come as base64 whatever they are. version names the content: pass it to files.write as expect. A file over the limit has no content and no version, and limit says how many bytes that is. An empty file has no text and is not binary. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Read a file. A file that is UTF-8 text has text, and any other says binary; with base64 the bytes come as base64 whatever they are. version names the content: pass it to files.write as expect. A file over 32 MB has no content and no version. limit gives the maximum size in bytes. An empty file has no text and is not binary. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -4152,7 +4152,7 @@
           "required": ["cursor", "version"]
         }
       },
-      "description": "Write a file, making it and the folders above it when they aren't there. Give text, or base64 for other bytes; neither makes an empty file. With expect, the write happens only if the file is still as you read it: expect is the version files.read answered, or absent for a file that must not be there yet, and anything else on disk is a conflict that changes nothing. Without expect the file is replaced whatever it holds. The answer has the new content's version. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
+      "description": "Write a file of up to 32 MB, making it and the folders above it when they aren't there. Give text, or base64 for other bytes; neither makes an empty file. With expect, the write happens only if the file is still as you read it: expect is the version files.read answered, or absent for a file that must not be there yet, and anything else on disk is a conflict that changes nothing. Without expect the file is replaced whatever it holds. The answer has the new content's version. The answer has the folder's cursor after the change: a files.watch that has reached it has seen the change. folder is an absolute path and path is relative to it; a path that leads out of the folder, through .. or a symbolic link, is refused.",
       "required": ["params", "result"],
       "additionalProperties": false,
       "callers": ["owner"]
@@ -5927,7 +5927,7 @@
         "events": { "$ref": "#/$defs/review.View" },
         "result": { "type": "object", "properties": {} }
       },
-      "description": "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base over 8 MB, the most files.read reads, is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. So is what git itself changes as it moves HEAD, in a switch, a pull or a rebase, and an agent's change in the same lines goes with it. Other writes from outside the server, such as another editor's, are not folded and show in the difference. review.undo takes changes back out. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.",
+      "description": "Follow the files under folder that agents changed and the owner hasn't reviewed all of. Each has its path, relative to folder with slashes; its base, the text the owner last accepted; created when an agent made it, with no base while none of it is kept; the chats whose agents wrote it, oldest first; and a version, which changes with every change to its entry. What waits for review is the difference between base, or no file when base is absent, and the file as it is now: compute it, and show it hunk by hunk. A base larger than the files.read limit is left out and the file says too_large. The owner's own writes through files.write, documents.save and PUT /api/files are folded into base where they don't touch an agent's change, so they never show as an agent's. So is what git itself changes as it moves HEAD, in a switch, a pull or a rebase, and an agent's change in the same lines goes with it. Other writes from outside the server, such as another editor's, are not folded and show in the difference. review.undo takes changes back out. files.move takes an entry along. Changes wait across turns and never hold up a run. The first event lists every file, and another comes, with every file again, whenever one under folder changes: replace what you hold. folder is an absolute path. Cancel the request to stop.",
       "required": ["params", "events", "result"],
       "additionalProperties": false,
       "callers": ["owner"],
@@ -7445,7 +7445,7 @@
             "before": { "$ref": "#/$defs/id.Entry" },
             "brief": {
               "type": "boolean",
-              "description": "read each turn's steps as work.list does with brief"
+              "description": "read each turn's steps as work.list does with brief, and only those a chat draws of an ended turn before its latest: its delegates, canvases, questions and compactions, with a thinking step without text where others were left out, and the answer's step without its text; work.list has them all"
             }
           },
           "required": ["chat", "before"],
@@ -7468,7 +7468,7 @@
             "chat": { "$ref": "#/$defs/id.Chat" },
             "brief": {
               "type": "boolean",
-              "description": "read each turn's steps as work.list does with brief, and live as work.watch does with brief"
+              "description": "read each turn's steps as work.list does with brief, and only those a chat draws of an ended turn before its latest: its delegates, canvases, questions and compactions, with a thinking step without text where others were left out, and the answer's step without its text; work.list has them all, and live as work.watch does with brief"
             },
             "after": {
               "$ref": "#/$defs/store.Sequence",
@@ -11077,7 +11077,7 @@
         },
         "too_large": {
           "type": "boolean",
-          "description": "base is over 8 MB, the most files.read reads, so it is left out"
+          "description": "base exceeds the files.read limit, so it is left out"
         },
         "created": {
           "type": "boolean",
@@ -12888,7 +12888,7 @@
       { "$ref": "#/$defs/frame.Response" }
     ]
   },
-  "hash": "62fd9917d036",
+  "hash": "8a57d6b7d0ec",
   "services": {
     "type": "object",
     "properties": {

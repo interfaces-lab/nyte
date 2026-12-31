@@ -214,12 +214,20 @@ func TestOnlyWhatTheOwnerTypesCountsAsTyping(t *testing.T) {
 	t.Parallel()
 
 	for data, want := range map[string]bool{
-		"ls\r":                    true,
-		"\x1b[A":                  true,
-		"\x1b[?62;22c":            false,
-		"\x1b[12;40R":             false,
-		"\x1b[I":                  false,
-		"\x1b]11;rgb:0/0/0\x1b\\": false,
+		"ls\r":                         true,
+		"\x1b[A":                       true,
+		"\x1b[?62;22c":                 false,
+		"\x1b[12;40R":                  false,
+		"\x1b[I":                       false,
+		"\x1b]11;rgb:0/0/0\x1b\\":      false,
+		"\x1b[I\x1b[O":                 false,
+		"\x1b[?62;22c\x1b[12;40R":      false,
+		"\x1b[?62;22c\x1b[A":           true,
+		"\x1b]11;rgb:0/0/0\x1b\\hello": true,
+		"\x1b]11;rgb:0/0/0\x07\x1b[A":  true,
+		"\x1bP1+r123\x1b\\\x1b[O":      false,
+		"\x1bP1+r123\x1b\\\r":          true,
+		"\x1b_Gi=1;OK\x1b\\\x1b[I":     false,
 	} {
 		if got := typed(data); got != want {
 			t.Errorf("typed(%q) is %v, want %v", data, got, want)

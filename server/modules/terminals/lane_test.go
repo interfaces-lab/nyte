@@ -372,6 +372,17 @@ func TestAViewThatAttachesAgainBeforeLeavingKeepsTheSize(t *testing.T) {
 		t.Errorf("the second lane's request was answered with %+v, want %+v", got, want)
 	}
 
+	resized := sized{72, 28, true, "iPhone"}
+	if got := fresh.want(72, 28, 0); got != resized {
+		t.Errorf("the new lane asked for a different size and got %+v, want %+v", got, resized)
+	}
+	if got := old.want(48, 20, 0); got != resized {
+		t.Errorf("the old lane changed the size to %+v, want %+v", got, resized)
+	}
+	if listed := sizeOf(t, owner, term); listed != [2]uint16{72, 28} {
+		t.Errorf("with both lanes open, the terminal is %v, want 72 by 28", listed)
+	}
+
 	if err := old.conn.Close(); err != nil {
 		t.Fatal(err)
 	}

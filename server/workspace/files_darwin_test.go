@@ -1080,9 +1080,9 @@ func TestADocumentFollowsItsFileThroughATimeItCantBeRead(t *testing.T) {
 	opened, at, write := opensDocument(t, server, realTempDir(t), "a.txt", "one\n")
 
 	for text, why := range map[string]string{
-		"\x00\x01":                        "a.txt is a binary file, not text",
-		"caf\xe9\n":                       "a.txt is not in UTF-8, the only encoding a document can have",
-		strings.Repeat("a", 8<<20) + "\n": "a.txt is over 8 MB, the most a document holds",
+		"\x00\x01":                          "a.txt is a binary file, not text",
+		"caf\xe9\n":                         "a.txt is not in UTF-8, the only encoding a document can have",
+		strings.Repeat("a", contentLimit+1): "a.txt is over 32 MB, the most a document holds",
 	} {
 		write(text)
 		untilDocument(opened, func(now workspace.Opened) bool { return now.Unreadable == why })

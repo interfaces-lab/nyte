@@ -261,6 +261,48 @@ func TestACanceledCallAnswersOnlyOnceTheConnectionAnsweringItHas(t *testing.T) {
 	}
 }
 
+func TestCancelingACallSkipsBufferedEventsButKeepsTheFinalAnswer(t *testing.T) {
+	t.Parallel()
+
+	service, say := echoService()
+	socket, _ := serve(t, service.Method(), api.Define("test.echo", "Say it back.", echo))
+	_, changed := service.Served()
+	sent := make(chan struct{})
+	peer := serving(t, socket, func(ctx context.Context, _ string, _ jsontext.Value, emit func(any) error) (any, error) {
+		for _, part := range []string{"first", "second"} {
+			if err := emit(text{Text: part}); err != nil {
+				return nil, err
+			}
+		}
+		close(sent)
+		<-ctx.Done()
+		return text{Text: "stopped"}, nil
+	}, "echo")
+	servedWithin(t, service, changed)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var seen []string
+	result, err := say.Call(ctx, text{Text: "start"}, func(event text) error {
+		seen = append(seen, event.Text)
+		if len(seen) == 1 {
+			<-sent
+			// The echo uses the same connection, so the second event is already queued.
+			if err := peer.Call(ctx, "test.echo", text{Text: "ready"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			cancel()
+		}
+		return nil
+	})
+	if err != nil || result.Text != "stopped" {
+		t.Fatalf("answer %q with %v, want the final response after cancellation", result.Text, err)
+	}
+	if len(seen) != 1 || seen[0] != "first" {
+		t.Errorf("received %q, want only the first event before cancellation", seen)
+	}
+}
+
 func TestACanceledCallThatIsNeverAnsweredEndsUnanswered(t *testing.T) {
 	t.Parallel()
 

@@ -1,6 +1,7 @@
 package ports
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/data"
 )
 
+// Relay copies both ways until both peers finish or either side resets.
 func Relay(conn *net.TCPConn, stream *data.Stream) error {
 	var (
 		once   sync.Once
@@ -25,7 +27,10 @@ func Relay(conn *net.TCPConn, stream *data.Stream) error {
 
 	var directions sync.WaitGroup
 	directions.Go(func() {
+		// After a half-close the other copy has finished and cannot wake an idle TCP read on reset.
+		stop := context.AfterFunc(stream.Context(), func() { _ = conn.CloseRead() })
 		_, err := io.Copy(stream, conn)
+		stop()
 		if err == nil {
 			err = stream.CloseWrite()
 		}

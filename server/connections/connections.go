@@ -236,8 +236,8 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 		}
 
 		connLog := log
-		owner, ok := caller.(api.Owner)
-		device := ok && owner.Device != nil
+		owner, isOwner := caller.(api.Owner)
+		device := owner.Device != nil
 		if device {
 			connLog = log.With("device", owner.Device.Name, "login", owner.Device.Login)
 		}
@@ -258,6 +258,12 @@ func NewHandler(ctx context.Context, registry *api.Registry, log *slog.Logger, a
 		}
 		defer accepted.Close()
 		conn := accepted.Conn()
+		if isOwner {
+			// A document restore can send the edited text and its base together, both escaped as JSON.
+			conn.SetReadLimit(100 << 20)
+		} else {
+			conn.SetReadLimit(16 << 20)
+		}
 		var ended error
 		if device {
 			opened := time.Now()
@@ -307,7 +313,6 @@ func writeAPIError(w http.ResponseWriter, status int, err *api.Error) {
 }
 
 func (s *session) serve(server, reqCtx context.Context, offer api.Offer) error {
-	s.conn.SetReadLimit(16 << 20)
 	ctx, hangUp := context.WithCancelCause(offer.Bind(context.WithoutCancel(server), s))
 	connCtx := api.WithConnection(ctx, ctx)
 	leave := offer.Serve(s)
@@ -703,10 +708,13 @@ func (s *session) Answer(ctx context.Context, method string, params jsontext.Val
 				return nil, fmt.Errorf("%s: %w", method, api.ErrUnanswered)
 			}
 		case api.FrameEvent:
-			if why != nil || emit == nil {
+			if why != nil {
 				continue
 			}
-			if err = emit(frame.Event); err == nil {
+			if err = ctx.Err(); err == nil && emit != nil {
+				err = emit(frame.Event)
+			}
+			if err == nil {
 				continue
 			}
 		}

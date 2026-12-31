@@ -280,18 +280,34 @@ func (term *terminal) resume() *store.Resume {
 	return &store.Resume{Argv: first.argv, Dir: first.dir}
 }
 
+// A client can batch several terminal replies and the owner's next key in one write.
 func typed(data string) bool {
-	switch {
-	case strings.HasPrefix(data, "\x1b]"), strings.HasPrefix(data, "\x1bP"), strings.HasPrefix(data, "\x1b_"):
-		return false
-	case !strings.HasPrefix(data, "\x1b["):
-		return data != ""
+	for len(data) >= 2 && data[0] == esc {
+		kind := data[1]
+		data = data[2:]
+		switch kind {
+		case '[':
+			final := strings.IndexFunc(data, func(r rune) bool { return r >= 0x40 && r <= 0x7e })
+			if final < 0 || !strings.ContainsRune("cRnItOy", rune(data[final])) {
+				return true
+			}
+			data = data[final+1:]
+		case ']', 'P', '_':
+			end := strings.IndexAny(data, "\x07\x1b")
+			if end < 0 {
+				return false
+			}
+			switch {
+			case kind == ']' && data[end] == bel:
+				data = data[end+1:]
+			case strings.HasPrefix(data[end:], "\x1b\\"):
+				data = data[end+2:]
+			default:
+				return false
+			}
+		default:
+			return true
+		}
 	}
-
-	final := strings.IndexFunc(data[2:], func(r rune) bool { return r >= 0x40 && r <= 0x7e })
-	if final < 0 || 2+final+1 != len(data) {
-		return true
-	}
-
-	return !strings.ContainsRune("cRnItOy", rune(data[2+final]))
+	return data != ""
 }

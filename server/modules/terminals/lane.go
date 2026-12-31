@@ -355,7 +355,8 @@ func (t *Terminals) hear(conn *data.Messages, term *terminal, l *lane) {
 
 func (term *terminal) owner() *lane {
 	for _, claim := range slices.Backward(term.claims) {
-		for _, l := range term.lanes {
+		// A reconnect can ask for its new size before the old connection leaves.
+		for _, l := range slices.Backward(term.lanes) {
 			if l.client == claim && l.columns != 0 {
 				return l
 			}

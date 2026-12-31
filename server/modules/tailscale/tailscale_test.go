@@ -663,6 +663,71 @@ func (fakeNode) Rename(context.Context, string) error { return nil }
 
 func (fakeNode) Close() error { return nil }
 
+type interruptedNode struct {
+	fakeNode
+	running   bool
+	listening chan struct{}
+	closed    chan struct{}
+}
+
+func (n *interruptedNode) Next(context.Context) (tailnet.Status, error) {
+	if !n.running {
+		n.running = true
+		return tailnet.Status{State: tailnet.Running, DNSName: name}, nil
+	}
+	<-n.listening
+	return tailnet.Status{}, errors.New("the node failed during HTTPS startup")
+}
+
+func (n *interruptedNode) ListenHTTPS(ctx context.Context) (net.Listener, string, error) {
+	close(n.listening)
+	<-ctx.Done()
+	return nil, "", ctx.Err()
+}
+
+func (n *interruptedNode) Close() error {
+	close(n.closed)
+	return nil
+}
+
+func TestANodeThatFailsDuringHTTPSStartupCanRejoin(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "setting.json"), []byte(`{"enabled":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		first := &interruptedNode{listening: make(chan struct{}), closed: make(chan struct{})}
+		joins := 0
+		node := tailscale.New(tailscale.Options{Dir: dir, Join: func(context.Context, tailnet.Config) (tailnet.Node, error) {
+			joins++
+			if joins == 1 {
+				return first, nil
+			}
+			return fakeNode{lasts: time.Hour}, nil
+		}})
+		if err := node.Serve(t.Context(), http.NotFoundHandler()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		select {
+		case <-first.closed:
+		default:
+			t.Error("the failed node is still waiting for HTTPS to start")
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if joins != 2 {
+			t.Errorf("joined %d times, want the first attempt and a retry", joins)
+		}
+		if err := node.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
 func TestANodeThatFailsJoinsAgainUnderItsNewNameAndSoonAfterRunningWell(t *testing.T) {
 	t.Parallel()
 

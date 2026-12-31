@@ -457,7 +457,9 @@ func follow(ctx context.Context, t *Node) error {
 	for {
 		now, err := node.Next(ctx)
 		if err != nil {
-			return cmp.Or(context.Cause(ctx), err)
+			// Stop certificate requests and HTTPS retries before waiting for them.
+			fail(err)
+			return context.Cause(ctx)
 		}
 
 		status := Status{Enabled: true, State: StateStarting, HTTPS: HTTPSPending}

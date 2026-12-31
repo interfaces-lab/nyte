@@ -32,7 +32,7 @@ import (
 )
 
 const (
-	contentLimit = snapshotFileLimit
+	contentLimit = 32 << 20
 	putLimit     = 100 << 20
 	putIdle      = 30 * time.Second
 	absent       = "absent"

@@ -965,6 +965,11 @@ func (t *Terminals) settle(term *terminal, busy *bool, guess *store.Resume) {
 	}
 
 	t.mu.Lock()
+	// A rerun can take over the same ID while the previous process waits for mutation.
+	if term.Exit != nil {
+		t.mu.Unlock()
+		return
+	}
 	resume = term.resume()
 	t.mu.Unlock()
 
