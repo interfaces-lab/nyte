@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { app, BrowserWindow, session } from "electron";
+import type { Session } from "electron";
 import { fileHostStore } from "@nyte-ai/sdk/connect/node";
 import { SHELL_CHANNELS } from "../../shared/bridge-contract.ts";
 import { HOSTS_CHANNELS, OPENING_PARAM } from "../../shared/hosts-contract.ts";
@@ -13,6 +14,8 @@ import type { Hosts, ServerRoute } from "./hosts.ts";
 export interface HostWindowsPorts {
   /** The address of this machine's pages, once its proxy listens. */
   readonly here: () => string | undefined;
+  readonly openExternalLink: (url: string) => void;
+  readonly customSession: () => Session | undefined;
   /** The windows that show Nyte, without Nyte Code's and Settings. */
   readonly appWindows: () => readonly BrowserWindow[];
   readonly front: (windows: readonly BrowserWindow[]) => BrowserWindow | undefined;
@@ -23,6 +26,7 @@ export interface HostWindowsPorts {
 }
 
 export interface HostWindows {
+  proxies(): readonly ServerRoute["proxy"][];
   /** The origin of the server a window shows, and this machine's without a window. */
   readonly findOrigin: (window?: BrowserWindow) => string | undefined;
   readonly showsHere: (window: BrowserWindow) => boolean;
@@ -30,7 +34,6 @@ export interface HostWindows {
   assign(window: BrowserWindow, origin: string | undefined): void;
   /** The server a URL is of, or else the one the parent window shows. */
   originIn(url: string | undefined, parent: BrowserWindow | undefined): string | undefined;
-  mayNavigate(window: BrowserWindow, url: string): boolean;
   loadPage(window: BrowserWindow, page: string, query: Readonly<Record<string, string>>): void;
   load(window: BrowserWindow, url: string | undefined): void;
   settingsOrigin(): string | undefined;
@@ -53,13 +56,18 @@ function chatUrl(origin: string, chat: string | undefined): string {
   return url.toString();
 }
 
+/** Routes each desktop window and its requests to the host it shows. */
 export function hostWindows(ports: HostWindowsPorts): HostWindows {
   const origins = new WeakMap<BrowserWindow, string>();
+  let local: ServerRoute["proxy"] | undefined;
   let hosts: Hosts | undefined;
   let unregister: (() => void) | undefined;
   let settingsAt: string | undefined;
 
   const here = (): string | undefined => URL.parse(ports.here() ?? "")?.origin;
+
+  const proxies = () =>
+    local === undefined || hosts === undefined ? [] : [local, ...hosts.proxies()];
 
   const findOrigin = (window?: BrowserWindow): string | undefined =>
     (window === undefined ? undefined : origins.get(window)) ?? here();
@@ -86,6 +94,7 @@ export function hostWindows(ports: HostWindowsPorts): HostWindows {
     }
     if (settingsAt === origin) settingsAt = undefined;
     await session.defaultSession.clearStorageData({ origin });
+    await ports.customSession()?.clearStorageData({ origin });
   };
 
   const loadPage: HostWindows["loadPage"] = (window, page, query) => {
@@ -96,6 +105,7 @@ export function hostWindows(ports: HostWindowsPorts): HostWindows {
   };
 
   return {
+    proxies,
     findOrigin,
     loadPage,
     settingsOrigin: () => settingsAt ?? here(),
@@ -110,10 +120,22 @@ export function hostWindows(ports: HostWindowsPorts): HostWindows {
 
       return true;
     },
-    mayNavigate,
     showsHere: (window) => findOrigin(window) === here(),
     assign(window, origin) {
       if (origin !== undefined) origins.set(window, origin);
+      window.webContents.setWindowOpenHandler(({ url }) => {
+        ports.openExternalLink(url);
+
+        return { action: "deny" };
+      });
+      window.webContents.on("will-navigate", (event, url) => {
+        if (url === window.webContents.getURL() || mayNavigate(window, url)) return;
+        event.preventDefault();
+        ports.openExternalLink(url);
+      });
+      window.webContents.on("will-redirect", (event) => {
+        if (event.isMainFrame && !mayNavigate(window, event.url)) event.preventDefault();
+      });
     },
     originIn(url, parent) {
       const origin = URL.parse(url ?? "")?.origin;
@@ -151,15 +173,14 @@ export function hostWindows(ports: HostWindowsPorts): HostWindows {
 
       hosts = running;
       unregister = registerHostVerbs({ hosts, here: route, show, removed });
-      installProxyCredential(session.defaultSession.webRequest, () => [
-        route().proxy,
-        ...running.proxies(),
-      ]);
+      local = route().proxy;
+      installProxyCredential(session.defaultSession.webRequest, proxies);
     },
     stop() {
       unregister?.();
       hosts?.stop();
       hosts = undefined;
+      local = undefined;
     },
   };
 }

@@ -34,6 +34,7 @@ import { keepUnsavedText } from "./kept-text.ts";
 import { generalSettingsStore, startWindow } from "./general-settings.ts";
 import { boundsKeeper } from "./kept-bounds.ts";
 import { frontOrder } from "./front-order.ts";
+import { desktopFrontend, frontendMenu } from "./frontend.ts";
 import { followDockIcon } from "./dock-icon.ts";
 import { followHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
@@ -41,7 +42,7 @@ import type { HostProbe } from "./host-status.ts";
 import { retireOldInstalls } from "./legacy-host.ts";
 import { hostWindows } from "./hosts/host-windows.ts";
 import { startLocalProxy } from "./local-proxy.ts";
-import type { LocalProxyHandle, Renderer } from "./local-proxy.ts";
+import type { LocalProxyHandle } from "./local-proxy.ts";
 import { adoptStagedCli, bundledVersion, stageCli, stagedNyte } from "./native/cli.ts";
 import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
@@ -165,24 +166,22 @@ const firstCopy = app.requestSingleInstanceLock();
 if (firstCopy) app.on("second-instance", () => void app.whenReady().then(comeForward));
 else app.exit(0);
 
-function rendererSource(): Renderer {
-  const port = Number(process.env["NYTE_RENDERER_PORT"]);
-
-  return port > 0
-    ? { kind: "server", port }
-    : {
-        kind: "bundle",
-        folder: app.isPackaged
-          ? join(process.resourcesPath, "ui")
-          : join(import.meta.dirname, "../renderer"),
-      };
-}
+const frontend = desktopFrontend({
+  path: join(app.getPath("userData"), "frontend.json"),
+  proxies: () => servers.proxies(),
+  windows: appWindows,
+  origin: (window) => servers.findOrigin(window),
+  open: (origin, bounds) => createWindow(undefined, origin, undefined, bounds),
+  keep: (act) =>
+    unsaved.keepWhile((question) => mayLoseText("Switch Frontends", question), act, appWindows),
+  changed: () => menus?.refresh(),
+});
 
 const earlyProxy: Promise<LocalProxyHandle | undefined> =
   firstCopy && process.env["NYTE_RENDERER_URL"] === undefined
     ? startLocalProxy({
         socketPath,
-        renderers: { bundled: rendererSource() },
+        renderers: frontend,
         portFile: join(app.getPath("userData"), "window-port"),
       })
     : Promise.resolve(undefined);
@@ -217,6 +216,8 @@ function rendererUrl(): string | undefined {
 
 const servers = hostWindows({
   here: rendererUrl,
+  openExternalLink,
+  customSession: () => frontend.session,
   appWindows,
   front: (windows) => windowsInFront.front(windows),
   reveal: revealWindow,
@@ -252,6 +253,7 @@ function createWindow(
       ? { minimizable: false, maximizable: false, fullscreenable: false }
       : {}),
     webPreferences: {
+      session: code === undefined ? frontend.session : undefined,
       preload: preloadPath,
       sandbox: true,
       contextIsolation: true,
@@ -341,18 +343,6 @@ function createWindow(
   window.on("enter-full-screen", fullscreenChanged);
   window.on("leave-full-screen", fullscreenChanged);
   followSystem(window, placeButtons);
-
-  window.webContents.setWindowOpenHandler(({ url: nextUrl }) => {
-    openExternalLink(nextUrl);
-
-    return { action: "deny" };
-  });
-
-  window.webContents.on("will-navigate", (event, nextUrl) => {
-    if (nextUrl === window.webContents.getURL() || servers.mayNavigate(window, nextUrl)) return;
-    event.preventDefault();
-    openExternalLink(nextUrl);
-  });
 
   if (code === undefined) servers.load(window, url);
   else if ("html" in code) servers.loadPage(window, code.html, {});
@@ -794,7 +784,11 @@ if (stagedCli !== undefined) {
   );
 }
 
-void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
+const frontendReady = app.whenReady().then(async () => {
+  if (firstCopy && process.env["NYTE_RENDERER_URL"] === undefined) await frontend.start();
+});
+
+void Promise.all([frontendReady, earlyProxy]).then(([, startedProxy]) => {
   localProxy = startedProxy;
   nativeTheme.themeSource = theme.kept;
 
@@ -883,7 +877,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
     servers.start({
       hostsFile: join(nyteHome, "hosts.json"),
-      renderers: { bundled: rendererSource() },
+      renderers: frontend,
       here: () => ({ connection: link.connection, proxy: proxyHere }),
     });
   }
@@ -900,6 +894,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   const { updateItems } = (menus = startWindowMenus({
     name: app.getName(),
+    frontend: localProxy === undefined ? undefined : frontendMenu(frontend),
     about: showAbout,
     checkForUpdates: () => void checkForUpdates(),
     openSettings: () => openSettings(),
@@ -974,6 +969,7 @@ app.on("will-quit", () => {
   browserPages = undefined;
   browserHost?.stop();
   browserHost = undefined;
+  frontend.stop();
   servers.stop();
   void localProxy?.close();
   localProxy = undefined;
@@ -991,7 +987,10 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   void app.whenReady().then(() => {
-    if (BrowserWindow.getAllWindows().every((window) => settingsWindow?.has(window) === true)) {
+    if (
+      launched &&
+      BrowserWindow.getAllWindows().every((window) => settingsWindow?.has(window) === true)
+    ) {
       openStartWindow();
     }
   });

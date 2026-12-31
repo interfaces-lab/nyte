@@ -9,9 +9,16 @@ export interface StandardMenuOptions {
   readonly openSettings: () => void;
   readonly openLink: (url: string) => void;
   readonly createMenuSymbol?: (name: string) => NativeImage | undefined;
+  readonly frontend?: {
+    readonly choose: () => void;
+    readonly restore: () => void;
+    readonly active: () => boolean;
+  };
 }
 
 export const UPDATE_ITEM = "check-for-updates";
+
+export const RESTORE_FRONTEND = "restore-frontend";
 
 export function aboutItem({ name, about }: StandardMenuOptions): MenuItemConstructorOptions {
   return { label: `About ${name}`, click: about };
@@ -56,12 +63,27 @@ export function macAppMenu(
 /** Holds About and the update item too where there is no app menu. */
 export function helpMenu(options: StandardMenuOptions): MenuItemConstructorOptions {
   const macOS = (options.platform ?? process.platform) === "darwin";
+  const frontend = options.frontend;
+  const choices: MenuItemConstructorOptions[] =
+    frontend === undefined
+      ? []
+      : [
+          { type: "separator" },
+          {
+            label: "Frontend",
+            submenu: [
+              { label: "Choose Build Folder…", click: frontend.choose },
+              { id: RESTORE_FRONTEND, label: "Restore Default Frontend", click: frontend.restore },
+            ],
+          },
+        ];
 
   return {
     role: "help",
     submenu: [
       { label: `${options.name} Help`, click: () => options.openLink(DOCS_URL) },
       { label: "Give Feedback", click: () => options.openLink(FEEDBACK_URL) },
+      ...choices,
       ...(macOS ? [] : [{ type: "separator" } as const, updateItem(options), aboutItem(options)]),
     ],
   };
