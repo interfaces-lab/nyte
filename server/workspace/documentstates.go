@@ -51,7 +51,6 @@ func (w *Workspace) statesOfDocuments(_ context.Context, _ api.Owner, p statesPa
 	for _, path := range slices.Compact(asked) {
 		_, disk, _, err := onDisk(root, path)
 		if err != nil && !unsaved[path] {
-			// What can't be read as text has no version to compare.
 			continue
 		}
 		states.Documents = append(states.Documents, documentState{Path: filepath.ToSlash(path), Disk: disk, Dirty: unsaved[path]})

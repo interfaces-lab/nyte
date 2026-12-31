@@ -15,11 +15,7 @@ const UNCHECKED_NAMES: Readonly<Record<string, RegExp>> = {
   Python: /^[\p{ID_Start}_]\p{ID_Continue}*$/u,
 };
 
-/**
- * Whether a name can take the place of another in a file. Asked only for the languages whose
- * servers write any text as a name. Text that was no name before, such as
- * a path in an import or a string, may become any text.
- */
+/** Whether a name can take the place of another in a file. */
 export function canRename(path: string, from: string, to: string): boolean {
   const name = UNCHECKED_NAMES[servedLanguage(path) ?? ""];
 
@@ -48,7 +44,6 @@ interface RenameInput {
   readonly setPopup: Dispatch<SetStateAction<IntellisensePopupState | undefined>>;
   readonly dismissToEditor: () => void;
   readonly popupTicket: () => number;
-  /** Takes the popup over. What closes it aborts the signal. */
   readonly takePopup: () => { readonly signal: AbortSignal; readonly mine: number };
   readonly setApplyingEdit: (applying: boolean) => void;
 }

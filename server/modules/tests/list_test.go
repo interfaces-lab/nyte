@@ -97,7 +97,6 @@ func TestTheTestsOfAGoFileAreItsFunctionsThatGoTestRunsWithTheirLines(t *testing
 		t.Errorf("the answer is %+v, want complete for 7 tests", got.Answer)
 	}
 
-	// A file with no tests by its name runs all the same, as its package.
 	other := owner.Call("tests.list", params{"folder": dir, "path": "shop/price.go"}).Decode[listed]("")
 	if other.Runner != "go" || len(other.Tests) != 0 || other.Run != "" || other.Answer.State != code.Complete || other.Answer.Checked != "" {
 		t.Errorf("a file that holds no tests answers %+v, want none, complete", other)
@@ -105,7 +104,6 @@ func TestTheTestsOfAGoFileAreItsFunctionsThatGoTestRunsWithTheirLines(t *testing
 	owner.Call("tests.list", params{"folder": dir, "path": "shop"}).AssertCode(api.CodeBadRequest)
 	owner.Call("tests.list", params{"folder": dir, "path": "shop/gone_test.go"}).AssertCode(api.CodeNotFound)
 
-	// The text is the one its editors share, before it is saved.
 	at := params{"folder": dir, "path": "shop/price_test.go"}
 	opened := owner.Watch("documents.open", at)
 	version := opened.Next().Decode[struct {
@@ -183,7 +181,6 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 			file + " lines 30, 33 (its tests are named from a table when the file runs)",
 		}
 		slices.Sort(gaps)
-		// vitest has another text between the names.
 		if runner == "vitest" {
 			for i := range want {
 				names, run, _ := strings.Cut(want[i], " ^")
@@ -194,7 +191,6 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 				want[i] = names + " ^" + run
 			}
 		}
-		// node has no test.skipIf.
 		if runner != "node" {
 			want = append(want, "31-31 skipped if ^skipped if$")
 		}
@@ -202,7 +198,6 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 		left := unchecked(got.Answer)
 		slices.Sort(left)
 		differ(t, "what is not listed of "+file, left, gaps)
-		// node runs a test named adds in a group with the one outside it.
 		if also := map[string][]string{"node": {"outer > adds"}}[runner]; len(got.Tests) == 0 || !slices.Equal(got.Tests[0].Also, also) {
 			t.Errorf("the first test of %s is %+v, want it to say that it runs %q too", file, got.Tests, also)
 		}

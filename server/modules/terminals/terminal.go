@@ -280,7 +280,6 @@ func (t *Terminals) wait(term *terminal) {
 
 	var exit Exit
 
-	// A terminal that ends with the server is left as running, so the next one resumes its program or reports its job.
 	if !t.closing.Load() {
 		exit.Code = new(term.cmd.ProcessState.ExitCode())
 		if err := t.store.Write(context.Background(), func(tx *store.Tx) error { return store.ExitTerminal(context.Background(), tx, term.ID, *exit.Code) }); err != nil {

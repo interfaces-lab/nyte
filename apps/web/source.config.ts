@@ -37,10 +37,7 @@ const remarkExamples = () => (tree: MarkdownNode, file: { data: Record<string, u
   if (names.length > 0) file.data.examples = names;
 };
 
-/**
- * Options set on a collection would replace the default plugin set. Set here, they merge with the
- * `fumadocs` preset.
- */
+/** Options set on a collection would replace the default plugin set. Set here, they merge with the `fumadocs` preset. */
 export default defineConfig({
   mdxOptions: {
     remarkPlugins: (plugins) => [remarkModel, remarkExamples, ...plugins],

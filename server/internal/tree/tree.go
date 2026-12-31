@@ -27,9 +27,7 @@ var readers = sync.Pool{New: func() any { return new(procinfo.EnvReader) }}
 type Tree struct {
 	Session int
 	Tag     string
-	// Others are the PIDs in use before the tree's first process started, in
-	// order. Reading the environment of every process is what makes a scan slow.
-	Others []int
+	Others  []int
 }
 
 func (t Tree) Env() string {
@@ -120,9 +118,7 @@ func (t Tree) scan(reader *procinfo.EnvReader) (members, unsure []int, err error
 	return members, unsure, nil
 }
 
-// Running says which of the tags a process still carries. It reads every
-// process once, however many tags there are, and waits for those too young to
-// tell.
+// Running says which of the tags a process still carries.
 func Running(tags []string) (map[string]bool, error) {
 	reader := readers.Get().(*procinfo.EnvReader)
 	defer readers.Put(reader)
@@ -149,7 +145,6 @@ func Running(tags []string) (map[string]bool, error) {
 	return running, nil
 }
 
-// young says a process whose environment can't be read may show it in a moment.
 func young(pid int) bool {
 	if started, err := procinfo.Started(pid); err != nil || time.Since(started) >= passing {
 		return false

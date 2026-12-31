@@ -9,7 +9,7 @@ import { StrictMode, useState } from "react";
 import type { ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { CodeBridge, CodeTab } from "../../shared/code-contract.ts";
-import { keepUnsavedText } from "../editing/kept-text.ts";
+import { keepUnsavedTextThenClose } from "../editing/kept-text.ts";
 import { shownHost } from "../lib/hosts-bridge.ts";
 import { HostDialogs } from "../hosts/dialogs.tsx";
 import { pickFolder } from "../hosts/folder-dialog.tsx";
@@ -109,10 +109,7 @@ if (container !== null) {
   followPreferences();
   applyAppearance(settings);
   ensureHighlighterPreloaded();
-  // WARNING: before the listener that closes the connection, which tells whether the server has the text.
-  getShellBridge().onKeptTextAsk(keepUnsavedText(connection, { app: getShellBridge() }));
-  // WARNING: not beforeunload. A window's listeners run in the order they were added, capture or not, and what this window runs is ended over the connection there.
-  window.addEventListener("pagehide", () => connection.close());
+  keepUnsavedTextThenClose(connection, getShellBridge());
   reportUnsavedText(connection, (unsaved) => getShellBridge().setUnsaved(unsaved));
 
   const reveal = pageRevealGate();

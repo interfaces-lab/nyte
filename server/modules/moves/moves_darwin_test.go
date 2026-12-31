@@ -50,7 +50,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// mac is a server and a clone of the repository both macs share.
 type mac struct {
 	*nytetest.App
 	t    *testing.T
@@ -92,8 +91,6 @@ func clone(t *testing.T, from string) *gittest.Repo {
 	return repo
 }
 
-// trust has the owner trust the repository, whose remote is a folder: git
-// fetches from one only in a folder that is trusted.
 func (m *mac) trust() {
 	m.t.Helper()
 	m.Owner().Call("workspace.trust", params{"folder": m.repo.Dir, "trusted": true}).AssertOK()
@@ -138,7 +135,6 @@ func (m *mac) request(method, id string, body io.Reader) (int, []byte) {
 	return res.StatusCode, answer
 }
 
-// send packs a folder and relays the package, its size untold as a proxy has it.
 func (m *mac) send(to *mac, folder string, more params) (string, packed) {
 	m.t.Helper()
 	id := uuid.New().String()
@@ -176,7 +172,6 @@ func git(repo *gittest.Repo, args ...string) string {
 	return strings.TrimRight(string(repo.Git(args...)), "\n")
 }
 
-// state is all that a move may not change: status, the index and the refs.
 func state(t *testing.T, repo *gittest.Repo) string {
 	t.Helper()
 	index, err := os.ReadFile(filepath.Join(repo.Dir, ".git", "index"))
@@ -280,7 +275,6 @@ func TestTheAnswerKeepsTheSubfolder(t *testing.T) {
 	here.Owner().Call("moves.land", params{"id": back, "folder": here.repo.Dir}).AssertCode(api.CodeConflict)
 }
 
-// away sends the uncommitted change B from here and has it open there.
 func away(t *testing.T) (here, there *mac, tree *gittest.Repo, chat string) {
 	t.Helper()
 	chat = nytetest.NewID("chat")
@@ -526,7 +520,6 @@ func TestCommitsTheOtherMachineLacksAreFetchedOrRefused(t *testing.T) {
 		t.Error("the commit pushed isn't there")
 	}
 
-	// A commit the remote had once and has no more.
 	here.repo.Commit("dropped")
 	here.repo.Git("update-ref", "refs/remotes/origin/gone", "HEAD")
 	id, _ = here.send(there, here.repo.Dir, nil)
@@ -609,7 +602,6 @@ func TestAPackageThatCannotOpenLeavesNothing(t *testing.T) {
 
 var png = []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01")
 
-// talk makes a chat with one message, sent with files, and what its agent did.
 func talk(t *testing.T, m *mac, folder string, files []params) string {
 	t.Helper()
 	m.Engine().Call("engine.publish", params{"providers": []params{{"id": "p", "name": "P", "configured": true, "sign_in": []params{}, "accounts": []params{}, "models": []params{{"id": "m", "name": "M"}}}}}).AssertOK()
@@ -651,7 +643,6 @@ func TestAChatGoesAlongWithItsImages(t *testing.T) {
 		Equals("chat.title", "Make A").Equals("chat.folder", got.Folder).
 		Equals("chat.model", params{"provider": "p", "id": "m"})
 
-	// An engine with no session for the chat gets all of it with its next run.
 	there.Owner().Call("chats.send", params{"chat": chat, "id": nytetest.NewID("entry"), "text": "go on"}).AssertOK()
 	run := enginetest.New(there.App).Claim()
 	history := run.Decode[[]chats.Entry]("history")

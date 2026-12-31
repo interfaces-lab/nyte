@@ -61,33 +61,24 @@ export interface FrameChoice {
 
 export interface DebugProgramState {
   readonly session: DebugSession;
-  /** The stop the panel shows: the one the program is at, or the one it has just left. */
   readonly stop: DebugStop | undefined;
-  /** A call that moves the program is on its way, or the program has not stopped again since. */
   readonly moving: boolean;
-  /** The server is away: what is shown is as it was. */
   readonly away: boolean;
-  /** Why nothing more can be known of the program, when its server forgot it. */
   readonly lost?: string;
-  /** Why the last thing asked of the program was not done. */
   readonly refused?: string;
   readonly runningTo?: { readonly path: string; readonly line: number };
   readonly lines: readonly DebugLine[];
   readonly chosen: FrameChoice;
-  /** All of the chosen thread's frames, once they were asked for. */
   readonly frames?: readonly DebugFrame[];
   readonly framesMore: number;
   readonly threads?: readonly DebugThread[];
   readonly threadsMore: number;
   readonly threadsOpen: boolean;
-  /** The chosen frame's variables. */
   readonly variables: Inside;
   readonly watched: ReadonlyMap<string, DebugValue>;
   readonly insides: ReadonlyMap<number, Inside>;
-  /** The variables that are open, by the names that lead to each. */
   readonly expanded: ReadonlySet<string>;
   readonly exceptions?: readonly DebugExceptions[];
-  /** It stopped at least once. */
   readonly stopped: boolean;
 }
 
@@ -192,7 +183,6 @@ export class DebugProgram {
 
   readonly get = (): DebugProgramState => this.state;
 
-  /** Follows the program until it ends, over breaks of the connection. */
   async follow(): Promise<void> {
     const { signal } = this.following;
     const stopListening = this.connection.state.subscribe(() => {
@@ -227,14 +217,12 @@ export class DebugProgram {
     }
   }
 
-  /** Stops following the program. It goes on as it is. */
   leave(): void {
     this.following.abort();
     clearTimeout(this.holding);
     this.listeners.notify();
   }
 
-  /** Ends the program. False when it could not be. */
   async end(): Promise<boolean> {
     if (!underDebugger(this.state)) return true;
     try {
@@ -272,7 +260,6 @@ export class DebugProgram {
     });
   }
 
-  /** Settles once the variables of the chosen frame are there, or can't be. */
   async listed(): Promise<void> {
     while (
       this.state.variables.kind === "loading" &&
@@ -288,7 +275,6 @@ export class DebugProgram {
     }
   }
 
-  /** Says why something was not done. */
   say(why: string): void {
     this.publish({ refused: why });
   }
@@ -303,7 +289,6 @@ export class DebugProgram {
     });
   }
 
-  /** Shows a frame, of the thread at the stop unless another is named. */
   async choose(choice: FrameChoice): Promise<void> {
     const { stop, chosen, threads } = this.state;
 
@@ -322,7 +307,6 @@ export class DebugProgram {
     await Promise.all([this.readVariables(), this.readWatched()]);
   }
 
-  /** Lists the rest of the chosen thread's frames. */
   async readFrames(): Promise<void> {
     const at = this.where();
 
@@ -341,7 +325,6 @@ export class DebugProgram {
     if (open && this.state.threads === undefined) void this.readThreads();
   }
 
-  /** Lists all the variables of the chosen frame, where the stop had the first ones. */
   async readVariables(): Promise<void> {
     const at = this.where();
 
@@ -353,7 +336,6 @@ export class DebugProgram {
     this.refill();
   }
 
-  /** Opens or closes a variable. What is inside one is asked for when it is opened. */
   expand(key: string, open: boolean): void {
     const expanded = new Set(this.state.expanded);
 
@@ -363,7 +345,6 @@ export class DebugProgram {
     if (open) this.refill();
   }
 
-  /** Evaluates the watch expressions in the chosen frame. Each runs code in the program. */
   async readWatched(): Promise<void> {
     const at = this.where();
     const expressions = this.watches();
@@ -396,7 +377,6 @@ export class DebugProgram {
     this.refill();
   }
 
-  /** Evaluates one expression in the chosen frame, and puts its value in the output. */
   async evaluate(expression: string): Promise<void> {
     const at = this.where();
 
@@ -419,7 +399,6 @@ export class DebugProgram {
     await Promise.all([this.readVariables(), this.readWatched()]);
   }
 
-  /** All of a variable's value. Undefined when it is too long to have, or can't be read. */
   async wholeValue({
     name,
     ref,
@@ -446,7 +425,6 @@ export class DebugProgram {
     }
   }
 
-  /** Gives a variable another value. Answers with why not. */
   async assign(input: {
     readonly name: string;
     readonly value: string;
@@ -476,7 +454,6 @@ export class DebugProgram {
     return undefined;
   }
 
-  /** Lists the exceptions the adapter can stop the program at, or has it stop at others. */
   async readExceptions(stops?: readonly string[]): Promise<void> {
     if (!underDebugger(this.state) || this.state.session.status === "starting") return;
     await this.ask(async () => {
@@ -491,7 +468,6 @@ export class DebugProgram {
     });
   }
 
-  /** Sets or removes a breakpoint in the program. Answers with why it was not set. */
   async breakpoint(
     place: {
       readonly path: string;
@@ -521,7 +497,6 @@ export class DebugProgram {
     }
   }
 
-  /** Takes what a launch answered beside the session. */
   answered(answer: CodeAnswer): void {
     if (answer.declared !== undefined) this.say(answer.declared);
   }

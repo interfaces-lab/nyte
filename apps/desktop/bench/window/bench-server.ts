@@ -22,10 +22,7 @@ const SERVER_DIR = join(REPO, "server");
 
 export const FOLDER = join(REPO, "apps/desktop");
 
-/**
- * A server home holds Unix sockets, whose paths are capped near 104 bytes, so keep the scratch
- * root short.
- */
+/** A server home holds Unix sockets, whose paths are capped near 104 bytes, so keep the scratch root short. */
 export async function scratchFolder(prefix: string): Promise<string> {
   const root =
     process.env["WINDOW_BENCH_SCRATCH"] ?? join(homedir(), "nyte-scratch", "window-bench");

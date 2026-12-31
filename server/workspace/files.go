@@ -34,21 +34,15 @@ type tree struct {
 	woken, listed chan struct{}
 	full          bool
 	pending       map[string]struct{}
-	// unsettled says a file was written here whose write the watch was not
-	// waited for.
-	unsettled atomic.Bool
-	// writes is the workspace's count of writes, which the watch adds to.
-	writes *atomic.Uint64
+	unsettled     atomic.Bool
+	writes        *atomic.Uint64
 }
 
 type listing struct {
 	files, ignored []string
-	// unreadable is the folders in files that the system keeps the server out of.
-	unreadable []string
-	truncated  bool
-	// partial says the listing is the paths nearest the top of a folder that
-	// is still being walked for the rest.
-	partial bool
+	unreadable     []string
+	truncated      bool
+	partial        bool
 }
 
 type seenPath struct {
@@ -237,11 +231,6 @@ func (t *tree) current(ctx context.Context) (*listing, Cursor, error) {
 
 const previewLimit = 2_000
 
-// preview lists the paths nearest the top of a folder that holds more than
-// previewLimit, so that they can be sent before the whole folder is walked. It
-// is nil for a smaller folder. Git is asked by its rules alone, as git
-// check-ignore takes a millisecond a path in a large index: a tracked file
-// that a rule names is ignored here until the whole folder is listed.
 func (t *tree) preview(ctx context.Context) (*listing, error) {
 	skipped := systemDirs(t.root)
 	var seen listing
@@ -281,7 +270,6 @@ func (t *tree) preview(ctx context.Context) (*listing, error) {
 func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]struct{}) (*listing, bool, error) {
 	var present []seenPath
 	for changed := range paths {
-		// What Lstat finds through a link is listed where it is, not here.
 		if throughLink(t.root, changed) {
 			continue
 		}
@@ -343,7 +331,6 @@ func (t *tree) incremental(ctx context.Context, prev *listing, paths map[string]
 	return &listing{files: files, ignored: ignoredList, unreadable: unreadable, truncated: truncated}, true, nil
 }
 
-// throughLink says whether what is above path in root is no longer all folders.
 func throughLink(root, path string) bool {
 	return ancestorMatches(path, func(dir string) bool {
 		info, err := os.Lstat(joinRoot(root, strings.TrimSuffix(dir, "/")))
@@ -372,8 +359,6 @@ func (t *tree) settle(ctx context.Context) (Cursor, error) {
 	}
 }
 
-// systemDirs is the folders under root that macOS and its apps write to and the
-// owner doesn't: listed, but neither walked nor watched, as an ignored folder is.
 func systemDirs(root string) map[string]bool {
 	dirs := map[string]bool{}
 	home, err := os.UserHomeDir()
@@ -422,7 +407,6 @@ func IgnoredIn(ctx context.Context, dir string) (map[string]bool, bool, error) {
 		return nil, false, err
 	}
 
-	// git ls-files run from inside an ignored folder fails, so ask from the top.
 	var paths []string
 	prefix := ""
 	if rel != "." {

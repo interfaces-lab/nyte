@@ -14,7 +14,6 @@ const snapshotFileLimit = 8 << 20
 
 var snapshotConfig = []string{"-c", "core.splitIndex=false", "-c", "core.untrackedCache=false", "-c", "advice.addIgnoredFile=false"}
 
-// leftOut says why a snapshot leaves a file out, or nothing when it has it.
 func (f *File) leftOut() string {
 	switch {
 	case f.Worktree != "untracked":

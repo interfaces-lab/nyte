@@ -168,11 +168,7 @@ export type TableProps = Omit<ComponentProps<"table">, "className" | "style" | "
   /** Fixes the table at this many pixels wide, with each column at its `TableHead` width. */
   readonly width?: number | undefined;
   readonly fullWidth?: boolean;
-  /**
-   * Whether the table draws its own frame. See {@linkcode TableVariant}.
-   *
-   * @default "framed"
-   */
+  /** Whether the table draws its own frame. See {@linkcode TableVariant}. @default "framed" */
   readonly variant?: TableVariant;
 };
 

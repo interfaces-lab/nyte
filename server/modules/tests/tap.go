@@ -16,43 +16,26 @@ var (
 	tapKey       = regexp.MustCompile(`^([\w-]+):(?: (.*))?$`)
 )
 
-// tapTest is a result line with the diagnostics under it.
 type tapTest struct {
 	depth  int
 	name   string
 	failed bool
 	skip   bool
-	// said is what was written as comments before the result, which is where
-	// a runner puts what the test printed.
-	said []string
-	// notes are the diagnostics, a YAML mapping, by key. raw has its lines.
-	notes map[string]string
-	raw   []string
+	said   []string
+	notes  map[string]string
+	raw    []string
 }
 
-// readTAP reads TAP 13 and 14 with subtests indented by four spaces and
-// diagnostics in YAML, as node --test writes it. A test's name has the names
-// of the subtests around it before it, joined by " > ". Its message is the
-// error of its diagnostics, then what was printed before it. Its place is
-// the first one its stack names in a file of the folder, else its location.
-// Its suite is the file of its location, which node gives for a test that
-// failed. A failed test named as its file is the file failing outside
-// its tests, as one that did not load does.
 func readTAP(in io.Reader, src source) (report, error) {
 	var (
-		r report
-		// names has the subtest open at each depth, said the comments written
-		// at each since its last result, and inner what the results one
-		// deeper came to.
+		r       report
 		names   []string
 		said    = map[int][]string{}
 		inner   = map[int]*struct{ any, failed bool }{}
 		pending *tapTest
-		// key is the diagnostic being read, and block the indent of its
-		// lines when it is a block of text.
-		yaml  bool
-		key   string
-		block = -1
+		yaml    bool
+		key     string
+		block   = -1
 	)
 	end := func() {
 		t := pending
@@ -93,8 +76,6 @@ func readTAP(in io.Reader, src source) (report, error) {
 		}
 		if located && src.local(t.name) == at {
 			f.kind, f.name = Ran, ""
-			// Of a file that did not load node says that it failed, and
-			// what it printed says why.
 			if thrown := slices.IndexFunc(t.said, tapThrown.MatchString); thrown >= 0 {
 				f.says = t.said[thrown]
 			}
@@ -112,7 +93,6 @@ func readTAP(in io.Reader, src source) (report, error) {
 		depth := indent / 4
 
 		if pending != nil && yaml && text == "" {
-			// An empty line is one of a block of text.
 			if block >= 0 {
 				pending.raw = append(pending.raw, "")
 				pending.notes[key] += "\n"
@@ -148,8 +128,6 @@ func readTAP(in io.Reader, src source) (report, error) {
 				}
 				continue
 			default:
-				// A line of a mapping or a list under a key is kept as it is
-				// written, and read no further.
 				pending.raw = append(pending.raw, body)
 				continue
 			}
@@ -186,7 +164,6 @@ func readTAP(in io.Reader, src source) (report, error) {
 	return r, rows.Err()
 }
 
-// unescape reads a name as TAP writes one that has a # or a backslash.
 func unescape(name string) string {
 	return strings.NewReplacer(`\#`, "#", `\\`, `\`).Replace(name)
 }

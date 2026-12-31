@@ -11,7 +11,6 @@ export interface WorkspaceSymbolResults {
   readonly items: readonly WorkspaceSymbolItem[];
   readonly loading: boolean;
   readonly error: string | undefined;
-  /** The languages of the folder whose server gave no answer, and why. */
   readonly unsearched?: string | undefined;
 }
 
@@ -22,12 +21,7 @@ interface AskedFile {
   readonly language: string | undefined;
 }
 
-/**
- * Symbol search as the owner types. It asks the language server of the open file and of one file
- * in each other language of the folder `workspace/symbol`, which answers from the server's index
- * in milliseconds, for the projects that server has loaded. `code.symbols` with a query reads the outline of every file that mentions the text,
- * which takes seconds on a repository, so it is not asked on a keystroke.
- */
+/** Symbol search as the owner types, asking the language servers `workspace/symbol`. */
 export class WorkspaceSymbolSearch {
   private readonly connection: Connection;
 

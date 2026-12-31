@@ -80,9 +80,7 @@ export async function serveRenderer(root = RENDERER): Promise<StaticRenderer> {
 }
 
 export interface LaunchOptions {
-  /** A packaged app whose first script is the bench's. The built Electron runs that script without it. */
   readonly executable?: string;
-  /** The environment the app gets in place of this process's. */
   readonly env?: NodeJS.ProcessEnv;
   readonly home?: string;
   readonly userData: string;

@@ -102,8 +102,6 @@ func (c *Chats) usage(ctx context.Context, _ api.Owner, p usageParams) (UsageLis
 	return list, err
 }
 
-// startedBy finds the chat the owner started for each chat that spent, reading
-// the chats a level of the tree at a time.
 func startedBy(ctx context.Context, from store.Reader, runs []store.Spent) (map[id.Chat]store.Origin, error) {
 	origins := map[id.Chat]store.Origin{}
 	var level []id.Chat
@@ -140,8 +138,6 @@ func startedBy(ctx context.Context, from store.Reader, runs []store.Spent) (map[
 	return started, nil
 }
 
-// addUp sums the runs, which come in the order they were claimed, by day,
-// chat and model, and names the chats they count toward.
 func addUp(runs []store.Spent, started map[id.Chat]store.Origin, zone *time.Location) ([]UsageEntry, []UsageChat) {
 	type key struct {
 		day   string

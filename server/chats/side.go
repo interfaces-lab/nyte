@@ -71,14 +71,11 @@ func (c *Chats) sideSection(ctx context.Context, side store.Side) (resources.Sec
 	var lines []string
 	if side.Entry != nil {
 		err := c.store.Read(ctx, func(from *store.Snapshot) error {
-			// The outline may be held in memory, so a query has to fix the moment
-			// SQLite reads at first, and tell whether the entry was still there.
 			stands, err := store.Outcomes(ctx, from, side.Chat, []id.Entry{*side.Entry})
 			if err != nil || len(stands) == 0 {
 				return err
 			}
 
-			// Past this size, newestLines stops at a line already read.
 			size, tip := 0, side.Entry
 			for turns := pageTurns; tip != nil && size <= sideBudget+2; turns *= 2 {
 				path, _, err := store.OutlineTail(ctx, from, side.Chat, *tip, turns)

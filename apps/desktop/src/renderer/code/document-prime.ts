@@ -8,7 +8,6 @@ const PRIME_WAIT_MS = 30;
 
 interface Primed {
   readonly opening: DocumentOpening;
-  /** Whether the document takes the keyboard focus as it opens. */
   readonly focus: boolean;
   readonly place: TextPlace | undefined;
 }

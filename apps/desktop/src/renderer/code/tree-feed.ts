@@ -5,7 +5,6 @@ import { treeStatus } from "./git-pierre.ts";
 
 interface TreeFilesEvent {
   readonly snapshot: boolean;
-  /** A snapshot of only the rows to draw first, before the whole listing. */
   readonly preview?: boolean;
   readonly files: readonly string[];
   readonly ignored: readonly string[];
@@ -21,9 +20,7 @@ export interface TreeFeed {
   files(event: TreeFilesEvent): void;
   status(event: TreeStatusEvent): void;
   expanded(path: string, expanded: boolean): void;
-  /** Reads the ignored folder that holds `path` again, since the server follows none of what is in one. */
   changed(path: string): void;
-  /** Draws the rows again, since the tree doesn't see a change in what their decorations say. */
   redecorate(): void;
   dispose(): void;
 }

@@ -3,7 +3,6 @@ import { cursorStore } from "./cursors.ts";
 
 export interface Place {
   readonly path: string;
-  /** For a file outside the folder, the file in it that led there. */
   readonly from?: string | undefined;
   readonly line: number;
   readonly column: number;

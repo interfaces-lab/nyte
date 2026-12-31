@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import { CHAT_STILL_TOO_LONG } from "@nyte-ai/sdk/view";
 import { RunFailure } from "../run-failure.ts";
 import type {
   AssistantMessage,
@@ -119,7 +120,7 @@ export async function runLoop(
       }
       throw new RunFailure(
         "context_window",
-        `The chat doesn't fit in the model's context window, even shortened. Start a new chat to go on. The provider said: ${failure.message}`,
+        `${CHAT_STILL_TOO_LONG} The provider said: ${failure.message}`,
       );
     }
     if (failure !== undefined) {

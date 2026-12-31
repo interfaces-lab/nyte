@@ -6,8 +6,8 @@ import {
   taskEnded,
   withoutCommands,
 } from "@nyte-ai/sdk/view";
-import { GLANCED } from "./work-props.ts";
-import type { WaitingChat, WorkProps, WorkingChat } from "./work-props.ts";
+import { GLANCED } from "../widget/work-props.ts";
+import type { WaitingChat, WorkProps, WorkingChat } from "../widget/work-props.ts";
 
 export function glanceWork({
   server,

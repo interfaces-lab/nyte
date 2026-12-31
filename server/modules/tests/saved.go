@@ -16,9 +16,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// kept bounds the profiles a server keeps: how many, how many bytes in all,
-// and for how long. A capture that puts them over a bound evicts the oldest
-// first, and never itself.
 type kept struct {
 	count int
 	bytes int64
@@ -59,8 +56,6 @@ type Benchmark struct {
 	Each string `json:"each" jsonschema:"what one run cost, as the runner writes it"`
 }
 
-// held are the files of a saved profile, in order, and where the one file,
-// or their folder when there are several.
 func (t *Tests) held(id string) (files []string, where string) {
 	dir := filepath.Join(t.profiles, id)
 	files, _ = filepath.Glob(filepath.Join(dir, "*"))
@@ -71,7 +66,6 @@ func (t *Tests) held(id string) (files []string, where string) {
 	return files, dir
 }
 
-// captures lists the saved profiles, the oldest first.
 func (t *Tests) captures() ([]Capture, error) {
 	entries, err := os.ReadDir(t.profiles)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -81,7 +75,6 @@ func (t *Tests) captures() ([]Capture, error) {
 	for _, entry := range entries {
 		written, err := os.ReadFile(filepath.Join(t.profiles, entry.Name(), "capture.json"))
 		var c Capture
-		// A folder with no capture in it is one a save did not finish.
 		if err != nil || json.Unmarshal(written, &c) != nil {
 			continue
 		}
@@ -92,8 +85,6 @@ func (t *Tests) captures() ([]Capture, error) {
 	return saved, nil
 }
 
-// evict removes the profiles past the bounds, the oldest first, and says
-// which. keep names one that stays.
 func (t *Tests) evict(keep string) ([]string, error) {
 	saved, err := t.captures()
 	if err != nil {
@@ -105,7 +96,6 @@ func (t *Tests) evict(keep string) ([]string, error) {
 		bytes += c.Bytes
 		whole[c.ID] = true
 	}
-	// A folder with no capture in it is what a save that was cut off left.
 	entries, _ := os.ReadDir(t.profiles)
 	for _, entry := range entries {
 		if !whole[entry.Name()] {
@@ -127,8 +117,6 @@ func (t *Tests) evict(keep string) ([]string, error) {
 	return evicted, nil
 }
 
-// save keeps the files of a profile, names the capture after them and after
-// when it was made, and evicts what the bounds no longer hold.
 func (t *Tests) save(c *Capture, files []string) (evicted []string, err error) {
 	t.saving.Lock()
 	defer t.saving.Unlock()
@@ -153,7 +141,6 @@ func (t *Tests) save(c *Capture, files []string) (evicted []string, err error) {
 			return nil, err
 		}
 	}
-	// The capture is written last: a folder without one is not a profile.
 	written, err := json.Marshal(c)
 	if err != nil {
 		return nil, err
@@ -165,7 +152,6 @@ func (t *Tests) save(c *Capture, files []string) (evicted []string, err error) {
 	return t.evict(c.ID)
 }
 
-// load reads a saved profile.
 func (t *Tests) load(id string) (Capture, sampled, error) {
 	t.saving.Lock()
 	defer t.saving.Unlock()

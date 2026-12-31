@@ -15,7 +15,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// queued waits until a goroutine that runs method waits for a mutex.
 func queued(t *testing.T, method string) {
 	t.Helper()
 

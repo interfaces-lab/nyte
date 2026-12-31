@@ -13,7 +13,6 @@ import (
 func TestTheMoreUsesASymbolHasTheLessOfEachIsPrinted(t *testing.T) {
 	t.Parallel()
 
-	// A function of 40 lines with two lines of parameters and a use on line 30.
 	lines := []string{"func long(a int,", "\tb int) {"}
 	for n := 3; n < 40; n++ {
 		lines = append(lines, fmt.Sprintf("\tline%d()", n))
@@ -47,8 +46,6 @@ func TestTheMoreUsesASymbolHasTheLessOfEachIsPrinted(t *testing.T) {
 func TestSymbolsOfOneNameAreOneAnswerOnlyWhenTheyShareAUse(t *testing.T) {
 	t.Parallel()
 
-	// The first and the third share a use through the second. The fourth is
-	// used on a line the first is used on, further along.
 	uses := [][]string{{"x:1:1"}, {"x:1:1", "y:2:1"}, {"y:2:1"}, {"x:1:9"}, nil}
 	groups := byFamily("Close", []string{"a.go:1:1", "b.go:1:1", "c.go:1:1", "d.go:1:1", "e.go:1:1"}, uses, func(family []int) (codeResult, error) {
 		return codeResult{ID: fmt.Sprint(family)}, nil

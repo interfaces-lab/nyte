@@ -12,10 +12,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// An observation is what the server found in a folder after a run that
-// changed files there ended. It is the owner's: a run view carries it, and it
-// is in no entry, so in nothing a model is given.
-
 type ObservationState string
 
 const (
@@ -71,8 +67,7 @@ type ObservedScope struct {
 	Compared Compared `json:"compared" jsonschema:"start: an earlier check found the folder as the run started on it, and nothing but the run's time lies between, so what is new appeared while the run was going. earlier: an earlier check is compared with, and the folder also changed outside the run, before it started or after it ended. none: no earlier check covers the scope, so nothing in it is called new"`
 }
 
-// ObservedFinding is a row of code.check, with the scope it is in and how it
-// compares.
+// ObservedFinding is a row of code.check, with the scope it is in and how it compares.
 type ObservedFinding struct {
 	Path     string        `json:"path" jsonschema:"relative to the chat's folder, with slashes"`
 	Line     int           `json:"line" jsonschema:"counted from 1; 0 for a finding about the whole file"`
@@ -108,13 +103,10 @@ type ObservedUnchecked struct {
 	Why  string `json:"why"`
 }
 
-// Shown says the observation has something for the owner to see: an error
-// that is new, or one nothing says was there before.
+// Shown says the observation has something for the owner to see.
 func (o Observation) Shown() bool { return o.Counts.New+o.Counts.Present > 0 }
 
-// Ended is a run that ended after an engine held it, as what looks at its
-// folder afterwards is told of it. The run is read from the store, where it
-// is saved as ended; a run taken back is not there.
+// Ended is a run that ended after an engine held it, as what looks at its folder afterwards is told of it.
 type Ended struct {
 	Run    id.Run
 	Chat   id.Chat
@@ -138,10 +130,7 @@ func (c *Chats) tellEnded(work *working) {
 	c.ended(ended)
 }
 
-// Observed saves what was found after a run. One with something to show is a
-// change to the run, which the chat's watchers are sent. Any other is kept
-// for a read of the chat, and neither wakes a watcher nor makes the chat
-// unread. A run that is gone is left alone.
+// Observed saves what was found after a run.
 func (c *Chats) Observed(ctx context.Context, run id.Run, observed Observation) error {
 	encoded, err := json.Marshal(observed)
 	if err != nil {

@@ -122,7 +122,7 @@ func TestTruncatedLinesReportIsNotComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chunk := bytes.Repeat([]byte("a\n"), 32<<10) // 64 KiB
+	chunk := bytes.Repeat([]byte("a\n"), 32<<10)
 	for range 1024 {
 		if _, err := f.Write(chunk); err != nil {
 			_ = f.Close()

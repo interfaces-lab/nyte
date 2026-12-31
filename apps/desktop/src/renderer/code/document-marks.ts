@@ -7,7 +7,6 @@ import { TestRunsContext } from "./test-runs.ts";
 import { DocumentTests } from "./test-session.ts";
 
 export interface DocumentMarks {
-  /** The lines of the document that have something under them. */
   readonly annotations: AnnotationLines;
   readonly slots: GutterSlots;
   readonly tests: DocumentTests | null;

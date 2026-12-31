@@ -1,13 +1,7 @@
-// Writes the provider marks the boards use to icons/central/*.svg.
-// They are Central Icons, licensed and kept out of git, so this reads them
-// as packages/ui resolves them. Run from design/mobile/ios:
-//   node scripts/provider-icons.mjs
+// Central Icons are licensed and kept out of git, so this reads them as packages/ui resolves them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
-// The names and components `packages/ui/src/glyphs/central.tsx` gives each
-// provider. Desktop picks one with `providerIcon` in
-// apps/desktop/src/renderer/models/picker-state.ts.
 const PROVIDER_ICONS = {
   "provider-claude-code": "IconClawd",
   "provider-openai-codex": "IconOpenaiCodex",
@@ -35,7 +29,6 @@ mkdirSync(folder, { recursive: true });
 for (const [name, component] of Object.entries(PROVIDER_ICONS)) {
   const markup = renderToStaticMarkup(createElement(central(component), { mode: "raw" }));
 
-  // Elyx tints near-black ink, so the mark is written in black.
   writeFileSync(new URL(`${name}.svg`, folder), `${markup.replaceAll("currentColor", "#000")}\n`);
   console.log(`${name}.svg`);
 }

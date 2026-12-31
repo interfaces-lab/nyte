@@ -22,11 +22,7 @@ import type { StatusPolling } from "./language-status.ts";
 
 const FAILED_MS = 5000;
 
-/**
- * The language server and the helpers of a file, in the status bar: an item that says how they are
- * doing, which opens the list of them with why one isn't running and what to do about it. Nothing
- * is drawn for a file that none serves.
- */
+/** The status bar item for a file's language server and helpers, which opens the list of them. */
 export function LanguageTools({
   connection,
   folder,

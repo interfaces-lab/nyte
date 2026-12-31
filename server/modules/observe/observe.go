@@ -1,5 +1,4 @@
-// Package observe checks the folders a run changed after it ends. It is saved
-// beside the run, in no entry, so no agent reads it.
+// Package observe checks the folders a run changed after it ends.
 package observe
 
 import (
@@ -31,15 +30,12 @@ const (
 	// Setting disables observing when set to false.
 	Setting = "agents.observe"
 
-	// within is how long one observation's check may take; past it the observation is saved unfinished.
-	within = time.Minute
-	// scopeFiles is the served files above which a package is too big to check after every run.
+	within        = time.Minute
 	scopeFiles    = 600
 	scopesChecked = 8
 	findingsKept  = 50
 	messageKept   = 400
-	// Above baselineKept, the next check cannot prove a finding is new.
-	baselineKept = 500
+	baselineKept  = 500
 
 	noCommands = "the run was not allowed to run commands"
 	notRun     = "declared in .nyte/code.json, not run: "
@@ -72,8 +68,7 @@ type Observer struct {
 	cancel context.CancelFunc
 	going  sync.WaitGroup
 
-	mu sync.Mutex
-	// lanes maps a folder while a check runs for it, with the job that waits.
+	mu      sync.Mutex
 	lanes   map[string]*lane
 	waiting int
 	changed chan struct{}
@@ -83,8 +78,7 @@ type Observer struct {
 type lane struct{ next *job }
 
 type job struct {
-	ended chats.Ended
-	// absorbed are runs that ended in the folder while this one waited; their changes are checked with it.
+	ended    chats.Ended
 	absorbed []chats.Ended
 }
 
@@ -137,8 +131,7 @@ func (o *Observer) settled(n int) {
 	o.changed = make(chan struct{})
 }
 
-// Ended queues a run after any running check for its folder. A waiting run is
-// absorbed by the newer one so one check covers both.
+// Ended queues a run after any running check for its folder.
 func (o *Observer) Ended(ended chats.Ended) {
 	if ended.Folder == "" {
 		return
@@ -180,8 +173,7 @@ func (o *Observer) Ended(ended chats.Ended) {
 
 type gated struct{}
 
-// Declares ignores declared checkers and providers when a run could not run
-// commands, because they execute repository code.
+// Declares ignores declared checkers and providers when a run could not run commands.
 func Declares(declares func(ctx context.Context, folder string) (code.Declared, error)) func(ctx context.Context, folder string) (code.Declared, error) {
 	return func(ctx context.Context, folder string) (code.Declared, error) {
 		declared, err := declares(ctx, folder)
@@ -209,7 +201,6 @@ type checked struct {
 	Answer      code.Answer       `json:"answer"`
 }
 
-// known identifies a finding across edits above it, so line numbers are omitted.
 type known struct {
 	Path     string   `json:"path"`
 	Source   string   `json:"source,omitzero"`
@@ -224,8 +215,6 @@ func knownFrom(d code.Diagnostic) known {
 
 func (k known) key() string { return k.Path + "\x00" + k.Source + "\x00" + k.Code + "\x00" + k.Message }
 
-// State is the folder's snapshot during the check, empty unless it stood still.
-// Over says findings past baselineKept were dropped.
 type baseline struct {
 	At       time.Time `json:"at"`
 	State    string    `json:"state,omitzero"`
@@ -239,8 +228,6 @@ func inScope(scope, rel string) bool {
 	return scope == "." || rel == scope || strings.HasPrefix(rel, scope+"/")
 }
 
-// earlier is the last baseline that covered scope: the newest among the
-// scope's own and those of the folders above it, cut to the scope.
 func earlier(ctx context.Context, from store.Reader, folder, scope string) (*baseline, error) {
 	var newest *baseline
 	for at := scope; ; at = path.Dir(at) {
@@ -258,8 +245,6 @@ func earlier(ctx context.Context, from store.Reader, folder, scope string) (*bas
 	}
 }
 
-// observable skips foreground subagents (their parent's check covers their
-// edits), side chats, and compactions.
 func (o *Observer) observable(ended chats.Ended) (run store.Run, observable bool, err error) {
 	var chat store.Chat
 	err = o.opts.Store.Read(o.ctx, func(from *store.Snapshot) (err error) {
@@ -296,8 +281,6 @@ func (o *Observer) changedFiles(last observedRun, absorbed []observedRun, listed
 	return slices.Compact(changed), notes, nil
 }
 
-// askCheck asks code.check about paths. A non-empty state means the observation
-// ends there with reason: out of time, or refused. at is when the check answered.
 func (o *Observer) askCheck(checking context.Context, lapsed <-chan struct{}, folder string, paths []string) (found checked, at time.Time, state chats.ObservationState, reason string, err error) {
 	answer, err := o.opts.Check.Ask(checking, api.Owner{}, map[string]any{"folder": folder, "paths": paths, "severity": "error"})
 	at = time.Now().UTC()
@@ -319,11 +302,6 @@ func (o *Observer) askCheck(checking context.Context, lapsed <-chan struct{}, fo
 	return found, at, "", "", err
 }
 
-// compareScopes holds the check's findings against each scope's baseline and
-// returns each scope's updated check (with kept holding the findings found now
-// and gone holding baseline findings not found again), the findings to show,
-// and their counts. A finding lands in exactly one scope: no scope is inside
-// another (scopesOf removes nested ones).
 func compareScopes(scopes []string, befores []*baseline, at time.Time, diagnostics []code.Diagnostic) (checks []scopeCheck, shown []chats.ObservedFinding, counts chats.ObservedCounts) {
 	checks = make([]scopeCheck, len(scopes))
 	for i, scope := range scopes {
@@ -350,7 +328,6 @@ func compareScopes(scopes []string, befores []*baseline, at time.Time, diagnosti
 				counts.Unchanged++
 				continue
 			case before.Over:
-				// The baseline was cut at baselineKept; this may be one of the findings not kept.
 				counts.Unchanged++
 				continue
 			default:
@@ -382,15 +359,6 @@ func fileExists(folder, rel string) bool {
 	return err == nil
 }
 
-// settleGone decides what became of each finding the baseline had and this
-// check did not. It counts as fixed when its file is gone, or when every
-// checker that found it covered that file again. The check of the folder
-// doesn't say which files a checker covered, so each is asked by name about
-// its files, and its count must equal theirs; a declared checker left out
-// whole says nothing of the others. A finding the by-name check reports
-// again is unchanged. settleGone adds Fixed or Unchanged to counts for each,
-// keeps in kept the ones not known to be fixed, and returns when the last
-// check answered, or the state and reason when the observation ends early.
 func (o *Observer) settleGone(checking context.Context, lapsed <-chan struct{}, folder string, found checked, checks []scopeCheck, counts *chats.ObservedCounts) (at time.Time, state chats.ObservationState, reason string, err error) {
 	again := map[string][]string{}
 	for _, s := range checks {
@@ -403,7 +371,6 @@ func (o *Observer) settleGone(checking context.Context, lapsed <-chan struct{}, 
 			}
 		}
 	}
-	// missed: findings the by-name check had beyond what the folder check had, per key.
 	covered, missed, had := map[string]bool{}, map[string]int{}, tallyFindings(found.Diagnostics)
 	for _, checker := range slices.Sorted(maps.Keys(again)) {
 		files := slices.Compact(slices.Sorted(slices.Values(again[checker])))
@@ -498,7 +465,6 @@ func (o *Observer) observe(work *job) error {
 		observed.Scopes[i] = chats.ObservedScope{Path: scope, Compared: chats.ComparedNone}
 	}
 
-	// Equal snapshots before and after prove the findings belong to that state.
 	stood := o.opts.Folders.Snapshot(ctx, folder)
 	checking, stop := context.WithCancel(ctx)
 	defer stop()
@@ -549,7 +515,6 @@ func (o *Observer) observe(work *job) error {
 	if err != nil {
 		return err
 	}
-	// At is when the last check answered, the by-name ones included.
 	if !retryAt.IsZero() {
 		observed.At = retryAt
 	}
@@ -602,11 +567,6 @@ func (o *Observer) observe(work *job) error {
 	return o.opts.Save(ctx, ended.Run, observed)
 }
 
-// changes lists the files under the folder that a run changed, relative to
-// it, with slashes: the files the edit tool wrote, plus, in a repository with
-// both snapshots, the files that differ between them, and elsewhere the files
-// modified since the run was made, plus one served file of each folder whose
-// own time moved (a file was made, removed or renamed in it).
 func (o *Observer) changes(ctx context.Context, run store.Run, ended chats.Ended, listed []string) ([]string, error) {
 	var changed []string
 	add := func(file string) {
@@ -638,8 +598,6 @@ func (o *Observer) changes(ctx context.Context, run store.Run, ended chats.Ended
 			changed = append(changed, rel)
 		}
 	}
-	// A deleted file is absent from listed, so a remaining served file in the
-	// same directory stands in for it.
 	for _, rel := range listed {
 		if slices.Contains(folders, path.Dir(rel)) && !strings.HasSuffix(rel, "/") && o.opts.Language.Named(filepath.Join(ended.Folder, filepath.FromSlash(rel))) != "" {
 			changed = append(changed, rel)
@@ -649,12 +607,6 @@ func (o *Observer) changes(ctx context.Context, run store.Run, ended chats.Ended
 	return changed, nil
 }
 
-// scopesOf is what is checked for the changed files: each file's package,
-// the nearest folder with its server's marker, so files that use what
-// changed are checked too. A package serving more than scopeFiles files is
-// too much after every run: the file's folder is checked instead, then the
-// file. A scope inside another is checked with it. more counts the scopes
-// past scopesChecked, which are left out.
 func (o *Observer) scopesOf(folder string, listed, changed []string) (scopes []string, more int) {
 	tooBig := map[string]bool{}
 	overLimit := func(scope string) bool {
@@ -682,7 +634,6 @@ func (o *Observer) scopesOf(folder string, listed, changed []string) (scopes []s
 		within, _ := filepath.Rel(folder, marked)
 		scope := filepath.ToSlash(within)
 		if overLimit(scope) {
-			// The file may be gone, and its folder with it.
 			scope = path.Dir(rel)
 			for scope != "." {
 				if _, err := os.Stat(filepath.Join(folder, filepath.FromSlash(scope))); err == nil {

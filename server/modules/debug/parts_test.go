@@ -16,7 +16,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/debug"
 )
 
-// touch makes a file a program of the fake's waits for.
 func touch(t *testing.T, dir, name string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, name), nil, 0o644); err != nil {
@@ -60,18 +59,15 @@ func TestAProgramInSeveralPartsIsOneSessionWhoseStopIsTheFirstThreadsAndTheOther
 	differ(t, "the breakpoints, each bound in the parts that have its file", first.Session.Breakpoints, []debug.Breakpoint{{Path: "one.parts", Line: 3, Bound: true}, {Path: "two.parts", Line: 4, Bound: true}})
 	one := first.Session.Stop.Thread
 
-	// Another part stops: it waits, and the stop says how many do.
 	following := owner.Watch("debug.watch", params{"session": id})
 	touch(t, dir, "two")
 	waits := until(following, func(s debug.Session) bool { return s.Stop != nil && s.Stop.Waiting == 1 })
 	differ(t, "the stop when another part stops", place(waits.Stop), "one.parts:3 in main on breakpoint")
 	differ(t, "the threads", threads(t, owner, id), []string{"current stopped at one.parts breakpoint", "stopped at two.parts breakpoint", "running"})
 
-	// A step is its own thread's, whatever waits.
 	stepped := call("debug.next", params{"session": id, "evaluate": []string{"a"}})
 	differ(t, "after a step", []string{place(stepped.Session.Stop), stepped.Values[0].Value}, []string{"one.parts:4 in main on step", "2,2"})
 
-	// The other can be asked while it waits, and each has its own refs.
 	listed := owner.Call("debug.threads", params{"session": id}).Decode[[]debug.Thread]("threads")
 	two := listed[1].ID
 	if one == two {
@@ -92,12 +88,10 @@ func TestAProgramInSeveralPartsIsOneSessionWhoseStopIsTheFirstThreadsAndTheOther
 	owner.Call("debug.stack", params{"session": id, "thread": running}).AssertCode(api.CodeConflict)
 	owner.Call("debug.stack", params{"session": id, "thread": 99}).AssertCode(api.CodeNotFound)
 
-	// Continuing goes to the next that waits, and the part that runs on ends.
 	next := call("debug.continue", params{"session": id})
 	differ(t, "after continuing", place(next.Session.Stop), "two.parts:4 in main on breakpoint")
 	children := []string{local(t, next.Session.Stop, "child")}
 
-	// The session ends only when its first part says so.
 	touch(t, dir, "done")
 	end := call("debug.continue", params{"session": id})
 	if s := end.Session; s.Status != debug.Ended || s.End.Why != debug.Exited || *s.End.Code != 4 || end.Answer.State != code.Complete {
@@ -157,7 +151,6 @@ func TestAPartThatBreaksOffIsNamedAndTheRestOfTheProgramIsStillDebugged(t *testi
 		t.Errorf("the program left the session %+v with the answer %+v, want it exited, complete", end.Session, end.Answer)
 	}
 
-	// The adapter itself falls over: every part goes, and what each started.
 	fell := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "crash.parts", "keep": true, "breakpoints": []params{{"path": "falls.parts", "line": 2}}}).Decode[outcome]("")
 	pids := []string{local(t, fell.Session.Stop, "adapter"), local(t, fell.Session.Stop, "child")}
 	dead := owner.Call("debug.continue", params{"session": fell.Session.ID}).Decode[outcome]("")
@@ -304,7 +297,6 @@ func TestTheFirstPartToStopAnswersAPauseAndTheOthersAreLetGoOn(t *testing.T) {
 	if paused == nil || paused.Reason != "pause" || !strings.HasSuffix(paused.Path, ".parts") || paused.Line != 3 {
 		t.Fatalf("the pause answered %s, want one of the parts", place(paused))
 	}
-	// The other was let go, so continuing has nothing else to stop at.
 	touch(t, dir, "done")
 	end := owner.Call("debug.continue", params{"session": id}).Decode[outcome]("")
 	if s := end.Session; s.Status != debug.Ended || s.End.Why != debug.Exited {
@@ -345,8 +337,6 @@ func TestAClientThatFollowsGetsWhatIsPrintedInPiecesAndOneThatJoinsLateAllOfIt(t
 			id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "app." + kind, "keep": true, "breakpoints": []params{
 				{"path": file, "line": 2}, {"path": file, "line": 4, "log": "a={a}"},
 			}}).Decode[outcome]("").Session.ID
-			// text puts the pieces of a stream together, each where the last
-			// one ended, up to the event that passes.
 			text := func(from int, following *nytetest.Stream, passes func(debug.Session) bool) (string, int, []debug.Hit, debug.Session) {
 				t.Helper()
 				var (
@@ -372,12 +362,8 @@ func TestAClientThatFollowsGetsWhatIsPrintedInPiecesAndOneThatJoinsLateAllOfIt(t
 			differ(t, "what came next", more, "two\n")
 			differ(t, "the hits in it", hits, []debug.Hit{{Path: file, Line: 4, Text: "a=1"}})
 
-			// The output since the last stop has not the first line, and a
-			// client that joins now gets it all the same.
 			late := owner.Watch("debug.watch", params{"session": id, "printed": zero})
 			resumed := owner.Watch("debug.watch", params{"session": id, "printed": 4})
-			// Each follows once its first event is there. Until then the
-			// program must not end, since a watch of one that has is refused.
 			joined := func(debug.Session) bool { return true }
 			whole, place, hits, _ := text(0, late, joined)
 			differ(t, "what one that joins late has", whole, "one\ntwo\n")
@@ -436,7 +422,6 @@ func TestTheExceptionsToStopAtAreChosenAtTheLaunchAndWhileTheProgramRuns(t *test
 	refused := launch(params{"path": "app.fake", "stops": []string{"some"}})
 	differ(t, "a launch with a filter there is not", refused.Answer.Reason, "fake has no exceptions some to stop at: it has uncaught, all")
 
-	// Every part has them.
 	part := launch(params{"path": "app.parts", "stops": []string{"all"}})
 	differ(t, "the stop in a part", place(part.Session.Stop), "kid.parts:2 in main on exception")
 	owner.Call("debug.stop", params{"session": part.Session.ID}).AssertOK()
@@ -518,7 +503,6 @@ func TestAnEditorsBreakpointsGoWithTheLaunchAndTheProgramRunsThoughNoneBind(t *t
 	}
 }
 
-// settled waits until nothing of the sessions is left.
 func settled(t *testing.T, owner *nytetest.Client) {
 	t.Helper()
 	for deadline := time.Now().Add(nytetest.Patience); len(sessions(t, owner, nil)) > 0; runtime.Gosched() {

@@ -8,7 +8,6 @@ const WARM_AFTER_MS = 500;
 
 export interface WarmSettings extends SettingsWindow<BrowserWindow> {
   warmSoon(): void;
-  /** Every window but the hidden Settings window. */
   openWindows(): BrowserWindow[];
 }
 

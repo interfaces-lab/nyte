@@ -81,7 +81,7 @@ export function extractToolCall(
   }
 }
 
-/** The files a patch changed. `turnDiff` is the turn's diff after it, which alone tells a file it made from one it wrote over, and `written` what the turn's earlier patches left in each file. */
+/** The files a patch changed, told as made or written over by `turnDiff` and `written`, what the turn's earlier patches left. */
 export function readFileChangeEdits(
   item: Json,
   cwd: string,
@@ -102,15 +102,15 @@ export function readFileChangeEdits(
     const own = find(to);
 
     if (after === undefined) return [];
-    // WARNING: the diff is against the turn's start, and the owner may have accepted what an earlier patch left.
-    let before = written.get(to);
+    const earlierPatchLeft = written.get(to);
 
-    if (before === undefined) {
-      if (own === undefined ? find(from) !== undefined : own.includes("\nnew file mode ")) {
-        return [{ path: to, new_text: after }];
-      }
-      before = own && undoHunks(after, readHunks(own));
+    if (
+      earlierPatchLeft === undefined &&
+      (own === undefined ? find(from) !== undefined : own.includes("\nnew file mode "))
+    ) {
+      return [{ path: to, new_text: after }];
     }
+    const before = earlierPatchLeft ?? (own && undoHunks(after, readHunks(own)));
 
     return before === undefined ? [] : [{ path: to, old_text: before, new_text: after }];
   };
@@ -135,7 +135,7 @@ export function readFileChangeEdits(
   });
 }
 
-/** The folder a turn's diff names files from, as given and without links. Codex settles on it when the turn starts. */
+/** The folders a turn's diff names files from, as given and without links. */
 export function findDiffRoots(cwd: string): readonly string[] {
   let root = cwd;
 

@@ -1,7 +1,4 @@
-/**
- * The globs in a "Files to include" or "Files to exclude" field, which commas or semicolons
- * separate outside braces. A plain path is that file, or everything in that folder.
- */
+/** The globs in a "Files to include" or "Files to exclude" field. */
 export function filePatterns(value: string): string[] {
   const written = value.match(/(?:\{[^}]*\}|[^,;])+/gu) ?? [];
 

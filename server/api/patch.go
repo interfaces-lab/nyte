@@ -173,9 +173,6 @@ func (d *differ) array(base, next []byte, depth int) bool {
 	}, func(i int) { d.out = append(d.out, now[i]...) })
 }
 
-// match says whether an element of an array is one of the array before: the
-// same, or alike by name while its contents may differ. Unnamed elements that
-// differ can only be told to be the same by their place.
 type match int
 
 const (
@@ -184,9 +181,6 @@ const (
 	alike
 )
 
-// align finds the elements the next array keeps: those from from on, count of
-// them, which it starts with. It can have lost some before them and gained some
-// after.
 func align(was, now int, compare func(i, j int) match) (from, count int) {
 	if was == 0 || now == 0 {
 		return 0, 0
@@ -634,8 +628,6 @@ func unquote(quoted []byte) ([]byte, bool) {
 	return text, err == nil
 }
 
-// overlap finds the start of now inside was by where they are in memory: text
-// that streams in is written to the end of one buffer.
 func overlap(was, now []byte) (from, n int) {
 	if len(was) == 0 || len(now) == 0 {
 		return 0, 0

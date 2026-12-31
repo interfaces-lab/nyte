@@ -35,7 +35,6 @@ func TestTheProgramBehindAShimIsFound(t *testing.T) {
 	shims.Use()
 	finds(t, "tool", filepath.Join(shims.Real, "tool"))
 
-	// mise's shims are links to mise.
 	bin, tool := t.TempDir(), filepath.Join(t.TempDir(), "tool")
 	program(t, tool, "")
 	program(t, filepath.Join(bin, "mise"), `[ "$PWD $1 $2" = "/ which tool" ] && echo '`+tool+`'`)
@@ -112,7 +111,6 @@ func TestAScriptIsStartedWithTheInterpreterBehindItsShim(t *testing.T) { //nolin
 		}
 	}
 
-	// nodenv's shims are scripts that run it.
 	manager, behind := t.TempDir(), filepath.Join(t.TempDir(), "agent")
 	program(t, behind, "")
 	program(t, filepath.Join(manager, "nodenv"), `[ "$PWD $1 $2" = "/ which agent" ] && echo '`+behind+`'`)
@@ -122,8 +120,6 @@ func TestAScriptIsStartedWithTheInterpreterBehindItsShim(t *testing.T) { //nolin
 	}
 }
 
-// The real mise, offline and with two versions of node that are scripts. It
-// installs nothing.
 func TestMiseTakesNoVersionFromAFolderAndTheOwnersStillCounts(t *testing.T) { //nolint:paralleltest // It sets the environment.
 	mise, err := programs.Find(t.Context(), "mise")
 	if err != nil {
@@ -180,7 +176,6 @@ func TestMiseTakesNoVersionFromAFolderAndTheOwnersStillCounts(t *testing.T) { //
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			write(t, tc.owners, map[bool]string{true: "[tools]\nnode = \"1.0.0\"\n", false: "node 1.0.0\n"}[tc.owners == own])
-			// Env is also asked before the folder is there, as for a clone.
 			env := programs.Env(filepath.Join(at, tc.folder))
 			write(t, tc.file, "2.0.0\n")
 			runs := filepath.Join(at, tc.runs)
@@ -202,7 +197,6 @@ func TestMiseTakesNoVersionFromAFolderAndTheOwnersStillCounts(t *testing.T) { //
 		})
 	}
 
-	// A folder that holds the owner's own config is theirs.
 	write(t, own, "[tools]\nnode = \"1.0.0\"\n")
 	for _, folder := range []string{"home", "home/.config"} { //nolint:paralleltest // It sets the environment.
 		cmd := exec.CommandContext(t.Context(), shim)

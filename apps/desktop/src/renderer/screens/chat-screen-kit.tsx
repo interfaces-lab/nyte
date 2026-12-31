@@ -64,7 +64,6 @@ async function* onceAfter<T>(
 
 export function fakeConnection(options: {
   readonly snapshot: ChatsChange;
-  /** Holds the chat's read back until it settles. */
   readonly read?: Promise<unknown>;
   readonly catalog?: ResourcesCatalog;
   readonly children?: readonly ChatsRow[];

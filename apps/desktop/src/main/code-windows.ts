@@ -21,14 +21,12 @@ export interface CodeWindowStart {
   readonly title: string;
   readonly query: Readonly<Record<string, string>>;
   readonly bounds?: Rect;
-  /** The server the folder is on, by its windows' origin; this machine's when left out. */
   readonly origin?: string;
 }
 
 export interface CodeWindowsPorts {
   readonly create: (start: CodeWindowStart) => BrowserWindow;
   readonly openNyte: (chat?: string, from?: BrowserWindow) => void;
-  /** The origin of the server a window shows, and this machine's without one. */
   readonly findOrigin?: (window?: BrowserWindow) => string | undefined;
   readonly onFolder?: (folder: string) => void;
 }

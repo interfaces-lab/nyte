@@ -39,7 +39,6 @@ func TestAChatIsToldWhatTheOwnerDidWithItsProgramBeforeItsNextCallDoesAnything(t
 	id := kept.ID
 	differ(t, "the number of the first stop", kept.Stop.Number, 1)
 
-	// Two presses of a key are two calls about the same stop: one moves it.
 	moved := call("debug.next", params{"session": id, "stop": 1})
 	differ(t, "after the owner's step", at(moved), "cart.fake:4 in add on step")
 	stale := "the program is not at its stop 1 any more: it is stopped now at cart.fake:4 in add on step. Nothing was done"
@@ -54,8 +53,6 @@ func TestAChatIsToldWhatTheOwnerDidWithItsProgramBeforeItsNextCallDoesAnything(t
 		t.Errorf("a call for the program the owner ended says %q", err.Message)
 	}
 
-	// A chat waits for a stop, and the owner's breakpoint and pause do not
-	// wait for the chat. The chat's own answer has the pause.
 	id = call("debug.launch", params{"folder": dir, "kind": "program", "path": "waits.fake", "keep": true, "chat": chat, "breakpoints": []params{{"path": "waits.fake", "line": 1}}}).Decode[outcome]("").Session.ID
 	following := owner.Watch("debug.watch", params{"session": id})
 	waiting := owner.Watch("debug.continue", params{"session": id, "chat": chat})
@@ -74,7 +71,6 @@ func TestAPlaceToRunToIsThereUntilTheProgramStopsAndTakesNoBreakpointWithIt(t *t
 
 	first := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 1}, {"path": "cart.fake", "line": 3, "condition": "a == 9"}}}).Decode[outcome]("").Session
 	following := owner.Watch("debug.watch", params{"session": first.ID})
-	// An editor does not wait: the place outlasts its call.
 	owner.Call("debug.continue", params{"session": first.ID, "wait": zero, "to": params{"path": "cart.fake", "line": 3}}).AssertOK()
 	running := until(following, func(s debug.Session) bool { return s.Status == debug.Running })
 	differ(t, "the breakpoints while it runs there", running.Breakpoints, first.Breakpoints)
@@ -108,7 +104,6 @@ func TestAChatIsToldWhoseStopEndedItsProgram(t *testing.T) {
 	owner.Call("chats.create", params{"id": chat, "folder": dir}).AssertOK()
 	id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "chat": chat, "breakpoints": []params{{"path": "cart.fake", "line": 2}}}).Decode[outcome]("").Session.ID
 
-	// The owner's stop comes while the chat's is ending the program.
 	first := owner.Watch("debug.stop", params{"session": id, "chat": chat})
 	awaits(filepath.Join(dir, "left.asked"))
 	second := owner.Watch("debug.stop", params{"session": id})
@@ -191,8 +186,6 @@ func TestASessionIsKeptWithNobodyThereForAsLongAsItsLaunchSaid(t *testing.T) {
 	owner.Call("debug.launch", launch).AssertCode(api.CodeBadRequest)
 }
 
-// alone debugs each test of a file by the run tests.list has for it, with a
-// logpoint in every test, and says which tests it reached.
 func alone(t *testing.T, owner *nytetest.Client, dir, path string) map[string][]string {
 	t.Helper()
 	type declared struct {
@@ -209,8 +202,6 @@ func alone(t *testing.T, owner *nytetest.Client, dir, path string) map[string][]
 			logs = append(logs, params{"path": path, "line": other.Line + 1, "log": other.Name})
 		}
 		got := owner.Call("debug.launch", params{"folder": dir, "kind": "test", "path": path, "run": test.Run, "breakpoints": logs}).Decode[outcome]("")
-		// A program this short may be over before js-debug says that it bound
-		// the breakpoints that were not reached.
 		for _, b := range got.Session.Breakpoints {
 			if b.Log == test.Name && !b.Bound {
 				t.Errorf("the logpoint of %s was not bound: %+v", test.Name, b)

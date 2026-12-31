@@ -24,8 +24,6 @@ func TestAnInterfaceIsImplementedAsTheProviderOffersIt(t *testing.T) {
 	before := files(t, dir)
 	needs := "gopls needs 1 input that the call does not give, or gives as it does not take it; inputs says which"
 
-	// The provider asks which interface, and takes a short name for the
-	// one thing that has it.
 	if missing := call("code.implement", params{"symbol": "lib/types.go:Circle"}); !unavailable(missing, needs) || !asks(missing, code.Input{Name: "interface", Description: "fully qualified interface identifier", Kind: "lazyEnum", Required: true, Default: "error", Error: "not given"}) {
 		t.Errorf("implementing with no interface answers %+v, want the interface asked for", missing)
 	}
@@ -33,7 +31,6 @@ func TestAnInterfaceIsImplementedAsTheProviderOffersIt(t *testing.T) {
 	if want := "@@ -1,3 +1,4 @@\n class Circle\n+is lib.Shape\n class Pair\n"; !strings.Contains(diffs(short), want) || short.Answer.State != code.Complete {
 		t.Errorf("implementing Shape plans %+v, want the one interface that ends in the name:\n%s", short, want)
 	}
-	// What it asks for again and again is answered from a list, in order.
 	if none := call("code.implement", params{"symbol": "lib/types.go:Circle", "interface": "lib.Pair"}); !unavailable(none, needs) || !asks(none, code.Input{Name: "type_arguments", Description: "type argument for the generic interface", Kind: "lazyEnum", Required: true, Error: "not given"}) {
 		t.Errorf("implementing a generic interface with no types answers %+v, want the types asked for", none)
 	}
@@ -48,8 +45,6 @@ func TestAnInterfaceIsImplementedAsTheProviderOffersIt(t *testing.T) {
 		t.Errorf("types given for an interface that takes none answer %+v, want them named and nothing done", spare)
 	}
 
-	// What the row maps is generated, with what follows it and what the
-	// provider is known to leave.
 	test := call("code.generate", params{"symbol": "lib/other.go:other", "what": "test", "plan": true})
 	if want := "@@ -1,1 +1,2 @@\n def other\n+def Testother\n"; !strings.Contains(diffs(test), want) || test.Leaves != "gopls writes the test whether or not one of its name is there, and two of one name do not build" {
 		t.Errorf("generating a test plans %+v, want the test, formatted, and what gopls leaves said:\n%s", test, want)
@@ -81,7 +76,6 @@ func TestAnInterfaceIsImplementedByTheFixForTheFindingThatSaysItIsNot(t *testing
 	if want := "@@ -1,5 +1,5 @@\n class Circle\n   def area\n-  lacks Shape\n+    is Shape\n class Square\n"; !strings.Contains(diffs(plan), want) || plan.Leaves != indents || !same(plan.Answer, code.Answer{State: code.Complete, Provider: "typescript"}) {
 		t.Errorf("implementing at a class that lacks a member plans %+v, want the fix for that finding:\n%s", plan, want)
 	}
-	// The same fix is the finding's own.
 	if fix := call("code.fix", params{"path": "lib/shape.ts", "line": 1, "column": 7, "plan": true}); fix.ID != plan.ID {
 		t.Errorf("the fix for the finding plans %+v, want the edit %s", fix, plan.ID)
 	}

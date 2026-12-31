@@ -105,12 +105,9 @@ var capabilities = jsontext.Value(`{
 }`)
 
 type instance struct {
-	// l is what started it, which says what language a file is assigned.
-	l      *Language
-	server *server
-	key    key
-	// served is the folders of the files it was started for or asked about, whose
-	// trust it runs on. Language guards it.
+	l            *Language
+	server       *server
+	key          key
 	served       map[string]struct{}
 	root, folder string
 	files        *workspace.Workspace
@@ -118,61 +115,35 @@ type instance struct {
 	tree         tree.Tree
 	trees        *tree.Ledger
 
-	ready chan struct{}
-	// configured is closed once the server has been answered what it asked
-	// for its configuration.
-	configured chan struct{}
-	// dead is closed once the server has exited, and done once nothing of it is
-	// left.
-	dead, done chan struct{}
-	// calm is closed once the server has answered something. One started after
-	// another died, which can have been of any open file, is shown only the files
-	// it is asked about until then.
+	ready                chan struct{}
+	configured           chan struct{}
+	dead, done           chan struct{}
 	calm                 chan struct{}
 	line                 *lineage
 	offered              jsontext.Value
 	pulling, incremental bool
-	// linked says what the server finds in a file can depend on other files,
-	// and that it doesn't say when.
-	linked bool
-	// turn is held while a file is asked about again for a change elsewhere,
-	// so that a file that changed itself doesn't wait behind all the others.
-	turn    chan struct{}
-	legend  legend
-	renames renames
+	linked               bool
+	turn                 chan struct{}
+	legend               legend
+	renames              renames
 
 	writing sync.Mutex
 	stdin   io.WriteCloser
 
 	syncing sync.Mutex
 	shown   map[string]shown
-	// opened counts each time the server was shown a file, or a change to
-	// one, since it started.
-	opened uint64
-	// views is the server's views of the code when it was last shown no
-	// file, as viewed reads them.
-	views string
-	// kept is the question whose files stay shown after it was answered.
-	kept *Server
+	opened  uint64
+	views   string
+	kept    *Server
 
 	said tail
 
-	// commands is held by each workspace/executeCommand while it runs, and
-	// alone by one whose edits are collected, so that an edit the server
-	// sends is the edit of the one command that could have made it send it.
 	commands sync.RWMutex
-	// running is the commands the client runs now, each as a question asked of
-	// the texts the server had been shown when it began.
-	running []*Server
+	running  []*Server
 
-	mu sync.Mutex
-	// collected is the edits the server sent while a request that collects
-	// them runs, and nil while none does.
-	collected *[]jsontext.Value
-	// supposed is open while the server is shown texts no file has. Only
-	// requests about those texts go to the server until it is closed.
-	supposed chan struct{}
-	// trying says those texts are shown, and the requests before them answered.
+	mu           sync.Mutex
+	collected    *[]jsontext.Value
+	supposed     chan struct{}
 	trying       bool
 	normalActive int
 	drained      chan struct{}
@@ -187,24 +158,16 @@ type instance struct {
 	holds        map[string]int
 	idle         *time.Timer
 	refreshed    chan struct{}
-	// told is closed when the server is told of a change to some file.
-	told chan struct{}
-	// refreshes counts the times the server asked to be asked again for
-	// what it finds.
-	refreshes int
-	// hinted is closed and made again each time the server asks to be asked
-	// again for its inlay hints.
-	hinted   chan struct{}
-	working  []work
-	worked   *Progress
-	watchers map[string][]watcher
-	// loaded is the files, by their paths under the root, that the server
-	// answered a question about since they, and the files that mark a
-	// project, last changed on disk.
-	loaded    map[string]bool
-	dynamic   map[string]string
-	watch     *workspace.DiskWatch
-	unwatched bool
+	told         chan struct{}
+	refreshes    int
+	hinted       chan struct{}
+	working      []work
+	worked       *Progress
+	watchers     map[string][]watcher
+	loaded       map[string]bool
+	dynamic      map[string]string
+	watch        *workspace.DiskWatch
+	unwatched    bool
 }
 
 type (
@@ -212,8 +175,6 @@ type (
 		Types     []string `json:"tokenTypes"`
 		Modifiers []string `json:"tokenModifiers"`
 	}
-	// shown is a text the server was shown: its version, as Workspace.Text
-	// names it, the number the server knows it by, and its hash.
 	shown struct {
 		version string
 		number  int
@@ -221,11 +182,9 @@ type (
 	}
 	pushed struct {
 		diagnostics []api.JSONObject
-		// version is the version of the file the diagnostics are for, where
-		// the server said it.
-		version *int
-		heard   bool
-		woken   chan struct{}
+		version     *int
+		heard       bool
+		woken       chan struct{}
 	}
 	message struct {
 		JSONRPC string         `json:"jsonrpc"`
@@ -332,7 +291,6 @@ func (in *instance) initialize(ctx context.Context) {
 	defer close(in.ready)
 
 	uri := fileURI(in.root)
-	// What the row adds to the capabilities goes into them object by object.
 	told := capabilities
 	if in.server.capabilities != nil {
 		var merge func(into, from map[string]any)
@@ -408,7 +366,6 @@ func (in *instance) initialize(ctx context.Context) {
 		}{Settings: in.server.settings})
 	}
 	if err != nil {
-		// A server that is gone can't be written to, and wait says why.
 		if !errors.Is(err, os.ErrClosed) && !errors.Is(err, syscall.EPIPE) {
 			in.fail(err.Error())
 		}
@@ -417,8 +374,6 @@ func (in *instance) initialize(ctx context.Context) {
 		return
 	}
 
-	// A server that answers as if it had no configuration until it has asked
-	// for it is ready once it has been answered.
 	if in.server.configures {
 		select {
 		case <-in.configured:
@@ -444,7 +399,6 @@ func (in *instance) initialize(ctx context.Context) {
 		_ = json.Unmarshal(offered.TextDocumentSync, &sync)
 	}
 	in.incremental = sync.Change == incrementalSync
-	// It is shown no file yet, so the views it has now are its root's.
 	views, _ := in.viewed(ctx)
 
 	in.mu.Lock()
@@ -456,9 +410,7 @@ func (in *instance) initialize(ctx context.Context) {
 	go in.attend()
 }
 
-// A DiedError is a question that a server died of, or before it was asked. The
-// next question starts another server. Text is what the file asked about held,
-// where Diagnostics says it.
+// A DiedError is a question that a server died of, or before it was asked.
 type DiedError struct{ message, Text string }
 
 func (e *DiedError) Error() string { return e.message }
@@ -468,8 +420,7 @@ func (in *instance) died() error {
 	return &DiedError{message: in.server.name + " failed: " + message}
 }
 
-// Again is a method that is asked once more, of a new server, when the server
-// died of it. It changes nothing before the server's last answer.
+// Again is a method that is asked once more, of a new server, when the server died of it.
 func Again[P, R any](ask func(context.Context, api.Owner, P) (R, error)) func(context.Context, api.Owner, P) (R, error) {
 	return func(ctx context.Context, owner api.Owner, p P) (R, error) {
 		result, err := ask(ctx, owner, p)
@@ -480,8 +431,6 @@ func Again[P, R any](ask func(context.Context, api.Owner, P) (R, error)) func(co
 	}
 }
 
-// gone says whether the server has died, waiting for one that is dying: its
-// pipe can break before the system says so.
 func (in *instance) gone(ctx context.Context) bool {
 	select {
 	case <-in.dead:
@@ -525,8 +474,6 @@ func (in *instance) read(ctx context.Context, stdout io.Reader) {
 	in.closeStdin()
 }
 
-// Wait closes stdout once the server has exited, so a
-// child that holds it open doesn't keep read going.
 func (in *instance) wait() {
 	exited := in.cmd.Wait()
 	in.mu.Lock()
@@ -544,7 +491,6 @@ func (in *instance) wait() {
 		reason += "; it said: " + stderr
 	}
 	in.fail(reason)
-	// What waits for an answer can hold what the watch waits for.
 	close(in.dead)
 	in.mu.Lock()
 	in.unwatched = true
@@ -658,9 +604,6 @@ func (in *instance) collectEdit(m message) bool {
 	return true
 }
 
-// A request the server sends while it works on one of the client's,
-// such as workspace/applyEdit during workspace/executeCommand, is answered
-// while the client's still waits.
 func (in *instance) configuredOnce() {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -708,9 +651,6 @@ func (in *instance) answer(ctx context.Context, request message) {
 		in.mu.Unlock()
 	case "window/workDoneProgress/create", "window/showMessageRequest",
 		"workspace/semanticTokens/refresh", "workspace/codeLens/refresh",
-		// typescript-language-server asks to start renaming what a refactor
-		// named, such as an extracted constant, once it has applied it.
-		// Only the editor could, and it isn't asked; the refactor stands.
 		"_typescript.rename":
 	default:
 		reply.Result, reply.Error = nil, &rpcError{Code: methodNotFound, Message: request.Method + " is not supported"}
@@ -740,9 +680,6 @@ func (in *instance) publish(params jsontext.Value) {
 	}
 }
 
-// published is what the server last published for a file, the version of the
-// file it said that was for, whether it published anything, and a channel closed
-// when it publishes for the file again.
 func (in *instance) published(uri string) (found []api.JSONObject, version *int, heard bool, woken <-chan struct{}) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
@@ -774,7 +711,6 @@ func (in *instance) sync(t target) (<-chan struct{}, error) {
 	return changed, in.follow()
 }
 
-// syncAlone is sync that leaves out the other files while the server isn't calm.
 func (in *instance) syncAlone(t target) (<-chan struct{}, error) {
 	select {
 	case <-in.calm:
@@ -787,8 +723,6 @@ func (in *instance) syncAlone(t target) (<-chan struct{}, error) {
 	return in.show(rel)
 }
 
-// follow shows the server the files editors have open under its root, as
-// they share them, and closes the rest as tidy does.
 func (in *instance) follow() error {
 	for _, path := range in.files.Open(in.root) {
 		if in.l.language(in.server, filepath.Join(in.root, path)) == "" {
@@ -801,8 +735,6 @@ func (in *instance) follow() error {
 	return in.tidy()
 }
 
-// tidy closes, in the server, the files it was shown that nothing holds any
-// more and no editor has open, or that it no longer serves.
 func (in *instance) tidy() error {
 	open := in.files.Open(in.root)
 	in.mu.Lock()
@@ -831,8 +763,6 @@ func (in *instance) hide(path string) error {
 	return nil
 }
 
-// close closes a file in the server, and leaves what the server published
-// for it to whoever waits for more.
 func (in *instance) close(path string) error {
 	var params textDocParams
 	params.TextDocument.URI = fileURI(filepath.Join(in.root, path))
@@ -917,15 +847,11 @@ func (in *instance) call(ctx context.Context, method string, params any) (jsonte
 	}
 }
 
-// ask sends a request, and answers with its ID, where its answer comes, and a
-// release function the caller invokes once it has the answer or stops waiting.
 func (in *instance) ask(ctx context.Context, method string, params any) (int64, <-chan message, func(), error) {
 	if err := in.forbidden(method, params); err != nil {
 		return 0, nil, nil, err
 	}
 	in.mu.Lock()
-	// While the server is shown texts no file has, a request that is not
-	// about them waits, so that it is answered from the files.
 	for in.supposed != nil && ctx.Value(supposing{}) != in.supposed {
 		over := in.supposed
 		in.mu.Unlock()
@@ -977,7 +903,6 @@ func (in *instance) cancel(id int64) {
 	}{ID: id})
 }
 
-// answerOf is a request's result, or the error the server answered with.
 func (in *instance) answerOf(m message) (jsontext.Value, error) {
 	if m.Error != nil {
 		return nil, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("%s: %s", in.server.name, m.Error.Message)}
@@ -998,9 +923,6 @@ func (in *instance) notify(method string, params any) error {
 	return nil
 }
 
-// attend shows the server every change to the files editors have open under its
-// root, as they make them, until it is gone. What it finds in one file can come
-// from a change to another that nobody asks it about.
 func (in *instance) attend() {
 	select {
 	case <-in.calm:
@@ -1033,8 +955,6 @@ func (in *instance) attend() {
 	}
 }
 
-// settle has the server shown every open file from now on, once servers for its
-// root have not died for a while.
 func (in *instance) settle() {
 	if wait := in.line.troubled(); wait > 0 {
 		time.AfterFunc(wait, in.settle)
@@ -1049,8 +969,6 @@ func (in *instance) settle() {
 	}
 }
 
-// quiet waits until the server has been told of nothing for quietFor. It
-// answers no when own is closed before that.
 func (in *instance) quiet(ctx context.Context, own <-chan struct{}) bool {
 	for {
 		in.mu.Lock()
@@ -1079,7 +997,6 @@ func (in *instance) send(m outMessage) error {
 	in.writing.Lock()
 	defer in.writing.Unlock()
 	if in.stdin == nil {
-		// Its launch failed before it had one.
 		return os.ErrClosed
 	}
 	_, err = fmt.Fprintf(in.stdin, "Content-Length: %d\r\n\r\n%s", len(body), body)
@@ -1094,23 +1011,17 @@ func (in *instance) fail(reason string) {
 	}
 }
 
-// complained is when the server reported an error and was stopped for it, or
-// the zero time.
 func (in *instance) complained() time.Time {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	return in.reported
 }
 
-// broken says the server failed, as a helper does that reports an error, such
-// as a config it can't read, and goes on as if it had none.
 func (in *instance) broken() bool {
 	state, _ := in.status()
 	return state == StateFailed
 }
 
-// capability is what the server named for a capability when it started, by
-// its path, such as executeCommandProvider.commands.
 func (in *instance) capability(path string) jsontext.Value {
 	found := in.offered
 	for name := range strings.SplitSeq(path, ".") {
@@ -1123,9 +1034,6 @@ func (in *instance) capability(path string) jsontext.Value {
 	return found
 }
 
-// offers says whether the server answers an LSP request: it named the
-// request's capability when it started, as anything but false or null, or has
-// registered the request's method since.
 func (in *instance) offers(method, capability string) bool {
 	if named := bytes.TrimSpace(in.capability(capability)); len(named) > 0 && !bytes.Equal(named, []byte("false")) && !bytes.Equal(named, []byte("null")) {
 		return true

@@ -13,19 +13,15 @@ import (
 type Declared struct {
 	// Runners are rows tried before the built-in ones, in their order.
 	Runners []Runner
-	// Untested are the folders of packages that have no tests, relative to
-	// the folder, with slashes. No runner is started in one.
+	// Untested are the folders of packages that have no tests, relative to the folder.
 	Untested []string
-	// Unused is why none of it is used, as a clause: the folder is not
-	// trusted, or its file can't be read. It is empty when it is used.
+	// Unused is why none of it is used, empty when it is used.
 	Unused string
-	// Trusts says whether a folder below is trusted too. A declared runner
-	// isn't run in one that isn't, nor with its programs.
+	// Trusts says whether a folder below is trusted too.
 	Trusts func(dir string) bool
 }
 
-// Valid says what is wrong with a row a folder declares, as a clause. A
-// built-in row is valid as it is written.
+// Valid says what is wrong with a row a folder declares, as a clause.
 func (r *Runner) Valid() error {
 	known := func(what, name string, among []string) error {
 		if slices.Contains(among, name) {

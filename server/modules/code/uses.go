@@ -8,30 +8,14 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
-// used is every place a symbol is used, as far as its provider can say: the
-// places in path order, each once, with the declaration among them, and the
-// count of what was checked to find them. What could not be checked is in the
-// query's gaps.
 type used struct {
 	places, declared []place
-	// apart is the uses the provider's answer for the symbol left out, in
-	// path order: it knows them from another view of the code.
-	apart []place
-	// twins is where the symbol is declared again for another build of the
-	// code, in path order. Each is among places and apart, with the uses it
-	// has in its build, and not among declared: an edit made from the symbol
-	// that leaves a twin as it was has left a use.
-	twins []place
-	// outside is the file the symbol is declared in when that is not one of
-	// the folder's own: outside it, or one git ignores there. Its uses are
-	// not looked for in such files.
-	outside string
-	checked string
-	// own is every mention that leads to its own file or nowhere, such as a
-	// member of an object spelled out there, or a name in a string.
-	own []place
-	// mentioned is every place the name is written in the files looked at.
-	mentioned mentioned
+	apart            []place
+	twins            []place
+	outside          string
+	checked          string
+	own              []place
+	mentioned        mentioned
 }
 
 type mentionAnswer struct {
@@ -40,11 +24,6 @@ type mentionAnswer struct {
 	refusal string
 }
 
-// uses finds every use of a symbol. A use can only be in a file that has the
-// symbol's name in its text, so each of those files is one the provider's
-// answer has a row in, or one the provider had loaded when it answered, or
-// one where it is asked what the name is at each place it is written. A file
-// that has the symbol under another name is one followNames has it shown.
 func (q *query) uses(t *target) (used, error) {
 	server := t.server
 	found, err := q.mentions(t)
@@ -68,8 +47,6 @@ func (q *query) uses(t *target) (used, error) {
 	if err != nil {
 		return used{}, err
 	}
-	// A root-loading server answers every question from its startup load
-	// while its views stay the ones it started with, whatever files it is shown.
 	whole, told, err := server.Whole(q.ctx)
 	if err != nil {
 		return used{}, err
@@ -81,10 +58,6 @@ func (q *query) uses(t *target) (used, error) {
 		unlisted = nil
 	}
 
-	// A root-loading server loads a file's package to answer about it, so once
-	// each unlisted file has been asked about, the symbol's references asked
-	// again reach every file but the unproven. That holds only if no view
-	// changed in between.
 	loaded := 0
 	if whole && len(unlisted) > 0 {
 		unproven, err := q.unprovenLoaded(server, found, unlisted, declared)
@@ -101,14 +74,12 @@ func (q *query) uses(t *target) (used, error) {
 			}
 			relisted := filesWithoutRows(found.files, listed)
 			unlisted = slices.DeleteFunc(slices.Clone(relisted), func(file string) bool {
-				return !slices.Contains(unproven, file) // keep only the unproven
+				return !slices.Contains(unproven, file)
 			})
 			loaded = len(relisted) - len(unlisted)
 			for _, file := range unlisted {
 				q.markUnloaded(server, file)
 			}
-			// Show unproven files together so the server builds their views once
-			// instead of refusing and opening each file per mention.
 			if err := server.Show(unlisted...); err != nil {
 				return used{}, err
 			}
@@ -167,12 +138,6 @@ func leadsTo(leads, declared []place) bool {
 	return slices.ContainsFunc(leads, func(to place) bool { return slices.Contains(declared, to) })
 }
 
-// unprovenLoaded asks a root-loading server for the references at the first
-// mention in each unlisted file, skipping files an earlier answer covered, and
-// returns the files it did not prove it had loaded: those it refused, and
-// those whose mention leads to the symbol although its references had no row
-// there. It asks without showing a refused file, which would change the
-// server's views before the references are asked again.
 func (q *query) unprovenLoaded(server *language.Server, found mentioned, unlisted []string, declared []place) ([]string, error) {
 	covered := map[string]bool{}
 	var unproven []string
@@ -183,7 +148,6 @@ func (q *query) unprovenLoaded(server *language.Server, found mentioned, unliste
 		here := place{file: file, at: found.at[file][0]}
 		rows, err := q.places(server, refers.method, here, includeDeclaration)
 		if refused(err) {
-			// A non-identifier mention has no references; definition may still place the file.
 			rows, err = q.places(server, defines.method, here, nil)
 		}
 		switch {
@@ -221,9 +185,6 @@ func (q *query) askEachMention(server *language.Server, found mentioned, unliste
 	return asked, err
 }
 
-// leaveRefusedMentions records a gap for each file where the server refused a
-// mention: in its row's words when it says the file is in no project, else in
-// what it said.
 func (q *query) leaveRefusedMentions(server *language.Server, asked []mentionAnswer) {
 	unasked := map[string][]string{}
 	for _, item := range asked {
@@ -252,9 +213,6 @@ func (q *query) leaveRefusedMentions(server *language.Server, asked []mentionAns
 	}
 }
 
-// usesFromOtherViews returns the mentions that lead to the symbol although
-// the references answer had no row for them, the references asked from the
-// first such mention in each file, and where the other mentions lead.
 func (q *query) usesFromOtherViews(server *language.Server, asked []mentionAnswer, declared []place) (apart, fromThere, others []place, err error) {
 	reached := map[string]bool{}
 	for _, item := range asked {
@@ -266,7 +224,6 @@ func (q *query) usesFromOtherViews(server *language.Server, asked []mentionAnswe
 		if reached[item.at.file] {
 			continue
 		}
-		// The server answers for this file from another view; pull its references too.
 		reached[item.at.file] = true
 		found, err := q.referencesAt(server, item.at)
 		if err != nil {
@@ -277,12 +234,6 @@ func (q *query) usesFromOtherViews(server *language.Server, asked []mentionAnswe
 	return apart, fromThere, others, nil
 }
 
-// findTwins returns the declarations of the symbol's name path in another
-// build of the code that share a use with it, and the uses they add. A
-// candidate is a place another mention leads to, in a mentioned file. When the
-// server is whole, only files it had not loaded are candidates: it answers
-// for a loaded file from the same view as the symbol, so another declaration
-// there is another symbol, not a twin.
 func (q *query) findTwins(server *language.Server, found mentioned, others, declared, known []place, whole bool) (twins, twinUses []place, err error) {
 	others = slices.DeleteFunc(sortedUnique(others), func(other place) bool {
 		return len(found.at[other.file]) == 0 || whole && !q.wasUnloaded(server, other.file)
@@ -372,7 +323,6 @@ func (q *query) declaredOutside(declared []place, found mentioned) (string, erro
 		return "", nil
 	}
 	for _, at := range declared {
-		// A mentioned file is one of the folder's own, since mentions are read only there.
 		if len(found.at[at.file]) > 0 {
 			return "", nil
 		}

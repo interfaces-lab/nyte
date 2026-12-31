@@ -7,7 +7,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./app.tsx";
-import { keepUnsavedText } from "./editing/kept-text.ts";
+import { keepUnsavedTextThenClose } from "./editing/kept-text.ts";
 import { reportUnsavedFiles } from "./editor/report-unsaved.ts";
 import { createClientConnection } from "./shell/client-connection.ts";
 import { followPreferences } from "./lib/preferences.ts";
@@ -26,9 +26,7 @@ if (container !== null) {
   initTheme();
   const connection = createClientConnection();
 
-  // WARNING: before the listener that closes the connection, which tells whether the server has the text.
-  getShellBridge().onKeptTextAsk(keepUnsavedText(connection, { app: getShellBridge() }));
-  window.addEventListener("pagehide", () => connection.close());
+  keepUnsavedTextThenClose(connection, getShellBridge());
   reportUnsavedFiles();
 
   const reveal = pageRevealGate();

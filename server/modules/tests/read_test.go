@@ -9,8 +9,6 @@ import (
 	"testing/fstest"
 )
 
-// captured reads a file a runner really wrote, kept in testdata with the
-// folder it ran in renamed /scratch.
 func captured(t *testing.T, name string) *os.File {
 	t.Helper()
 	file, err := os.Open("testdata/" + name)
@@ -69,8 +67,6 @@ func TestGoTestEventsAreReadAsFailuresWithWhereTheyWereReported(t *testing.T) {
 		"test a_test.go:21:0 [.] TestTable/two | Add(1, 1) = 0\n    want 2 | +0",
 		"test a.go:5:0 [.] TestPanics | panic: runtime error: invalid memory address or nil pointer dereference [recovered, repanicked]\na.go:5 example.com/fail.Deref\na_test.go:28 example.com/fail.TestPanics | +15",
 	})
-	// TestTable only groups its two cases, so it is neither a pass nor a
-	// failure of its own.
 	differ(t, "the tests that passed", r.ended(Passed), []string{". TestOK", ". TestTable/zero", "sub TestOne"})
 	differ(t, "the tests that failed", r.ended(Failed), []string{". TestAdd", ". TestPanics", ". TestTable/two"})
 
@@ -92,8 +88,6 @@ func TestGoTestEventsOfPackagesThatDidNotBuildAreReadAsOneRowForEachError(t *tes
 		t.Fatal(err)
 	}
 
-	// The package deep/er is written for itself and for its tests, and the
-	// package uses fails for it: its one error is one row.
 	differ(t, "the failures", r.rows(), []string{
 		`build deep/er/e.go:3:23 [deep/er]  | cannot use "s" (untyped string constant) as int value in return statement | +0`,
 		"build a.go:3:37 [.]  | undefined: missing | +0",
@@ -152,8 +146,6 @@ func TestGoTestEventsOfABenchmarkAreReadAsHowOftenItRanAndNotAsATest(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	// go test ends a benchmark with a line of its result and no event, so in
-	// a package that passed it is neither running nor failed.
 	differ(t, "the tests that passed", r.ended(Passed), []string{". TestSum"})
 	differ(t, "the failures", r.rows(), nil)
 	if len(r.benchmarks) != 1 || r.benchmarks[0].name != "BenchmarkSum" || r.benchmarks[0].suite != "." || r.benchmarks[0].runs < 1 || !strings.HasSuffix(r.benchmarks[0].each, " ns/op") {
@@ -161,8 +153,6 @@ func TestGoTestEventsOfABenchmarkAreReadAsHowOftenItRanAndNotAsATest(t *testing.
 	}
 }
 
-// go test sends a line in pieces when it is longer than 4096 bytes, and a
-// benchmark's when the name was read before the result was written.
 func TestGoTestEventsThatHoldPiecesOfALineAreReadAsTheLine(t *testing.T) {
 	t.Parallel()
 	whole, err := os.ReadFile("testdata/go-bench.jsonl")
@@ -184,8 +174,6 @@ func TestGoTestEventsThatHoldPiecesOfALineAreReadAsTheLine(t *testing.T) {
 		t.Errorf("the benchmarks are %+v, want the one that ran", r.benchmarks)
 	}
 
-	// What a test prints without ending the line is not part of what go
-	// writes next.
 	failed := strings.Join([]string{
 		`{"Action":"run","Package":"example.com/hot","Test":"TestLong"}`,
 		event + `"Test":"TestLong","Output":"    a_test.go:5: got xxx"}`,
@@ -269,7 +257,6 @@ func TestJUnitIsReadAsEachRunnerNestsIt(t *testing.T) {
 			}
 			got := r.rows()
 			if tc.file == "node-junit.xml" {
-				// node's text for a failure is long: the place and the name are what is read from it.
 				for i, f := range r.failures {
 					got[i] = fmt.Sprintf("%s:%d:%d %s", f.file, f.line, f.column, f.name)
 				}
@@ -305,7 +292,6 @@ func TestAMatchOfARowsPatternThatNamesNoTestIsATestThatCantBeSelected(t *testing
 		}
 		differ(t, "the tests "+pattern+" finds", got, want)
 	}
-	// Of two patterns that can't be used, the same is named each time.
 	for range 20 {
 		if err := (&Finds{Test: "(", Between: "("}).valid(); !strings.HasPrefix(err.Error(), "finds.test ") {
 			t.Fatalf("two patterns that can't be used are refused with %q, want the first", err)
@@ -333,15 +319,12 @@ func TestTAPIsReadWithItsSubtestsAndTheirDiagnostics(t *testing.T) {
 		"test scripts/calc.test.mjs:10:12 [scripts/calc.test.mjs] calc > compares wrongly | Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   a: 1,\n-   a: 2,\n    b: [\n      1,\n      2\n    ]\n  } | +26",
 		"test scripts/calc.test.mjs:14:11 [scripts/calc.test.mjs] calc > throws <&> fails | boom \"quoted\" | +13",
 	})
-	// The suite calc failed because its tests did, so it is not a failure of
-	// its own, and node gives no file for a test that passed.
 	differ(t, "the tests that passed", r.ended(Passed), []string{" calc > adds", " fine", " top level passes"})
 	differ(t, "the tests skipped", r.ended(Skipped), []string{" calc > is skipped"})
 }
 
 func TestTAPOfAFileWithNoTestThatRanIsReadAsTheFile(t *testing.T) {
 	t.Parallel()
-	// What node --test writes for a name one of two files has a test of.
 	r, err := readTAP(strings.NewReader("TAP version 13\n# Subtest: adds\nok 1 - adds\n  ---\n  type: 'test'\n  ...\n# Subtest: scripts/none.test.mjs\nok 2 - scripts/none.test.mjs\n  ---\n  type: 'test'\n  ...\n1..2\n"), in("/scratch/nod", "scripts/none.test.mjs="))
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +348,6 @@ func TestAGoCoverProfileIsReadAsStatementsAndTheLinesNoTestRan(t *testing.T) {
 		t.Errorf("the lines no test ran are %s, want line 12 and line 17", got)
 	}
 
-	// Without the file's text, a block's lines are those the profile names.
 	read, err = readGoCover(captured(t, "go-cover.out"), in("/scratch/cover", "go.mod=module example.com/goref\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -409,8 +391,6 @@ func TestARowServesAPackageByWhatItsMarkerSays(t *testing.T) {
 	}{
 		{Runner{Marker: "go.mod"}, "map[]", true},
 		{Runner{Marker: "go.work"}, "map[]", false},
-		// A row a repository declares for one of its modules names that
-		// module's line.
 		{Runner{Marker: "go.mod", Matches: `module example\.com/shop/server`}, "map[]", true},
 		{Runner{Marker: "go.mod", Matches: `module example\.com/shop`}, "map[]", false},
 		{Runner{Marker: "package.json", Field: "/scripts/test", Matches: `node --test(?P<files>.*)`}, "map[{files}:scripts/*.test.mjs 'lib/**/*.test.mjs']", true},

@@ -44,10 +44,7 @@ const styles = create({
   },
 });
 
-/**
- * The timing `TooltipProvider` uses, in milliseconds: `delay` before a tooltip opens, `closeDelay`
- * before it closes, and `timeout`, how soon after one closes the next opens without waiting.
- */
+/** The timing `TooltipProvider` uses, in milliseconds: `delay` to open, `closeDelay` to close, `timeout` to open the next without waiting. */
 export const tooltipTiming = { delay: 300, closeDelay: 100, timeout: 200 } as const;
 
 export function TooltipProvider({

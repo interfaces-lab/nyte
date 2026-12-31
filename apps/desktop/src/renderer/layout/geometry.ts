@@ -8,7 +8,6 @@ import type { Direction, Edge, Layout, LayoutNode } from "./tree.ts";
 export interface PaneMetrics {
   readonly gap: number;
   readonly min: { readonly width: number; readonly height: number };
-  /** Splitting stops where a pane would fall under `min`, and the focused pane keeps it in a small window. */
   readonly strict?: boolean;
 }
 

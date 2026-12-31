@@ -1,8 +1,4 @@
-// Renders the symbols the redesigned terminal boards need to icons/sf/chatE-*.png
-// at 3x: the status and folder marks in the new blue, and the key bar's symbols
-// in the label ink. SF Symbols are licensed for Apple-platform UI and mockups,
-// not for redistribution, so the PNGs stay out of git. Run from design/mobile/ios:
-//   swift scripts/chat-E-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
 struct Symbol {
@@ -11,13 +7,10 @@ struct Symbol {
     let points: CGFloat
     let weight: NSFont.Weight
     let color: String
-    /// `Glyph` and `StatusGlyph` fit a symbol in a square of its size. UIKit
-    /// buttons draw it at its own size.
     let boxed: Bool
     var level: Double? = nil
 }
 
-// `role.link` for marks beside blue text, `role.label` for the keys.
 let link = "1A6AB6"
 let label = "2C2C2B"
 

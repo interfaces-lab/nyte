@@ -9,18 +9,13 @@ import { writeAtomically } from "./write-atomically.ts";
 const GATHER_MS = 1000;
 
 export interface AsideFile extends ShellAsideText {
-  /** The file that has the text now. */
   readonly file: string;
 }
 
 /** Tells the owner of texts that are set aside. Resolves to "discard" when they don't want them. */
 export type TellAside = (files: readonly AsideFile[]) => Promise<"keep" | "discard">;
 
-/**
- * Puts unsaved text that has no file to go back to in a plain file, and tells the owner of all that
- * came within a moment. Resolves once they answered, which is when the text may go from where it was:
- * until then the next start finds it there and tells them again.
- */
+/** Puts unsaved text that has no file to go back to in a plain file, and tells the owner of all that came within a moment. */
 export function setAside(folder: string, tell: TellAside): (text: ShellAsideText) => Promise<void> {
   const going = new Map<string, Promise<void>>();
   let gathered: AsideFile[] = [];
@@ -88,16 +83,12 @@ function nameAside({ path, text }: ShellAsideText): string {
 function findFolder(path: string): string {
   const folder = dirname(path);
 
-  // WARNING: a file may be where the folder was.
   return folder === path || (existsSync(folder) && statSync(folder).isDirectory())
     ? folder
     : findFolder(folder);
 }
 
-/**
- * Sets aside the unsaved text a server holds for files that can't be opened any more. One that fails
- * stays in the server, and so does one that was typed on while the owner was asked.
- */
+/** Sets aside the unsaved text a server holds for files that can't be opened any more. */
 export async function setAsideLost(
   connection: Pick<Connection, "call">,
   aside: (text: ShellAsideText) => Promise<void>,

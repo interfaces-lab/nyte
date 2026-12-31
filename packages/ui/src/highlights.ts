@@ -49,10 +49,7 @@ export function highlightCode(code: string, language: string): readonly string[]
   return highlightTokens(code, language)?.map(lineHtml);
 }
 
-/**
- * Pass it to {@linkcode streamCode} and {@linkcode finishCode}, which update it, and don't change
- * it yourself.
- */
+/** The state of a stream that {@linkcode streamCode} and {@linkcode finishCode} update. */
 export interface CodeStream {
   /** Call its `dispose()` to drop a stream before it finishes. */
   readonly tokenizer: StreamTokenizer;
@@ -67,14 +64,7 @@ export function openCodeStream(language: string): CodeStream | undefined {
   return { tokenizer: new StreamTokenizer(tokenOptions(language)), lines: [], fed: "" };
 }
 
-/**
- * Highlights the code a {@linkcode CodeStream} has gained since the last call, and returns every
- * line so far as one HTML string each. `code` is the whole code so far, not only the new part.
- * The last line, which may still grow, comes back escaped but not coloured.
- *
- * Returns `undefined` when `code` doesn't start with what the stream has seen, or contains a
- * carriage return. Dispose the stream's tokenizer then, and open a new stream.
- */
+/** Highlights the whole code so far and returns every line as HTML, or `undefined` when `code` doesn't continue the stream or has a carriage return. */
 export function streamCode(stream: CodeStream, code: string): readonly string[] | undefined {
   const added = appended(stream, code);
 
@@ -86,11 +76,7 @@ export function streamCode(stream: CodeStream, code: string): readonly string[] 
   return stream.lines.concat(escapeHtml(code.slice(code.lastIndexOf("\n") + 1)));
 }
 
-/**
- * Highlights the rest of a {@linkcode CodeStream}'s code and ends the stream, returning every line
- * as one HTML string each. Returns `undefined`, and disposes the tokenizer, when `code` doesn't
- * continue what the stream has seen. Highlight the code with {@linkcode highlightCode} then.
- */
+/** Highlights the rest of a {@linkcode CodeStream}'s code and ends it, or returns `undefined` and disposes it when `code` doesn't continue the stream. */
 export function finishCode(stream: CodeStream, code: string): readonly string[] | undefined {
   const added = appended(stream, code);
 

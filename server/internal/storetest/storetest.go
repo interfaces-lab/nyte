@@ -12,7 +12,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-var migrated = sync.OnceValues(func() ([]byte, error) {
+var migratedWithoutServerID = sync.OnceValues(func() ([]byte, error) {
 	dir, err := os.MkdirTemp("", "nyte-store-")
 	if err != nil {
 		return nil, err
@@ -28,7 +28,6 @@ var migrated = sync.OnceValues(func() ([]byte, error) {
 		return nil, err
 	}
 
-	// WARNING: each copy has to make its own server ID, or two servers in one test pass for the same one.
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
 		return nil, err
@@ -43,12 +42,10 @@ var migrated = sync.OnceValues(func() ([]byte, error) {
 })
 
 // Database returns the path of a new, empty database that is already migrated.
-// SQLite allocates under one lock, so tests that each migrate their own wait on
-// each other.
 func Database(tb testing.TB) string {
 	tb.Helper()
 
-	database, err := migrated()
+	database, err := migratedWithoutServerID()
 	if err != nil {
 		tb.Fatal(err)
 	}

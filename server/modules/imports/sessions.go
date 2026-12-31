@@ -20,7 +20,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// The harness providers, as models.watch names them.
 const (
 	claudeCode = "claude-code"
 	codex      = "codex-cli"
@@ -39,20 +38,15 @@ type key struct {
 	id       string
 }
 
-// session is a session file on disk and, once read, what it says of itself.
 type session struct {
 	key
 	path    string
 	updated time.Time
 	folder  string
 	title   string
-	// left says why the session is no chat to bring in, such as a run of
-	// claude -p; it is empty for one that is.
-	left string
+	left    string
 }
 
-// files lists the session files of Claude Code and Codex in their homes, those
-// wanted when wanted is set, and those that changed since since.
 func files(claudeHome, codexHome string, since time.Time, wanted map[key]bool) []session {
 	var all []session
 
@@ -135,9 +129,6 @@ type claudeRecord struct {
 	} `json:"message"`
 }
 
-// readClaude reads a Claude Code session from the head of its file, which says
-// where it ran, how it was started and what was asked first, and from its tail,
-// where Claude Code keeps the title it was given.
 func readClaude(read *session) {
 	f, err := os.Open(read.path)
 	if err != nil {
@@ -218,10 +209,6 @@ var (
 	bashInput      = regexp.MustCompile(`(?s)^<bash-input>(.*?)</bash-input>`)
 )
 
-// claudePrompt reads what the owner wrote in a user record of Claude Code: the
-// text, or a slash command as they typed it, which slash says. It is empty for
-// a tool's result and for what Claude Code wrote there itself, such as a
-// command's output or a note that the owner interrupted.
 func claudePrompt(content jsontext.Value) (said string, slash bool) {
 	var text string
 	if json.Unmarshal(content, &text) != nil {
@@ -281,9 +268,6 @@ type codexLine struct {
 	} `json:"payload"`
 }
 
-// readCodex reads a Codex session from the head of its rollout: the session's
-// meta, which says where it ran and what started it, and its first message, a
-// UserMessage item Codex completed, or in an older rollout a user_message event.
 func readCodex(read *session, names map[string]string) {
 	f, err := os.Open(read.path)
 	if err != nil {
@@ -361,9 +345,6 @@ func shortTitle(text string) string {
 	return line
 }
 
-// unfit says why Nyte can't go on in a session that ran in folder: the folder is
-// gone, or it is temporary, as the system's temporary folder and Nyte's handoff
-// folders in it are. It is empty for a folder Nyte can go on in.
 func unfit(folder string) string {
 	if info, err := os.Stat(folder); err != nil || !info.IsDir() {
 		return "its folder is gone"

@@ -32,7 +32,6 @@ interface WindowDebugInput {
   readonly document: () => DocumentHandle | undefined;
   readonly chat: SendDock;
   readonly onToggle: () => void;
-  /** The program that is shown changed to another, or one is on its way. */
   readonly onShow: () => void;
   readonly onStop: (path: string, line: number) => void;
 }
@@ -42,7 +41,6 @@ const NONE: DebugCommands = { state: "none", ran: false };
 /** A window's debugger, with what its commands and its keys do. */
 export function useWindowDebug(input: WindowDebugInput): {
   readonly debug: Debugger;
-  /** Undefined against a server that lacks what the editor needs of the debugger. */
   readonly commands: DebugCommands | undefined;
   readonly actions: Readonly<Record<string, () => void>>;
   readonly send: (stop: DebugStop) => Promise<void>;

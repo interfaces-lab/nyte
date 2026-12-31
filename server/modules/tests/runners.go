@@ -12,15 +12,9 @@ import (
 )
 
 // Runner is a row of data that says how one test runner is started and read.
-// The engine has no code for any one of them: it finds the packages a row
-// serves, writes the row's command for what was asked, runs it, and hands
-// what it wrote to the row's reader. A row a repository declares is this
-// type too.
 type Runner struct {
 	Name string `json:"name" jsonschema:"how answers name the runner"`
 
-	// A package is a folder that holds the marker, and the row serves it when
-	// the marker says what the row asks of it.
 	Marker  string   `json:"marker" jsonschema:"the file whose folder is a package, such as go.mod or package.json"`
 	Field   string   `json:"field,omitzero" jsonschema:"a JSON pointer into the marker, such as /scripts/test, to the text that must match"`
 	Matches string   `json:"matches,omitzero" jsonschema:"a regular expression that the text at field matches in full, or without field a line of the marker, such as the module line of one go.mod; a named group is a placeholder of that name in command and all, written as it was read. The marker alone marks a package when both are absent"`
@@ -29,10 +23,6 @@ type Runner struct {
 	Needs string `json:"needs,omitzero" jsonschema:"the program the command starts, looked for on the PATH the command gets"`
 	Bin   string `json:"bin,omitzero" jsonschema:"a folder of programs, such as node_modules/.bin, put on the PATH from the package and from each folder above it"`
 
-	// Command is run by /bin/sh in the package's folder. {paths}, {run},
-	// {fresh}, {cover} and {profile} stand for what was asked, written as
-	// the fields below say, and a word left empty is dropped. {tmp} is a
-	// folder made for the run and removed after it.
 	Command string `json:"command" jsonschema:"shell text with the placeholders {paths}, {run}, {fresh}, {cover}, {profile} and {tmp}"`
 
 	All      string `json:"all,omitzero" jsonschema:"what {paths} is for the whole package"`
@@ -45,12 +35,10 @@ type Runner struct {
 	Reader string `json:"reader,omitzero" jsonschema:"the format of the results: go-test-json, junit or tap; the run is answered with its exit code and the end of its output when absent"`
 	Report string `json:"report,omitzero" jsonschema:"the file the command writes its results to; what it prints when absent"`
 
-	Finds   *Finds   `json:"finds,omitzero" jsonschema:"how the tests of a file are found without running it; when absent, as the built-in row of the same name finds them, and there is no other way"`
-	Cover   *Cover   `json:"cover,omitzero" jsonschema:"how coverage is asked for; the runner has none when absent"`
-	Profile *Profile `json:"profile,omitzero" jsonschema:"how a profile of the tests is captured; the runner captures none when absent"`
-	// Unprofiled says why, for a runner that could be made to write a
-	// profile and whose profile would mislead.
-	Unprofiled string `json:"unprofiled,omitzero" jsonschema:"why the row captures no profile, where that is a choice"`
+	Finds      *Finds   `json:"finds,omitzero" jsonschema:"how the tests of a file are found without running it; when absent, as the built-in row of the same name finds them, and there is no other way"`
+	Cover      *Cover   `json:"cover,omitzero" jsonschema:"how coverage is asked for; the runner has none when absent"`
+	Profile    *Profile `json:"profile,omitzero" jsonschema:"how a profile of the tests is captured; the runner captures none when absent"`
+	Unprofiled string   `json:"unprofiled,omitzero" jsonschema:"why the row captures no profile, where that is a choice"`
 }
 
 // Cover is how a runner measures what its tests ran.
@@ -69,11 +57,9 @@ type Profile struct {
 	Bench  string     `json:"bench,omitzero" jsonschema:"what is added to {profile} for benchmarks selected by name, with {pattern}; the runner has none when absent"`
 	Long   string     `json:"long,omitzero" jsonschema:"what is added to {profile} to run each benchmark for longer, with {seconds}"`
 	Alone  string     `json:"alone,omitzero" jsonschema:"what {run} is when benchmarks are asked for and no tests"`
-	// A runner that profiles one package at a time, as go test does, names
-	// the files that make a folder one, and how that folder is written.
-	Tests []string `json:"tests,omitzero" jsonschema:"the names of the files that hold tests, as globs: a profile is captured of the one folder that holds some"`
-	One   string   `json:"one,omitzero" jsonschema:"what {paths} is for that folder, with {path} relative to the package"`
-	Own   string   `json:"own,omitzero" jsonschema:"what {paths} is when that folder is the package's own"`
+	Tests  []string   `json:"tests,omitzero" jsonschema:"the names of the files that hold tests, as globs: a profile is captured of the one folder that holds some"`
+	One    string     `json:"one,omitzero" jsonschema:"what {paths} is for that folder, with {path} relative to the package"`
+	Own    string     `json:"own,omitzero" jsonschema:"what {paths} is when that folder is the package's own"`
 }
 
 // Captures is one kind of profile and the option that captures it.
@@ -82,9 +68,7 @@ type Captures struct {
 	Option string `json:"option" jsonschema:"what {profile} is for the kind"`
 }
 
-// Runners are the built-in rows, in the order they are tried: for a marker,
-// the first row that serves a package runs it. The last row for package.json
-// takes any test script as it is written, and has no reader.
+// Runners are the built-in rows, in the order they are tried.
 var Runners = []Runner{
 	{
 		Name: "go", Marker: "go.mod", Files: []string{"*.go"}, Needs: "go",
@@ -118,7 +102,6 @@ var Runners = []Runner{
 		Folder:  "{path}/", File: "{path}",
 		Run: "-t {pattern}",
 		Finds: &Finds{
-			// vitest had a space between the names until version 5.
 			Files: []string{"*.test.*", "*.spec.*"}, Spans: scriptSpans, One: "^{name}$", Between: "(?: > | )",
 			Test:  scriptCall("test|it", "only|skip|todo|concurrent|sequential|shuffle|fails|skipIf|runIf"),
 			Group: scriptCall("describe|suite", "only|skip|todo|concurrent|sequential|shuffle|fails|skipIf|runIf"),
@@ -130,8 +113,6 @@ var Runners = []Runner{
 			Reader:  "lcov",
 			Profile: "{tmp}/coverage/lcov.info",
 		},
-		// vitest --execArgv=--cpu-prof writes a .cpuprofile, with the lines
-		// of the code vite made of each file.
 		Unprofiled: "it runs each file as vite rewrites it, so a profile's lines would not be the file's",
 	},
 	{
@@ -177,8 +158,7 @@ var Runners = []Runner{
 	},
 }
 
-// Serves says whether the row serves the package in dir, and what the groups
-// of Matches read from its marker, each by its placeholder.
+// Serves says whether the row serves the package in dir.
 func (r *Runner) Serves(dir string) (read map[string]string, ok bool) {
 	texts, unread := r.says(dir)
 	if unread != "" || r.Field != "" && texts == nil {
@@ -201,9 +181,6 @@ func (r *Runner) Serves(dir string) (read map[string]string, ok bool) {
 	return nil, r.Field == "" && r.Matches == ""
 }
 
-// says is what the marker in dir has for the row's Matches to match: the
-// text at Field, none when nothing is there, or each line of a marker that is
-// not read as JSON. unread is why it can't be known.
 func (r *Runner) says(dir string) (texts []string, unread string) {
 	marker, err := os.ReadFile(filepath.Join(dir, r.Marker)) //nolint:gosec // G304: the marker is a file of a folder the caller asked about.
 	if err != nil {
@@ -230,9 +207,6 @@ func (r *Runner) says(dir string) (texts []string, unread string) {
 	}
 }
 
-// passes is why a package the row does not serve may have tests all the
-// same: its marker can't be read, or has something at Field. It is empty for
-// one that declares none there.
 func (r *Runner) passes(dir string) string {
 	texts, unread := r.says(dir)
 	if unread == "" && r.Field != "" && len(texts) > 0 && strings.TrimSpace(texts[0]) != "" {
@@ -241,7 +215,6 @@ func (r *Runner) passes(dir string) string {
 	return unread
 }
 
-// takes says whether the row runs the tests of a file with this name.
 func (r *Runner) takes(file string) bool {
 	return len(r.Files) == 0 || slices.ContainsFunc(r.Files, func(glob string) bool {
 		matched, _ := path.Match(glob, filepath.Base(file))
@@ -249,8 +222,6 @@ func (r *Runner) takes(file string) bool {
 	})
 }
 
-// fits says how surely a path is this row's among others that would take it:
-// a file named as its tests are, a file of a kind it names, or any path.
 func (r *Runner) fits(what asked) int {
 	switch finds := r.finds(); {
 	case !what.file:
@@ -263,8 +234,6 @@ func (r *Runner) fits(what asked) int {
 	return 0
 }
 
-// spoken is the row's name in a sentence. The last row stands for whatever a
-// package's own test script runs.
 func (r *Runner) spoken() string {
 	if r.Name == "script" {
 		return "its test script"
@@ -272,16 +241,12 @@ func (r *Runner) spoken() string {
 	return r.Name
 }
 
-// unit is one run: a row, the package it serves, and what of it was asked.
 type unit struct {
-	row  *Runner
-	dir  string
-	read map[string]string
-	// whole says the package was asked for. Otherwise asked has the files and
-	// folders in it that were.
-	whole bool
-	asked []asked
-	// trusts is set for a row the folder declares, as in Declared.
+	row    *Runner
+	dir    string
+	read   map[string]string
+	whole  bool
+	asked  []asked
 	trusts func(dir string) bool
 }
 
@@ -290,33 +255,23 @@ type asked struct {
 	file bool
 }
 
-// wants is what a command is asked for beyond its paths.
 type wants struct {
-	run   string
-	fresh bool
-	cover bool
-	// profile is the option that captures a profile, when one is asked for,
-	// bench the benchmarks it is of, and seconds how long each runs for when
-	// that is asked. one is the folder that is profiled, for a row that
-	// profiles one at a time.
+	run                 string
+	fresh               bool
+	cover               bool
 	profile, bench, one string
 	seconds             int
 }
 
-// written is a unit's command as the row writes it for what was asked.
 type written struct {
-	// command keeps {tmp} as it is, so the same run reads the same each time.
 	command string
-	// paths is what {paths} became.
-	paths string
-	wider []Wider
-	// named says tests were selected by name.
-	named bool
+	paths   string
+	wider   []Wider
+	named   bool
 }
 
 var plain = regexp.MustCompile(`^[\w@%+=:,./-]+$`)
 
-// quote writes text as one word of shell text.
 func quote(text string) string {
 	if plain.MatchString(text) {
 		return text
@@ -324,7 +279,6 @@ func quote(text string) string {
 	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
-// write writes the unit's command. shown names a path as the answer does.
 func (u *unit) write(asks wants, shown func(string) string) written {
 	var (
 		w     written
@@ -391,7 +345,6 @@ func (u *unit) write(asks wants, shown func(string) string) written {
 	filled := strings.NewReplacer(append(fill, "{profile}", asks.profile, "{run}", "", "{fresh}", "", "{cover}", "")...)
 	var command []string
 	for word := range strings.SplitSeq(u.row.Command, " ") {
-		// The spaces a row writes stay, since they may be in quotes.
 		if written := filled.Replace(word); written != "" || word == "" {
 			command = append(command, written)
 		}
@@ -400,8 +353,6 @@ func (u *unit) write(asks wants, shown func(string) string) written {
 	return w
 }
 
-// path is the PATH the unit's command gets: the row's folder of programs in
-// the package and in each folder above it up to the answer's, then base.
 func (u *unit) path(folder, base string) string {
 	var dirs []string
 	for dir := u.dir; u.row.Bin != ""; dir = filepath.Dir(dir) {
@@ -415,8 +366,6 @@ func (u *unit) path(folder, base string) string {
 	return strings.Join(append(dirs, base), string(os.PathListSeparator))
 }
 
-// adds is the command that adds a package for development with the manager
-// whose lockfile is the nearest at or above the unit's folder.
 func (u *unit) adds(folder string) string {
 	for dir := u.dir; ; dir = filepath.Dir(dir) {
 		for _, manager := range [][2]string{{"pnpm-lock.yaml", "pnpm add -D"}, {"yarn.lock", "yarn add -D"}, {"bun.lock", "bun add -d"}, {"bun.lockb", "bun add -d"}} {
@@ -430,8 +379,6 @@ func (u *unit) adds(folder string) string {
 	}
 }
 
-// measures says whether one of what the row's coverage needs is there, in
-// the package or a folder above it.
 func (u *unit) measures(folder string) bool {
 	if len(u.row.Cover.Needs) == 0 {
 		return true

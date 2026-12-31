@@ -4,10 +4,7 @@ import { router } from "expo-router";
 import type { Href } from "expo-router";
 import { Stack } from "expo-router/stack";
 
-/**
- * It is a function, not a component, because the toolbar keeps only children whose type is exactly
- * its own items.
- */
+/** A function, not a component: the toolbar keeps only children whose type is exactly its own items. */
 export function pushMenuAction({
   href,
   ...properties

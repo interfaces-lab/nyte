@@ -31,10 +31,7 @@ if (globalThis.window !== undefined) {
   );
 }
 
-/**
- * Whether Tab moves the focus on instead of indenting: while the user goes through the window with
- * it, until they put the caret somewhere, and always once ⌃⇧M (Ctrl+M elsewhere) turned that on.
- */
+/** Whether Tab moves the focus on instead of indenting. */
 export function createTabKey(platform: string) {
   let moves = false;
 

@@ -12,8 +12,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// A chat too big for one write is deleted a slice at a time, and a slice can
-// start between the messages that started one run.
 func TestAChatIsDeletedWhereverASliceStarts(t *testing.T) {
 	t.Parallel()
 
@@ -26,8 +24,6 @@ func TestAChatIsDeletedWhereverASliceStarts(t *testing.T) {
 		s.Owner().Call("chats.read", params{"chat": big}).AssertCode(api.CodeNotFound)
 	})
 
-	// An older server marked the chat deleted, failed to remove it, and then
-	// failed to start.
 	t.Run("when a server before this one could not", func(t *testing.T) {
 		t.Parallel()
 
@@ -38,8 +34,6 @@ func TestAChatIsDeletedWhereverASliceStarts(t *testing.T) {
 	})
 }
 
-// splitBySlice starts a server on a chat whose first slice to delete starts at
-// the second of the two messages that started its run.
 func splitBySlice(t *testing.T, then func(context.Context, *store.Tx, id.Chat) error) (*scene, string) {
 	t.Helper()
 

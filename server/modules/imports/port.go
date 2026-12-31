@@ -28,7 +28,6 @@ import (
 )
 
 const (
-	// oldNyte names the chats of Nyte 0.3 and before to ChatOf.
 	oldNyte = "nyte"
 
 	ported = "imports/nyte-0.3"
@@ -63,7 +62,6 @@ ORDER BY path.depth DESC`
 )
 
 type (
-	// record is how the old store wraps what it keeps.
 	record[T any] struct {
 		Body T `json:"body"`
 	}
@@ -110,7 +108,6 @@ type (
 			} `json:"outcome"`
 		} `json:"state"`
 	}
-	// oldContent is a part of an owner's message or of a tool's result.
 	oldContent struct {
 		Kind string `json:"kind"`
 		Text string `json:"text"`
@@ -128,11 +125,7 @@ type (
 // JavaScript writes half a surrogate pair where a text was cut inside one.
 var lenient = jsontext.AllowInvalidUTF8(true)
 
-// Port brings the chats of Nyte 0.3 and before into this server from path, the
-// database that Nyte kept, which stays as it is. The chats last used come
-// first. One that is here already or was deleted since is left alone, so a port
-// that was cut off goes on where it was. Once every chat came over, Port does
-// nothing.
+// Port brings the chats of Nyte 0.3 and before into this server from path, leaving that database as it is.
 func (i *Imports) Port(ctx context.Context, path string, log *slog.Logger) error {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -284,7 +277,6 @@ func readOld(ctx context.Context, old *sql.DB, session string) ([]step, error) {
 		if err := json.Unmarshal(commit, &read, lenient); err != nil {
 			return nil, err
 		}
-		// A plugin's part has a state of its own shape, and isn't brought over.
 		if err := json.Unmarshal(part, &named, lenient); err != nil && slices.Contains([]string{"text", "thinking", "tool", "compaction", "branchSummary"}, named.Body.Kind) {
 			return nil, err
 		}
@@ -293,10 +285,6 @@ func readOld(ctx context.Context, old *sql.DB, session string) ([]step, error) {
 	return steps, rows.Err()
 }
 
-// transcribe turns the commits of an old chat into messages. The old store has
-// each text, thought and call of a response in a commit of its own, the call
-// with its result, where a message here has the whole response and each result
-// follows it.
 func transcribe(steps []step, keep func(oldContent) (chats.Part, error)) ([]chats.Said, error) {
 	calls := map[string]bool{}
 	for _, s := range steps {
@@ -359,20 +347,14 @@ func transcribe(steps []step, keep func(oldContent) (chats.Part, error)) ([]chat
 			if inside(s.part.ID, calls) {
 				continue
 			}
-			// The call's ID is the run, which response of it made the call, and
-			// the provider's own ID, which another response may use again.
-			call, of := strings.TrimPrefix(state.Call, run+":"), ""
-			if count, rest, counted := strings.Cut(call, ":"); counted {
-				if _, err := strconv.Atoi(count); err == nil {
-					call, of = rest, count
-				}
-			}
-			if len(results) > 0 && of != turn {
+			response, provider := parseOldCallID(state.Call, run)
+			if len(results) > 0 && response != turn {
 				flush()
 			}
-			turn = of
-			for n, own := 2, call; used[call]; n++ {
-				call = fmt.Sprintf("%s_%d", own, n)
+			turn = response
+			call := provider
+			for n := 2; used[call]; n++ {
+				call = fmt.Sprintf("%s_%d", provider, n)
 			}
 			used[call] = true
 			if state.Args.Kind() != '{' {
@@ -415,7 +397,6 @@ func transcribe(steps []step, keep func(oldContent) (chats.Part, error)) ([]chat
 	return said, nil
 }
 
-// inside says whether a call was made by another of the calls, such as a script's.
 func inside(call string, calls map[string]bool) bool {
 	for at, r := range call {
 		if r == ':' && calls[call[:at]] {
@@ -425,8 +406,15 @@ func inside(call string, calls map[string]bool) bool {
 	return false
 }
 
-// sent reads an owner's message, a text or parts. A file or skill it mentions
-// reads as its name in the text, and what was quoted as a paragraph.
+func parseOldCallID(call, run string) (response, provider string) {
+	call = strings.TrimPrefix(call, run+":")
+	response, provider, found := strings.Cut(call, ":")
+	if _, err := strconv.Atoi(response); !found || err != nil {
+		return "", call
+	}
+	return response, provider
+}
+
 func sent(content jsontext.Value, keep func(oldContent) (chats.Part, error)) ([]chats.Part, error) {
 	var text string
 	var parts []oldContent
@@ -462,7 +450,6 @@ func sent(content jsontext.Value, keep func(oldContent) (chats.Part, error)) ([]
 	return files, nil
 }
 
-// keep writes a file of an old chat to the folder of the new one's attachments.
 func keep(ctx context.Context, old *sql.DB, folder string, file oldContent) (chats.Part, error) {
 	var bytes []byte
 	err := old.QueryRowContext(ctx, "SELECT bytes FROM objects WHERE id = ? AND bytes IS NOT NULL", file.Blob).Scan(&bytes)

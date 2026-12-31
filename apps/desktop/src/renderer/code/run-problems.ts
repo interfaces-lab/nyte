@@ -8,11 +8,8 @@ import { parseLspDiagnostics } from "../language/lsp.ts";
 import type { Problem } from "./problems.ts";
 
 export interface RunProblems {
-  /** The runs a problem appeared during that still go on. Undefined for a problem like any other. */
   readonly during: (problem: Problem) => DuringRun | undefined;
-  /** What is found in the files a run changed, open or not. */
   readonly found: readonly Problem[];
-  /** Files a run changed whose problems are not known. */
   readonly unchecked: readonly string[];
 }
 
@@ -24,11 +21,7 @@ function sameProblem(problem: Problem): string {
   return [problem.path, problem.source ?? "", problem.code ?? "", problem.message].join("\0");
 }
 
-/**
- * What `problems.watch` says of each problem, by its file and text. Its line can be a moment
- * behind or ahead of the one the problem is asked about at, so it only settles which of two alike
- * is meant.
- */
+/** What `problems.watch` says of each problem, matched by its file and text. */
 export function runProblems(
   { files, unchecked = [] }: ProblemsFound,
   chats: readonly Pick<ChatsRow, "id" | "title">[],
@@ -93,7 +86,6 @@ export function useRunProblems(connection: Connection, folder: string): RunProbl
 export interface ProblemCounts {
   readonly errors: number;
   readonly warnings: number;
-  /** Problems that appeared during a run that goes on, which are in neither of the others. */
   readonly during: number;
 }
 

@@ -10,7 +10,6 @@ export interface GitWork {
   readonly message: string;
   readonly running: GitAction | undefined;
   readonly result: GitActionResult | undefined;
-  /** Trusts the folder the result names and runs the same action again. */
   readonly trustAndRun: (() => Promise<GitActionResult | undefined>) | undefined;
 }
 

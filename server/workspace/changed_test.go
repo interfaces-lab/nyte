@@ -44,7 +44,6 @@ func TestChangedListsWhatDiffersBetweenTwoSnapshots(t *testing.T) {
 	if want := slices.Concat(in("app", "edited.ts", "removed.ts", "untracked.ts"), in("lib", "edited.ts")); err != nil || !slices.Equal(whole, want) {
 		t.Errorf("Changed of the repository = %q, %v, want %q", whole, err, want)
 	}
-	// A folder inside the repository has only its own.
 	app := filepath.Join(repo.Dir, "app")
 	inside, err := w.Changed(t.Context(), app, before, after)
 	if want := in("app", "edited.ts", "removed.ts", "untracked.ts"); err != nil || !slices.Equal(inside, want) {
@@ -59,7 +58,6 @@ func TestSnapshotHasAnEditGitCanTellOnlyByContent(t *testing.T) {
 	t.Parallel()
 	repo := gittest.New(t)
 	repo.Git("config", "core.trustctime", "false")
-	// The file, the index and the edit share one time, and the edit keeps the size.
 	at := time.Now().Add(-time.Hour).Truncate(time.Second)
 	file, index := filepath.Join(repo.Dir, "a.ts"), filepath.Join(repo.Dir, ".git", "index")
 	touch := func(path string) {

@@ -12,8 +12,6 @@ func (e *env) fixCommand() *cobra.Command {
 		code   string
 		chosen chosenAction
 	)
-	// A finding is a place, as check prints one. Anything else is a path to
-	// fix all in.
 	place := func(args []string) bool { return len(args) == 1 && placeArgument.MatchString(args[0]) }
 	cmd := e.editAction("fix [<PATH>[:<LINE>:<COLUMN>]]", "Fix what a language server finds wrong, at a place or all it can",
 		"With <PATH>:<LINE>:<COLUMN>, the place nyte code check lists a finding at,\nthe language server's fix for that finding is made. One fix is taken.\nSeveral are listed, each as its kind and its title, and none is taken:\n--title takes one. --code says which finding is meant where several are at\nthe place, by its code or its source as check prints them. A finding the\nlanguage server has no fix for answers unavailable, as most TypeScript errors\ndo, and is then fixed by hand. So does a place with no finding.\n\nWith a file or a folder, or with nothing for the whole folder, everything\nthe language server fixes in one go is fixed, and the last line counts the\nfiles left as they are. What is in that is the language server's to say:\ngopls puts few of its fixes there. A finding of a checker the folder\ndeclares is not fixed here.\n\n"+editHelp,
@@ -54,8 +52,6 @@ func (e *env) fixCommand() *cobra.Command {
 	return cmd
 }
 
-// sweepCommand is a command that has language servers make one kind of edit
-// in each of the files given, or in every file of the folder.
 func (e *env) sweepCommand(name, short, long, example string) *cobra.Command {
 	return e.editAction(name+" [<PATH>...]", short,
 		long+"\n\nEach <PATH> is a file or a folder, and every file of the whole folder is\ntaken when there are none. The edits for all the files are one edit. The\nlast line counts the files left as they are.\n\n"+editHelp,

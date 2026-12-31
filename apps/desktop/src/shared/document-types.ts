@@ -37,11 +37,7 @@ export const SYSTEM_CODE_TYPES: readonly string[] = [
   "com.netscape.javascript-source",
 ];
 
-/**
- * Types Nyte imports. `.ts` stays out of reach: macOS declares it as an MPEG-2 transport stream,
- * which wins over any import, and claiming that type would open videos in Nyte. `.mts` is the
- * AVCHD video type for the same reason.
- */
+/** The types Nyte imports. */
 export const IMPORTED_CODE_TYPES: readonly ImportedType[] = [
   {
     identifier: "com.microsoft.typescript",

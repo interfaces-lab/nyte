@@ -1,9 +1,7 @@
 import Foundation
 import Security
 
-/// The node's keys, which are what a paired Mac knows this device by.
-///
-/// They are in the Keychain because iOS deletes the app's files with the app: an install after that
+/// The node's keys are in the Keychain because iOS deletes the app's files with the app: an install after that
 /// would join the tailnet as another device, and only someone at the Mac can pair it. The item never
 /// leaves this device, in a backup or otherwise, so no other device can join as this one.
 enum TailnetIdentity {
@@ -25,7 +23,6 @@ enum TailnetIdentity {
       throw failure(status)
     }
 
-    // The file that held the keys before the Keychain did.
     let file = directory.appendingPathComponent("tailscaled.state")
     guard FileManager.default.fileExists(atPath: file.path) else {
       return nil

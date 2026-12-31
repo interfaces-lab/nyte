@@ -23,8 +23,6 @@ func TestAListingSaysWhichOfItsEntriesGitIgnores(t *testing.T) {
 		Ignored []string `json:"ignored"`
 	}
 	got := owner.Call("files.list", map[string]any{"folder": r.Dir, "paths": []string{"sub"}}).Decode[listed]("")
-	// A name with a colon first, or with what a pathspec reads as a
-	// pattern, is a file like any other.
 	if want := []string{".gitignore", ":kept", "main.go", "sub/", "sub/lib.go", "we*ird[1].txt"}; !slices.Equal(got.Files, want) {
 		t.Errorf("the files are %q, want %q", got.Files, want)
 	}

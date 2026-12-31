@@ -13,8 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/shimtest"
 )
 
-// A version manager's shim runs what the folder it is started in names. Nyte
-// starts these by itself, in folders nobody trusts.
 func TestAFolderChoosesNoProgramThatNyteStartsByItself(t *testing.T) {
 	for _, manager := range shimtest.Managers {
 		t.Run(manager, func(t *testing.T) {
@@ -66,8 +64,6 @@ func TestAFolderChoosesNoProgramThatNyteStartsByItself(t *testing.T) {
 	}
 }
 
-// The owner's own signing tool and credential helper run in the folder too, for
-// what the owner asks of it.
 func TestAFolderChoosesNoProgramOfTheOwnersCommitOrPush(t *testing.T) {
 	for _, manager := range shimtest.Managers {
 		t.Run(manager, func(t *testing.T) {

@@ -9,7 +9,6 @@ export interface SentContent {
 /** What a draft was last sent as. Sent again unchanged, it goes under the same ID. */
 export interface DraftSent extends SentContent {
   readonly id: IdEntry;
-  /** The text it went out as, when a reference in it was filled in on the way. */
   readonly as?: string;
 }
 

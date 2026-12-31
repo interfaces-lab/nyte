@@ -31,7 +31,6 @@ export function KeyboardMetricsProvider({ children }: { children: ReactNode }) {
         const target = Math.max(0, event.height);
         const rises = event.duration > 0 && target > keyboardHeight.get();
         leading.set(rises);
-        // WARNING: onMove samples the keyboard a frame late, so a rising dock runs the keyboard's own spring or the keyboard covers it.
         if (rises) keyboardHeight.set(withSpring(target, IOS_KEYBOARD_SPRING));
         else if (event.duration === 0) keyboardHeight.set(target);
       },

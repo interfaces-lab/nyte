@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// It isn't parallel: the server inherits another NYTE_HOME and another nyte
-// from this process, which t.Setenv sets.
 func TestWhatAChatRunsFindsTheServerThatRunsIt(t *testing.T) {
 	other := t.TempDir()
 	if err := os.WriteFile(filepath.Join(other, "nyte"), []byte("#!/bin/sh\necho another nyte\n"), 0o700); err != nil {

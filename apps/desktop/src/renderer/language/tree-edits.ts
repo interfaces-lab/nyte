@@ -9,22 +9,13 @@ import type { Gesture, Moved, UpdateImports } from "./relocate-entries.tsx";
 
 interface TreeEditsOptions {
   readonly connection: Connection;
-  /** The folder the tree lists now. */
   readonly folder: () => string;
-  /** The tree, which is made after this hook, as its options take what the hook returns. */
   readonly tree: () => FileTree;
-  /** Called once a new file or folder is made, with its path relative to the folder. */
   readonly onCreated: (kind: "file" | "folder", path: string) => void;
-  /** Called with the moves a rename or a drop made on disk. */
   readonly onMoved: (moves: readonly Moved[]) => void;
 }
 
-/**
- * Makes on disk what the user does to a tree's rows: a new file or folder named in its row, a
- * rename, and a drop, which move as Update Imports on File Move says and ask with `question`.
- * `renaming` and `onDropComplete` go to the tree's options. The options are read once, as the
- * tree reads its own.
- */
+/** Makes on disk what the user does to a tree's rows: a new file or folder, a rename and a drop. */
 export function useTreeEdits(options: TreeEditsOptions) {
   const imports = useUpdateImports(options.connection);
   const [edits] = useState(() => createTreeEdits(options, imports));

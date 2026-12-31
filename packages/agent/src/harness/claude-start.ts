@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 
-/** Has the SDK start Claude Code. Only a script that comes with its interpreter is started here, since the SDK would leave that one to the PATH. */
+/** Has the SDK start Claude Code, for a script that comes with its interpreter. */
 export function startWith(
   command: readonly string[],
   onStderr: (text: string) => void,

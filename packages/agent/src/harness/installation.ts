@@ -88,11 +88,7 @@ async function fetchLatest(url: string, signal: AbortSignal): Promise<string | u
   }
 }
 
-/**
- * Finds what updates the agent at `launcher`: its installer is told from the path, because running
- * another one would leave a second copy and the old one in use. Answers with nothing for a copy to
- * leave alone, such as a version the owner pinned in mise or one from an installer Nyte doesn't know.
- */
+/** Finds what updates the agent at `launcher`, told from its path, or nothing for a copy to leave alone. */
 export async function findInstallation(
   cli: AgentCli,
   launcher: string,
@@ -172,7 +168,7 @@ async function miseInstallation(
   if (mise === undefined) return undefined;
   const shim = path.basename(file) === "mise";
   // WARNING: \`mise upgrade\` deletes the old version, so a launcher that names one would be left dangling.
-  const follows =
+  const launcherFollowsLatest =
     shim ||
     launcher.includes("/latest/") ||
     (lstatSync(launcher).isSymbolicLink() && readlinkSync(launcher).includes("/latest/"));
@@ -191,7 +187,7 @@ async function miseInstallation(
       ),
   )?.[0];
 
-  if (!follows || tool === undefined) return undefined;
+  if (!launcherFollowsLatest || tool === undefined) return undefined;
 
   return {
     command: `mise upgrade ${tool}`,

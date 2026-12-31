@@ -29,7 +29,6 @@ export async function registerUpdates({
   readonly items: readonly MenuItem[];
   readonly staged: () => boolean;
   readonly activity: () => Promise<ServerActivity>;
-  /** Resolves to false when the owner would rather stay than lose unsaved text. */
   readonly mayLeave: () => Promise<boolean>;
   readonly comeBack: (quit: () => void) => boolean;
   readonly publish: (state: UpdateState) => void;

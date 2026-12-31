@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 /** What a folder holds, each path relative to it and a folder's ending in "/". */
 export interface FolderListing {
   readonly paths: readonly string[] | undefined;
-  /** Only the first rows are here, or none. */
   readonly loading: boolean;
   readonly files: readonly string[];
   readonly error: Error | null;

@@ -12,7 +12,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// lose removes objects of a repository, as a partial clone doesn't have them.
 func lose(t *testing.T, repo *gittest.Repo, revs ...string) {
 	t.Helper()
 	for _, rev := range revs {
@@ -36,9 +35,8 @@ func TestReadingARepositoryStartsNoProgramItNames(t *testing.T) {
 		}
 	}
 	for _, row := range []struct {
-		name string
-		make func(t *testing.T, repo *gittest.Repo, run string)
-		// plain is a git command that does start it.
+		name  string
+		make  func(t *testing.T, repo *gittest.Repo, run string)
 		plain []string
 	}{
 		{"fsmonitor", func(_ *testing.T, repo *gittest.Repo, run string) {
@@ -98,7 +96,6 @@ func TestReadingARepositoryStartsNoProgramItNames(t *testing.T) {
 			row.make(t, repo, "touch "+mark)
 			repo.Write("a.txt", "one\ntwo\nthree\n")
 			repo.Write("new.txt", "new\n")
-			// A file the index lost and the folder has makes git.patches write an index.
 			repo.Git("rm", "-q", "--cached", "kept.txt")
 			ran := func() bool {
 				_, err := os.Stat(mark)
@@ -161,7 +158,6 @@ func TestAPartialCloneFetchesWhatAComparisonOfTwoRevisionsNeeds(t *testing.T) {
 	repo.Git("clone", "-q", "--filter=blob:none", "file://"+from.Dir, ".")
 	repo.Write("a.txt", "four\n")
 	owner := nytetest.New(t).Owner()
-	// The remote is a folder here, which only a trusted repository reaches.
 	owner.Call("workspace.trust", params{"folder": repo.Dir, "trusted": true}).AssertOK()
 	for _, sides := range [][2]string{{"HEAD", "worktree"}, {"HEAD~2", "HEAD~1"}, {"HEAD~2", "worktree"}} {
 		got := owner.Call("git.patches", params{"folder": repo.Dir, "old": sides[0], "new": sides[1], "paths": []string{"a.txt"}}).AssertOK()

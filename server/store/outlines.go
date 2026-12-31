@@ -10,8 +10,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
-// outlinesHeld is how many entries, of all chats, have their outline held in
-// memory, at about 30 bytes each.
 const outlinesHeld = 200_000
 
 const (
@@ -19,9 +17,6 @@ const (
 	lostParent = -2
 )
 
-// columns outlines the start of a chat, up to some entry, with a column for
-// each thing known of an entry. An entry is named by its place in them. They
-// are never written to once made, so they are read without a lock.
 type columns struct {
 	ids     []id.Entry
 	parents []int32
@@ -33,20 +28,12 @@ type columns struct {
 	roleNames []string
 }
 
-// outlines holds the columns of the chats last read. An entry's ancestors never
-// change, so a path found by its tip's ID is right for every reader, whatever
-// the chat gained since. Two things would break that, and are kept out: entries
-// not committed yet, and entries a run taken back deleted, whose IDs can come
-// back under another parent.
 type outlines struct {
-	mu    sync.Mutex
-	chats map[id.Chat]*heldOutline
-	total int
-	reads uint64
-	// epoch counts the commits that deleted entries of a chat that stays.
-	epoch uint64
-	// written has the first number the writes under way gave in each chat, and
-	// cut the chats they deleted entries of.
+	mu      sync.Mutex
+	chats   map[id.Chat]*heldOutline
+	total   int
+	reads   uint64
+	epoch   uint64
 	written map[id.Chat]int
 	cut     []id.Chat
 }
@@ -56,8 +43,6 @@ type heldOutline struct {
 	read uint64
 }
 
-// outlineReader is a reader's way to the outlines held. It neither takes nor
-// leaves any once entries were deleted since the reader began.
 type outlineReader struct {
 	from  *outlines
 	epoch uint64
@@ -143,7 +128,6 @@ func (o *outlines) cutting(chat id.Chat) {
 	o.cut = append(o.cut, chat)
 }
 
-// settle ends the writes under way, committed or rolled back.
 func (o *outlines) settle() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -173,7 +157,6 @@ func (c columns) before(number int) columns {
 	return c
 }
 
-// find looks from the end, where the entries asked for are.
 func (c columns) find(entry id.Entry) int32 {
 	for i, known := range slices.Backward(c.ids) {
 		if known == entry {
@@ -183,8 +166,6 @@ func (c columns) find(entry id.Entry) int32 {
 	return noParent
 }
 
-// grow is c with rows, newest first, after it. It says no when the parent of
-// one is in neither.
 func (c columns) grow(rows []db.OutlineBeforeRow) (grown columns, whole bool, err error) {
 	n := len(c.ids) + len(rows)
 	grown = columns{
@@ -247,8 +228,6 @@ func (c columns) grow(rows []db.OutlineBeforeRow) (grown columns, whole bool, er
 	return grown, whole, nil
 }
 
-// path reads the path to tip from where its last maxTurns turns start, and says
-// whether more came before.
 func (c columns) path(tip int32, maxTurns int) (path []Outlined, truncated bool, err error) {
 	places := make([]int32, 0, min(len(c.ids), max(128, 9*min(maxTurns, math.MaxInt32))))
 	turns := 0

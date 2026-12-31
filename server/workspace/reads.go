@@ -172,7 +172,6 @@ func (w *Workspace) patches(ctx context.Context, _ api.Owner, p patchesParams) (
 	})
 }
 
-// patches are the files of paths that differ in c, each with its patch.
 func (r *repository) patches(ctx context.Context, c comparison, paths []string) ([]Changed, error) {
 	listed, err := r.changes(ctx, c)
 	if err != nil {
@@ -186,8 +185,6 @@ func (r *repository) patches(ctx context.Context, c comparison, paths []string) 
 	}
 	var wanted []Changed
 	var kept []string
-	// The paths asked for can be few enough for git to pair files that the
-	// whole listing left apart, so only the renames it listed are paired.
 	var renamed, unpaired diffed
 	for _, file := range listed {
 		if !slices.Contains(paths, file.Path) && (file.From == "" || !slices.Contains(paths, file.From)) {
@@ -280,9 +277,6 @@ type diffed struct {
 	flags []string
 }
 
-// indexing answers the environment of a git that has paths, which are sorted,
-// in its index as c.old has them, though the repository's index doesn't. git takes a file that is
-// missing from the index for deleted, even while it is in the folder.
 func (r *repository) indexing(ctx context.Context, c comparison, paths []string) ([]string, func(), error) {
 	old, err := r.base(ctx, c.old)
 	if err != nil {
@@ -352,9 +346,6 @@ func withCompared[T any](ctx context.Context, w *Workspace, p compareParams, fn 
 	return withRepo(ctx, w, string(p.Folder), func(r *repository) (T, error) { return fn(r, c) })
 }
 
-// fetching is the environment of the git commands that read a comparison. A
-// partial clone may have to fetch what a branch or commit the owner chose holds.
-// It has what HEAD and the index hold, which is compared without being asked for.
 func (r *repository) fetching(c comparison) []string {
 	if c.old == "HEAD" || c.old == "index" {
 		return slices.Clone(r.env)
@@ -510,8 +501,6 @@ func (r *repository) changes(ctx context.Context, c comparison) ([]Changed, erro
 	return listed, nil
 }
 
-// keptOnDisk lists the files a raw diff calls deleted that are in the folder,
-// untracked.
 func keptOnDisk(raw string, st *status) []string {
 	var kept []string
 	tokens := strings.Split(raw, "\x00")

@@ -11,8 +11,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/extensiontest"
 )
 
-// meanwhile makes requests while something else writes to the database, so each
-// is still on its way to disk when the next arrives.
 func (s *scene) meanwhile(requests ...func() *nytetest.Stream) []*nytetest.Result {
 	s.T().Helper()
 

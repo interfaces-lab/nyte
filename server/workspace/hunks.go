@@ -14,40 +14,29 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// Hunk is one hunk of a file's patch as git.patches answered it, and which of
-// its changed lines to take.
+// Hunk is one hunk of a file's patch as git.patches answered it, and which of its changed lines to take.
 type Hunk struct {
 	ID    string `json:"id" jsonschema:"the file's id that git.patches answered with the patch"`
 	Text  string `json:"text" jsonschema:"the hunk as the patch has it, from the start of its @@ line through the newline that ends its last line"`
 	Lines []int  `json:"lines,omitzero" jsonschema:"the added and removed lines to take, each by its place in text, where the @@ line is 0; all of them when left out. A line that isn't taken is left as it is."`
 }
 
-// hunkTo is what is done with a hunk.
 type hunkTo string
 
 const (
-	// stageHunk applies a hunk of the unstaged changes to the index.
-	stageHunk hunkTo = "stage"
-	// unstageHunk takes a hunk of the staged changes back out of the index.
+	stageHunk   hunkTo = "stage"
 	unstageHunk hunkTo = "unstage"
-	// discardHunk takes a hunk of the unstaged changes back out of the work tree.
 	discardHunk hunkTo = "discard"
 )
 
-// emptyTree is what the staged changes are against before the first commit.
 const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-// applyHunk does what to says to one hunk of a file's changes, or to some lines
-// of it, if the file and the index are still as they were when its patch was
-// read. A discard that would remove the file moves it to the Trash, as
-// git.discard does with a file git doesn't have.
 func (w *Workspace) applyHunk(ctx context.Context, folder string, paths []string, h Hunk, to hunkTo) (written, error) {
 	if len(paths) != 1 {
 		return written{}, &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("a hunk is of one file, and paths names %d", len(paths))}
 	}
 	path := paths[0]
 	return withWrites(ctx, w, folder, func(r *repository, st *status) (written, error) {
-		// The patch is applied as it is, whatever the owner's apply.whitespace says.
 		c, args := comparison{old: "index", new: "worktree"}, []string{"apply", "--whitespace=nowarn", "--cached"}
 		switch to {
 		case unstageHunk:
@@ -94,12 +83,6 @@ func (w *Workspace) applyHunk(ctx context.Context, folder string, paths []string
 	})
 }
 
-// cut is the patch of one hunk of a file's patch, or of the lines of it that h
-// takes, to be applied as it is or in reverse, and whether applying it removes
-// the file. Of the lines not taken, those that are on the side the patch is
-// applied to stay as context and the others are left out. The lines taken from
-// the other side go right after the last line taken of a run of changes, so
-// that taking one of two changed lines puts it in its place.
 func cut(patch string, h Hunk, reverse bool) (string, bool, error) {
 	if strings.ContainsRune(h.Text, utf8.RuneError) {
 		return "", false, &api.Error{Code: api.CodeBadRequest, Message: "the hunk has text that isn't UTF-8, which its patch can't carry; stage, unstage or discard the whole file"}
@@ -171,7 +154,6 @@ func cut(patch string, h Hunk, reverse bool) (string, bool, error) {
 		}
 	}
 	flush()
-	// A line that ends without a line break must stay the last of its side.
 	for i, line := range body {
 		if strings.Contains(line, "\n\\") && slices.ContainsFunc(body[i+1:], func(next string) bool { return line[0] == ' ' || next[0] == ' ' || next[0] == line[0] }) {
 			return "", false, &api.Error{Code: api.CodeBadRequest, Message: "hunk.lines would put a line after the last line of the file, which has no line break; take the change to the last line too"}
@@ -227,8 +209,6 @@ func cut(patch string, h Hunk, reverse bool) (string, bool, error) {
 	return text.String(), reverse && creates || !reverse && deletes, nil
 }
 
-// span reads one side of a hunk's @@ line: where its lines start, and how many
-// there are.
 func span(side string) (start, count int) {
 	first, length, ok := strings.Cut(side, ",")
 	if !ok {
@@ -239,8 +219,6 @@ func span(side string) (start, count int) {
 	return start, count
 }
 
-// startOf is where a side of a hunk that had was lines and now has now starts:
-// a side with no lines starts at the line before them.
 func startOf(start, was, now int) int {
 	switch {
 	case was == 0 && now > 0:

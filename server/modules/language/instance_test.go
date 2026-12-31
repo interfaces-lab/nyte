@@ -272,7 +272,6 @@ func TestSupposeDrainsInFlightAndBlocksUnrelatedRequests(t *testing.T) {
 			return nil
 		})
 	}()
-	// Yield so an unguarded Suppose sends didChange before hover1 completes.
 	for range 10 {
 		runtime.Gosched()
 	}
@@ -431,7 +430,6 @@ func TestWhatAServerSaidIsTextWhateverItWrote(t *testing.T) {
 	}
 }
 
-// unreviewed is a review that is of no file.
 type unreviewed struct{ workspace.Reviewer }
 
 func (unreviewed) Reviewing(string) bool { return false }
@@ -486,7 +484,7 @@ func TestARenameThatIsCanceledBeforeItIsAppliedChangesNothing(t *testing.T) {
 	}
 }
 
-func TestCompletionsAreAskedForWithoutACharacterTheServerDoesNotKnow(t *testing.T) {
+func TestCompletionsAreAskedForWithoutACharacterTheServerDoesNotKnowSinceTypeScriptsServerFailsThem(t *testing.T) {
 	t.Parallel()
 	for character, want := range map[string]string{
 		".": `{"textDocument":{"uri":"file:///a.ts"},"position":{"line":0},"context":{"triggerKind":2,"triggerCharacter":"."}}`,

@@ -80,8 +80,7 @@ type Options struct {
 	// Profiles is the folder the profiles nyte profile captures are kept in.
 	Profiles string
 
-	// Agents is what the server adds to the environment of what it starts for
-	// an agent. New links its Bin to this executable.
+	// Agents is what the server adds to the environment of what it starts for an agent.
 	Agents agentenv.Env
 
 	After func(time.Duration) <-chan time.Time
@@ -296,8 +295,6 @@ func New(ctx context.Context, opts Options) (_ *App, failed error) {
 	a.data = data.New(ctx, data.TicketTTL)
 	st.OnDelete(a.activity.Withdraw)
 	a.terminals = terminals.New(st, a.data, a.activity, st.ID(), opts.Agents, opts.Log)
-	// What a folder declares in its .nyte/code.json is read in one place,
-	// which is also where the owner's trust of the folder is checked.
 	declares := declared.New(st, opts.Home)
 	a.language = language.New(a.files, a.Trees, observe.Starts(declares.Language), a.resources)
 	a.files.Formats = a.language.Format
@@ -306,8 +303,6 @@ func New(ctx context.Context, opts Options) (_ *App, failed error) {
 		a.language.Recheck()
 	}
 	a.code = code.New(a.files, a.language, opts.After, code.Commands{Trees: a.Trees, Env: opts.Agents}, observe.Declares(declares.Code))
-	// What a run left in its folder is checked once it has ended, through
-	// code.check as a client calls it, and kept with the run for the owner.
 	checks := a.code.Methods()
 	a.observer = observe.New(observe.Options{
 		Store:    st,
@@ -355,19 +350,18 @@ func New(ctx context.Context, opts Options) (_ *App, failed error) {
 	a.API.Hold(ownerenv.Wait, storeOnly...)
 	serveFile := http.HandlerFunc(a.files.ServeFile)
 	a.Routes = map[string]http.Handler{
-		"GET /api/files":       download(serveFile),
+		"GET /api/files":       untrustedDownload(serveFile),
 		"PUT /api/files":       serveFile,
-		"GET /api/attachments": download(a.uploads.Get),
+		"GET /api/attachments": untrustedDownload(a.uploads.Get),
 		"PUT /api/attachments": http.HandlerFunc(a.uploads.Put),
-		"GET /api/moves":       download(a.moves.Get),
+		"GET /api/moves":       untrustedDownload(a.moves.Get),
 		"PUT /api/moves":       http.HandlerFunc(a.moves.Put),
 		"GET " + data.Path:     a.data,
 	}
 	return a, nil
 }
 
-// Files share the web UI's origin. Never let a document run there as the owner.
-func download(serve http.HandlerFunc) http.Handler {
+func untrustedDownload(serve http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Disposition", "attachment")
 		w.Header().Set("Content-Security-Policy", "sandbox")
@@ -433,17 +427,13 @@ func (a *App) Upkeep(ctx context.Context, log *slog.Logger) {
 	}
 }
 
-// storeOnly are the methods an app's first window reads and those that ask
-// after the server or stop it. They answer from the store and from memory and
-// start no program, so they don't wait for the owner's environment.
 var storeOnly = []string{
 	"server.version", "server.watch", "server.memory", "server.stop",
 	"desks.watch", "desks.create", "desks.change", "chats.watch", "turns.watch",
 	"activity.watch", "models.watch", "settings.watch",
 }
 
-// Warm asks git about the owner's workspaces before a window does. Git is
-// asked twice for each, one after the other, and a window waits for all of it.
+// Warm asks git about the owner's workspaces before a window does.
 func (a *App) Warm(ctx context.Context) {
 	ctx, seen := context.WithCancel(ctx)
 	defer seen()
@@ -511,8 +501,7 @@ func (a *App) Wake(ctx context.Context, online func(context.Context)) error {
 	return errors.Join(a.secrets.Expire(), a.chats.Resume(ctx))
 }
 
-// Observing counts the runs whose folders wait to be checked or are being,
-// and answers with what closes when the count changes.
+// Observing counts the runs whose folders wait to be checked or are being.
 func (a *App) Observing() (int, <-chan struct{}) { return a.observer.Busy() }
 
 // Costs returns what the store was asked to do since it was last called.

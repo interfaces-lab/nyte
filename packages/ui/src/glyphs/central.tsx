@@ -236,10 +236,7 @@ const IconLangchain: Glyph = (iconProps) => (
   </CentralIconBase>
 );
 
-/**
- * Central Icons need a licence, so the published package builds with `NYTE_ICONS=lucide` and uses
- * `glyphs/lucide.ts` instead.
- */
+/** The glyphs of Central Icons, which the published package replaces with `glyphs/lucide.ts`. */
 export const GLYPHS = {
   agent: IconCursorAi,
   "agent-amp": IconAmp,

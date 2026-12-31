@@ -19,8 +19,6 @@ type askedParams struct {
 	ID     string `json:"id,omitzero"`
 }
 
-// waits is a method that says it was asked and answers only once it is
-// canceled.
 func waits(name string, asked chan<- struct{}) func(*standIn) api.Method {
 	return func(*standIn) api.Method {
 		return api.Define(name, "Wait.", func(ctx context.Context, _ api.Owner, _ askedParams) (api.None, error) {

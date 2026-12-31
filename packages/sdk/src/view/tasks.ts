@@ -118,11 +118,10 @@ export function describeSubagents(
   );
 }
 
-/**
- * The workflow a call started. The call is answered as soon as the workflow starts, so its record
- * says how it does. Only the title ties the two, so the newest record with it counts. "ended" is a
- * workflow with no record left: it was stopped, or it ended before the server last started.
- */
+/** How many characters of its title an agent keeps in the record of a command or workflow it runs itself. */
+export const RECORD_TITLE_CHARS = 250;
+
+/** The workflow a call started, from the newest record with its title, or "ended" when no record is left. */
 export function callWorkflow(
   call: Pick<ToolPart, "args" | "class" | "phase">,
   tasks: readonly Task[],
@@ -138,8 +137,7 @@ export function callWorkflow(
     return undefined;
   }
 
-  // WARNING: a record's title is cut at 250 characters, see background-records.ts.
-  const title = String(call.args?.["title"]).slice(0, 250);
+  const title = String(call.args?.["title"]).slice(0, RECORD_TITLE_CHARS);
 
   return (
     tasks.findLast(
@@ -237,9 +235,9 @@ export async function stopTask(connection: Pick<Connection, "call">, task: Task)
     if (task.kind !== "child") {
       const act = () => connection.call("activity.act", { id: task.id, action: "stop" });
 
-      // WARNING: a record that changes just then refuses what was asked of it with a conflict.
       await act().catch((cause: unknown) => {
-        if (cause instanceof ServerError && cause.code === "conflict") return act();
+        const recordChangedJustThen = cause instanceof ServerError && cause.code === "conflict";
+        if (recordChangedJustThen) return act();
         throw cause;
       });
 

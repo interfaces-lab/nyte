@@ -18,7 +18,6 @@ type skippedFile struct {
 	Message string `json:"message"`
 }
 
-// searchFor answers with the files a search finds, which are files many, by path.
 func searchFor(server *nytetest.Client, query params, files int) []workspace.Found {
 	search := server.Watch("files.search", query)
 	found := make([]workspace.Found, files)
@@ -131,14 +130,12 @@ func TestReplacingLeavesWhatTheSearchDidNotShow(t *testing.T) {
 	r.Write("crlf.txt", "one;two\r\nthree\r\n")
 	server := nytetest.New(t).Owner()
 
-	// ripgrep finds an empty match before the no-break space, where Go's \S matches it.
 	empty := params{"folder": r.Dir, "query": `\S*`, "regex": true, "include": []string{"empty.txt"}}
 	server.Call("files.replace", params{"folder": r.Dir, "query": `\S*`, "regex": true, "replacement": "> ", "files": searchFor(server, empty, 1)}).AssertOK()
 	if got, _ := os.ReadFile(filepath.Join(r.Dir, "empty.txt")); !strings.HasSuffix(string(got), "\u00a0x\n") {
 		t.Errorf("empty.txt holds %q, which lost text the search matched none of", got)
 	}
 
-	// A line is shown cut, so a change past the cut can't be seen.
 	found := searchFor(server, params{"folder": r.Dir, "query": "foo"}, 1)
 	r.Write("long.txt", long+" six // foo\n")
 	server.Call("files.replace", params{"folder": r.Dir, "query": "foo", "replacement": "bar", "files": found}).AssertOK().JSON().Equals("replaced", 0)

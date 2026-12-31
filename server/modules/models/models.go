@@ -375,8 +375,7 @@ func plain(name string) string {
 	return strings.NewReplacer(" ", "-", ".", "-").Replace(strings.ToLower(name))
 }
 
-// Listed answers with the IDs of the models a provider offers now, in the order
-// it lists them, leaving out those deprecated or in beta.
+// Listed answers with the IDs of the models a provider offers now, leaving out those deprecated or in beta.
 func (m *Models) Listed(provider string) []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()

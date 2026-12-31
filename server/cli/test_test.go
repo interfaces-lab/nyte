@@ -10,9 +10,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
 )
 
-// shop is a repository with a Go module in go: one test of its package
-// fails and one passes, and the package in sub passes. Beside it, a package
-// whose test script no runner's row reads, and one with no test script.
 var shop = map[string]string{
 	"go/go.mod":         "module example.com/shop\n\ngo 1.24\n",
 	"go/price.go":       "package shop\n\nfunc Total(price, discount int) int {\n\tif discount > price {\n\t\treturn 0\n\t}\n\treturn price + discount\n}\n",
@@ -37,10 +34,8 @@ func TestTestPrintsEachFailedTestWithItsPlaceThenOneLineAndExitsWithThree(t *tes
 		code int
 	}{
 		{module, []string{"test", "--fresh"}, "price_test.go:7 TestTotal: Total(100, 10) = 110\n      want 90\ncomplete: 1 failed, 2 passed; go ./... in .\n", 3},
-		// Paths are given and printed from the working directory.
 		{repo, []string{"test", "--fresh", "go"}, "go/price_test.go:7 TestTotal: Total(100, 10) = 110\n      want 90\ncomplete: 1 failed, 2 passed; go ./... in go\n", 3},
 		{filepath.Join(module, "sub"), []string{"test", "--fresh", ".."}, "../price_test.go:7 TestTotal: Total(100, 10) = 110\n      want 90\ncomplete: 1 failed, 2 passed; go ./... in ..\n", 3},
-		// Nothing failed: one line, and the exit code says so.
 		{filepath.Join(module, "sub"), []string{"test", "--fresh"}, "complete: 1 passed; go ./sub/... in ..\n", 0},
 		{module, []string{"test", "--fresh", "--run", "TestFree"}, "complete: 1 passed; go ./... in .\n", 0},
 		{module, []string{"test", "--fresh", "--run", "TestFre$"}, "partial: no tests ran; go ./... in .; not checked: . (no test that TestFre$ matches ran)\n", 4},
@@ -48,8 +43,6 @@ func TestTestPrintsEachFailedTestWithItsPlaceThenOneLineAndExitsWithThree(t *tes
 		{module, []string{"test", "--fresh", "--list", "passed,suites", "sub"}, "passed sub TestOne\nsub 1 passed\ncomplete: 1 passed; go ./sub/... in .\n", 0},
 		{module, []string{"test", "--fresh", "--cover", "sub"}, "complete: 1 passed; go ./sub/... in .; 100.0% of 1 statements ran\n", 0},
 		{module, []string{"test", "--uncovered", "price.go", "--run", "TestTotal"}, "price_test.go:7 TestTotal: Total(100, 10) = 110\n      want 90\nprice.go:5\ncomplete: 1 failed; go ./... in .; 66.7% of the 3 statements of price.go ran\n", 3},
-		// A script no row reads runs, and the answer is partial with its exit
-		// code and what it printed.
 		{repo, []string{"test", "js"}, "js script exited 7, and printed:\n  checked by hand\npartial: no tests ran; script in js; not checked: js (no reader for what script prints; it exited 7)\n", 4},
 		{filepath.Join(repo, "js"), []string{"test", "--run", "one"}, "unavailable: .: its test script can't run tests by name\n", 5},
 		{repo, []string{"test", "docs"}, "unavailable: docs: no test runner serves it: that takes a go.mod or a package.json with a test script, in its folder or one above it\n", 5},
@@ -60,8 +53,6 @@ func TestTestPrintsEachFailedTestWithItsPlaceThenOneLineAndExitsWithThree(t *tes
 		}
 	}
 
-	// The last line names one package without a runner, and --all each. They
-	// declare no tests, so the answer is complete.
 	quiet := map[string]string{"go.mod": shop["go/go.mod"], "s.go": "package shop\n"}
 	for _, name := range []string{"a", "b", "c"} {
 		quiet[name+"/package.json"] = `{"name": "` + name + `"}`
@@ -76,7 +67,6 @@ func TestTestPrintsEachFailedTestWithItsPlaceThenOneLineAndExitsWithThree(t *tes
 		t.Errorf("nyte test --all over packages without tests = exit %d, stdout\n%s\nwant exit 0, each package, then\n%s", code, stdout, last)
 	}
 
-	// The same tests print the same bytes: no duration is among them.
 	first, _, _ := runIn(t, repo, home, "test", "--fresh")
 	again, _, code := runIn(t, repo, home, "test", "--fresh")
 	want := "go/price_test.go:7 TestTotal: Total(100, 10) = 110\n      want 90\njs script exited 7, and printed:\n  checked by hand\n" +

@@ -20,8 +20,6 @@ type forkParams struct {
 	Entry *id.Entry `json:"entry,omitzero"`
 }
 
-// pathRead lets a test act between a read of a chat's path and the write it is
-// for.
 var pathRead = func(id.Chat) {}
 
 func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, error) {
@@ -44,8 +42,6 @@ func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, 
 		if err != nil || made {
 			return err
 		}
-		// The path read is still one to fork when the head moved since, but not
-		// when its last message was taken back.
 		if tip, _, err := store.Lookup[Message](ctx, tx, original.Tip); err != nil {
 			return err
 		} else if tip.Run != original.Run {
@@ -77,7 +73,6 @@ func (c *Chats) fork(ctx context.Context, _ api.Owner, p forkParams) (api.None, 
 	})
 }
 
-// forkable says whether the fork was already made, by the same call sent before.
 func forkable(ctx context.Context, from store.Reader, p forkParams) (source store.Chat, made bool, err error) {
 	if source, err = requireChat(ctx, from, p.Chat); err != nil {
 		return source, false, err
@@ -113,7 +108,6 @@ func readOriginal(ctx context.Context, from store.Reader, p forkParams, source s
 
 var copyMark = regexp.MustCompile(` copy(?: (\d{1,6}))?$`)
 
-// copyTitle marks a title as a copy's, as Finder does: "Plan copy", then "Plan copy 2".
 func copyTitle(title string) string {
 	if title == "" {
 		return ""

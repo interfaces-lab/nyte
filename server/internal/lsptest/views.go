@@ -8,8 +8,6 @@ import (
 	"strings"
 )
 
-// views lists the fake server's views of the code as gopls.views does: the
-// one of its root, and one more while it is shown a file of the other build.
 func (f *fake) views() []map[string]any {
 	root, _ := os.Getwd()
 	views := []map[string]any{{"ID": "1", "Type": "GoMod", "Root": root, "EnvOverlay": nil}}
@@ -21,8 +19,6 @@ func (f *fake) views() []map[string]any {
 	return views
 }
 
-// built is the file a view has for a path: in the other build, the file of
-// the same name with _foreign before its extension, where there is one.
 func (f *fake) built(file string) string {
 	ext := filepath.Ext(file)
 	if twin := strings.TrimSuffix(file, ext) + "_foreign" + ext; f.other && !strings.Contains(filepath.Base(file), "foreign") {
@@ -33,8 +29,6 @@ func (f *fake) built(file string) string {
 	return file
 }
 
-// known answers workspace/symbol with the symbols of the file
-// NYTE_TEST_KNOWS names whose name, as a use writes it, has the query in it.
 func (f *fake) known(body []byte) []map[string]any {
 	var m struct {
 		Params struct {

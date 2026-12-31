@@ -62,8 +62,6 @@ type File struct {
 	stamp    stamp
 }
 
-// movedByHand is whether a file was moved without git, which then still has it
-// at its old name.
 func (f *File) movedByHand() bool { return f.From != "" && f.Index == "" }
 
 func (f *follower) hold(release func()) {

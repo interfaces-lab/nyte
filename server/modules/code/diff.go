@@ -35,7 +35,6 @@ func unified(change Change, file language.Planned) string {
 	}
 	fmt.Fprintf(&out, "--- %s\n+++ %s\n", from, to)
 
-	// i and j count the lines of each text written or passed so far.
 	i, j := 0, 0
 	for at := 0; at < len(steps); {
 		if steps[at] == ' ' {
@@ -68,7 +67,6 @@ func unified(change Change, file language.Planned) string {
 				body.WriteString("\n\\ No newline at end of file\n")
 			}
 		}
-		// A side with no lines is named by the line before it.
 		span := func(first, count int) string {
 			if count == 0 {
 				return fmt.Sprintf("%d,0", first)

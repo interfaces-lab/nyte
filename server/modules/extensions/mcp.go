@@ -181,7 +181,7 @@ func (e *Extensions) mcpAdd(ctx context.Context, caller api.Owner, s MCPServer) 
 	case s.Command != "" && s.URL != "":
 		return api.None{}, apiErrorf(api.CodeBadRequest, "mcp.add: give command or url, not both")
 	}
-	same := false
+	engineRestarts := true
 	if err := e.keepMCP(ctx, func(_ *store.Tx, servers []MCPServer) ([]MCPServer, error) {
 		if at := slices.IndexFunc(servers, func(old MCPServer) bool { return old.Name == s.Name }); at >= 0 {
 			if onDevice(caller) {
@@ -189,7 +189,7 @@ func (e *Extensions) mcpAdd(ctx context.Context, caller api.Owner, s MCPServer) 
 					return nil, err
 				}
 			}
-			same = s.startsAs(servers[at])
+			engineRestarts = !s.startsAs(servers[at])
 			servers[at] = s
 			return servers, nil
 		}
@@ -198,7 +198,7 @@ func (e *Extensions) mcpAdd(ctx context.Context, caller api.Owner, s MCPServer) 
 		return api.None{}, err
 	}
 
-	if !same {
+	if engineRestarts {
 		e.forgetReport(s.Name)
 		return api.None{}, nil
 	}
@@ -206,14 +206,11 @@ func (e *Extensions) mcpAdd(ctx context.Context, caller api.Owner, s MCPServer) 
 	failed := e.reports[s.Name].State == MCPFailed && e.byName[MCPPrefix+string(s.Name)] == nil
 	e.mu.Unlock()
 	if failed && !s.Disabled {
-		// The engine restarts a server only when its settings change, so a save
-		// that means try again asks for it. Without an engine there is none to ask.
-		_, _ = e.mcpEngine.reconnect.Call(ctx, mcpNameParams{Name: s.Name}, nil)
+		e.reconnectIfEngineConnected(ctx, s.Name)
 	}
 	return api.None{}, nil
 }
 
-// startsAs says whether the engine would start s as it started old.
 func (s MCPServer) startsAs(old MCPServer) bool {
 	return s.Disabled == old.Disabled && s.Command == old.Command && s.Dir == old.Dir && s.URL == old.URL &&
 		slices.Equal(s.Args, old.Args) && maps.Equal(s.Env, old.Env) && maps.Equal(s.Headers, old.Headers) &&
@@ -240,14 +237,15 @@ func (e *Extensions) mcpLogout(ctx context.Context, _ api.Owner, p mcpNameParams
 	}
 	e.forgetReport(p.Name)
 	if !s.Disabled {
-		// The sign-in is gone whatever the engine says. One that isn't connected
-		// starts every server anew when it comes.
-		_, _ = e.mcpEngine.reconnect.Call(ctx, p, nil)
+		e.reconnectIfEngineConnected(ctx, p.Name)
 	}
 	return api.None{}, nil
 }
 
-// The engine keeps its MCP sign-ins in one blob, by server name and address.
+func (e *Extensions) reconnectIfEngineConnected(ctx context.Context, name MCPName) {
+	_, _ = e.mcpEngine.reconnect.Call(ctx, mcpNameParams{Name: name}, nil)
+}
+
 const mcpSignInBlob = "mcp-auth"
 
 func (s MCPServer) signInKey() string {

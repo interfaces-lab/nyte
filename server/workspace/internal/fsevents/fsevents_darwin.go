@@ -79,8 +79,6 @@ var load = sync.OnceValue(func() error {
 	return nil
 })
 
-// sweep removes the cookie folders of processes that were killed before they
-// closed their streams.
 func sweep() {
 	left, _ := filepath.Glob(filepath.Join(os.TempDir(), cookiesPrefix+"*-*"))
 	for _, dir := range left {

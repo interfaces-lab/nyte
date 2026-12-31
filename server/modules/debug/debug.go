@@ -3,16 +3,6 @@
 // stopped, how it got there, and the values asked for. It speaks the Debug
 // Adapter Protocol to the adapter for the program's language, and has no code
 // for any one of them. An adapter is a row of data, an Adapter.
-//
-// A session is one adapter process and the one program it started. Only a
-// program the engine started is debugged: nothing here attaches to a process
-// or to a port. A session belongs to a chat, or to the owner, and ends when
-// it is stopped, when the call that started it for one stop answers, when
-// its chat's run ends, when nothing has asked it anything for ten minutes,
-// and when the server stops. Ending it ends every process it started. The
-// owner reaches a chat's sessions, and keeps one that is open in an editor
-// when the chat's run ends. A chat is told what the owner did with its
-// program before anything it asks of the program is done.
 package debug
 
 import (
@@ -44,74 +34,44 @@ import (
 )
 
 const (
-	// sessionsEach is how many sessions one chat, or the owner, may have.
 	sessionsEach = 4
-	// idleFor is how long a session nothing asks anything of is kept.
-	idleFor = 10 * time.Minute
-	// launchWithin and moveWithin are how long a call waits for a stop when
-	// it names no wait, and waitLimit the longest it may name.
+	idleFor      = 10 * time.Minute
 	launchWithin = 2 * time.Minute
 	moveWithin   = 30 * time.Second
 	waitLimit    = 30 * time.Minute
-	// stopWithin is how long an adapter has to end its program and itself
-	// before everything the session started is killed.
-	stopWithin = 2 * time.Second
+	stopWithin   = 2 * time.Second
 
-	// A stop has the frames from its place outward and the variables of its
-	// place's frame, each up to these, and a value up to valueBytes.
-	// seekFrames is how far down the stack an exception's place is looked
-	// for.
-	frameLimit = 8
-	seekFrames = 20
-	localLimit = 20
-	valueBytes = 120
-	// debug.stack, debug.variables and debug.evaluate answer more: what was
-	// asked for is worth its bytes.
+	frameLimit    = 8
+	seekFrames    = 20
+	localLimit    = 20
+	valueBytes    = 120
 	stackLimit    = 50
 	variableLimit = 100
 	askedBytes    = 400
 	lengthLimit   = 16 << 10
-	// textBytes bounds the text of a source line.
-	textBytes = 200
-	// The output since the last stop keeps its first outputHead bytes and its
-	// last outputTail, and says how many it cut between them.
-	outputHead = 512
-	outputTail = 1536
-	// hitLimit is how many logpoint hits since the last stop are kept, each
-	// up to hitBytes.
-	hitLimit = 200
-	hitBytes = 200
-	// saidLimit is how much of what an adapter wrote outside the protocol is
-	// kept, to say why it failed.
-	saidLimit = 4 << 10
-	// printedLimit is how much of what a program wrote is kept for a client
-	// that follows it, and hitsKept how many logpoint hits.
-	printedLimit = 256 << 10
-	hitsKept     = 2000
-	// threadLimit is how many threads debug.threads lists.
-	threadLimit = 100
+	textBytes     = 200
+	outputHead    = 512
+	outputTail    = 1536
+	hitLimit      = 200
+	hitBytes      = 200
+	saidLimit     = 4 << 10
+	printedLimit  = 256 << 10
+	hitsKept      = 2000
+	threadLimit   = 100
 
 	breakLimit    = 500
 	evaluateLimit = 16
-	// goneKept is how many ended sessions are remembered, so that a call
-	// for one says why it is gone.
-	goneKept = 32
+	goneKept      = 32
 
 	declaredIn = ".nyte/code.json"
 )
 
 type Debug struct {
-	trees *tree.Ledger
-	env   agentenv.Env
-	after func(time.Duration) <-chan time.Time
-	// declares answers with how a folder has adapters started, by the name
-	// of each, and why none of that is used.
+	trees    *tree.Ledger
+	env      agentenv.Env
+	after    func(time.Duration) <-chan time.Time
 	declares func(ctx context.Context, folder string) (map[string]declared.Adapter, string, error)
-	// scratch holds a folder for each session: the socket its adapter dials
-	// and the program its adapter builds.
-	scratch string
-	// fetched holds the builds of adapters that were fetched, and fetching
-	// is held while one is fetched or removed.
+	scratch  string
 	fetched  string
 	fetching chan struct{}
 
@@ -120,19 +80,13 @@ type Debug struct {
 	sessions map[string]*session
 	gone     []gone
 
-	// news is closed when the list of sessions has changed.
 	newsMu sync.Mutex
 	news   chan struct{}
 }
 
 type gone struct{ id, chat, why string }
 
-// New makes the debugger. An adapter it starts is in trees, so that all it
-// started ends with its session and with the server, and gets env, as a
-// chat's shell command does. after is how it waits; time.After when nil.
-// declares answers with what a folder declares for the adapters, as its
-// owner lets it. What a server that was killed left in its scratch folder is
-// removed.
+// New makes the debugger.
 func New(trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan time.Time, declares func(ctx context.Context, folder string) (map[string]declared.Adapter, string, error)) *Debug {
 	if after == nil {
 		after = time.After
@@ -171,9 +125,7 @@ func (d *Debug) Close() error {
 	return os.RemoveAll(d.scratch)
 }
 
-// RunEnded ends the sessions of a chat whose run has ended. It does not
-// wait for them. One the owner has open, and keeps, is the owner's from then
-// on.
+// RunEnded ends the sessions of a chat whose run has ended.
 func (d *Debug) RunEnded(chat id.Chat) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -195,7 +147,6 @@ func (d *Debug) RunEnded(chat id.Chat) {
 	}
 }
 
-// went remembers why a session is gone, for all or for its chat. mu is held.
 func (d *Debug) went(was gone) {
 	d.gone = append(d.gone, was)
 	if over := len(d.gone) - goneKept; over > 0 {
@@ -203,7 +154,6 @@ func (d *Debug) went(was gone) {
 	}
 }
 
-// stir tells the clients that follow the list of sessions that it changed.
 func (d *Debug) stir() {
 	d.newsMu.Lock()
 	defer d.newsMu.Unlock()
@@ -227,30 +177,31 @@ func (Status) JSONSchema() *jsonschema.Schema {
 type Why string
 
 const (
-	// Exited: the program ended by itself. Asked: the call that started the
-	// session for one stop has answered. StoppedByOwner: debug.stop.
-	// TimedOut: the wait of the call that started it for one stop was over.
-	// Idle: nothing asked it anything for ten minutes. RunEnded: its chat's
-	// run ended. ServerStopped: the server is stopping. Refused: the adapter
-	// refused to launch the program, or lacks what was asked of it. Failed:
-	// the adapter could not be started, or exited.
-	Exited         Why = "exited"
-	Asked          Why = "asked"
+	// Exited: the program ended by itself.
+	Exited Why = "exited"
+	// Asked: the call that started the session for one stop has answered.
+	Asked Why = "asked"
+	// StoppedByOwner: debug.stop.
 	StoppedByOwner Why = "stopped"
-	TimedOut       Why = "timeout"
-	Idle           Why = "idle"
-	RunEnded       Why = "run_ended"
-	ServerStopped  Why = "server_stopped"
-	Refused        Why = "refused"
-	Failed         Why = "failed"
+	// TimedOut: the wait of the call that started it for one stop was over.
+	TimedOut Why = "timeout"
+	// Idle: nothing asked it anything for as long as its launch said, ten minutes when it said nothing.
+	Idle Why = "idle"
+	// RunEnded: its chat's run ended.
+	RunEnded Why = "run_ended"
+	// ServerStopped: the server is stopping.
+	ServerStopped Why = "server_stopped"
+	// Refused: the adapter refused to launch the program, or lacks what was asked of it.
+	Refused Why = "refused"
+	// Failed: the adapter could not be started, or exited.
+	Failed Why = "failed"
 )
 
 func (Why) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{Exited, Asked, StoppedByOwner, TimedOut, Idle, RunEnded, ServerStopped, Refused, Failed}}
 }
 
-// Session is a session as it is now. It is what debug.watch sends and what
-// every call that moves a session answers with.
+// Session is a session as it is now.
 type Session struct {
 	api.Object
 	ID      string   `json:"id"`
@@ -270,16 +221,14 @@ type Session struct {
 	Printed     *Printed     `json:"printed,omitzero" jsonschema:"what the program printed since what the client has had; only in the events of a debug.watch that asked with printed"`
 }
 
-// Printed is a piece of all a program printed since it started, by its place
-// in bytes.
+// Printed is a piece of all a program printed since it started, by its place in bytes.
 type Printed struct {
 	From int    `json:"from" jsonschema:"where the piece begins, in bytes from the start of what the program printed. When that is past what the client asked from, the bytes between are no longer kept"`
 	Next int    `json:"next" jsonschema:"where the piece ends: what to give as printed to go on from here in another debug.watch"`
 	Text string `json:"text"`
 }
 
-// Stop is where a program is stopped and what it holds there: the compact
-// state an agent reads in one call and an editor draws.
+// Stop is where a program is stopped and what it holds there.
 type Stop struct {
 	Number  int    `json:"number" jsonschema:"which stop of the session it is, counted from 1: what the calls that move the program or ask about it take as stop"`
 	Reason  string `json:"reason" jsonschema:"why it stopped, as the adapter names it: breakpoint, step, exception, pause, entry"`
@@ -351,8 +300,7 @@ type End struct {
 	Message string `json:"message,omitzero" jsonschema:"what the adapter said, for refused and failed"`
 }
 
-// Thread is a thread of a program that is stopped: a goroutine, a worker
-// thread, the one thread of a child process.
+// Thread is a thread of a program that is stopped.
 type Thread struct {
 	ID      int     `json:"id" jsonschema:"what debug.stack, debug.evaluate, debug.variables, debug.set and the calls that move a program take as thread; the adapter's own ID, unless a thread of another part has the same"`
 	Name    string  `json:"name" jsonschema:"as the adapter names it"`
@@ -590,15 +538,12 @@ func (d *Debug) Methods() []api.Method {
 	}
 }
 
-// unavailable is the answer for a target nothing was started for.
 func unavailable(provider, reason, declared string) outcome {
 	return outcome{Answer: code.Answer{State: code.Unavailable, Provider: provider, Reason: reason, Declared: declared}}
 }
 
-// kinds are the kinds of target a row launches.
 func kinds(row *Adapter) []string { return slices.Sorted(maps.Keys(row.Launch)) }
 
-// path is the PATH what the debugger starts gets.
 func (d *Debug) path(chat *id.Chat) string {
 	path := os.Getenv("PATH")
 	for _, v := range d.env.Vars(chat) {
@@ -665,7 +610,6 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 			return outcome{}, err
 		}
 	}
-	// A package's folder may hold none of the files its tests are in.
 	for i := range Adapters {
 		if row == nil && info.IsDir() && Adapters[i].Launch[p.Kind].Takes == Tests {
 			if _, why := Adapters[i].runner(folder, at, ""); why == "" {
@@ -713,8 +657,6 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 		}
 	}
 
-	// What the folder declares for the row is used once the folder is
-	// trusted, and named when it is not.
 	started, left := *row, ""
 	started.Command = command
 	if d.declares != nil {
@@ -769,7 +711,6 @@ func (d *Debug) launch(ctx context.Context, _ api.Owner, p launchParams) (outcom
 	return result, nil
 }
 
-// rows names the rows and what each debugs, for an answer that found none.
 func rows() string {
 	named := make([]string, len(Adapters))
 	for i, row := range Adapters {
@@ -778,7 +719,6 @@ func rows() string {
 	return strings.Join(named, ", ")
 }
 
-// waits reads a wait in seconds, or takes the one a call has without it.
 func waits(asked *int, otherwise time.Duration) (time.Duration, error) {
 	if asked == nil {
 		return otherwise, nil
@@ -789,8 +729,6 @@ func waits(asked *int, otherwise time.Duration) (time.Duration, error) {
 	return time.Duration(*asked) * time.Second, nil
 }
 
-// live is the session with an ID that a call can ask something of. One that
-// is ending is waited for, and is then ended.
 func (d *Debug) live(name string, chat *id.Chat) (*session, error) {
 	s, err := d.find(name, chat)
 	if err != nil {
@@ -805,7 +743,6 @@ func (d *Debug) live(name string, chat *id.Chat) (*session, error) {
 	}
 }
 
-// find is the session with an ID, as a chat or the owner reaches it.
 func (d *Debug) find(name string, chat *id.Chat) (*session, error) {
 	owns := func(owner string) bool { return chat == nil || owner == chat.String() }
 	d.mu.Lock()
@@ -972,7 +909,6 @@ func (d *Debug) threads(_ context.Context, _ api.Owner, p threadsParams) (thread
 		if err != nil && p.number == 0 {
 			return threadsResult{}, s.gave(s.lost(err))
 		}
-		// A part that ended meanwhile has no threads.
 		if err != nil && !errors.Is(err, errGone) {
 			result.Answer.Unchecked = append(result.Answer.Unchecked, code.Unchecked{What: p.name, Why: "its threads were not listed: " + err.Error()})
 		}
@@ -1077,7 +1013,6 @@ func (d *Debug) exceptions(_ context.Context, _ api.Owner, p exceptionsParams) (
 	if lacks := s.lacksFilter(p.Stops); lacks != "" {
 		result.Answer.State, result.Answer.Reason = code.Unavailable, lacks+"; nothing was changed"
 	} else if p.Stops != nil {
-		// A part that starts meanwhile takes the new ones, or is told here.
 		s.mu.Lock()
 		s.stops = p.Stops
 		parts := slices.DeleteFunc(slices.Clone(s.parts), func(p *part) bool { return !p.told || p.over })
@@ -1181,7 +1116,6 @@ func (d *Debug) stop(_ context.Context, _ api.Owner, p sessionParams) (outcome, 
 	return result, nil
 }
 
-// why says why a session that has ended did.
 func (d *Debug) why(name string) string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -1197,8 +1131,7 @@ func (d *Debug) list(_ context.Context, _ api.Owner, p listParams) (listResult, 
 	return listResult{Sessions: d.Sessions(p.Chat), Answer: code.Answer{State: code.Complete}}, nil
 }
 
-// Sessions are a chat's sessions, or all there are, sorted by ID, each
-// without its locals, its output and its hits.
+// Sessions are a chat's sessions, or all there are, sorted by ID, each without its locals, its output and its hits.
 func (d *Debug) Sessions(chat *id.Chat) []Session {
 	d.mu.Lock()
 	sessions := slices.DeleteFunc(slices.Collect(maps.Values(d.sessions)), func(s *session) bool { return chat != nil && s.chat != chat.String() })
@@ -1218,8 +1151,6 @@ func (d *Debug) Sessions(chat *id.Chat) []Session {
 	return all
 }
 
-// follow sends the list whenever a session begins, stops, runs on or ends.
-// It keeps no session from ending as idle.
 func (d *Debug) follow(ctx context.Context, _ api.Owner, p listParams, emit func(listResult) error) (api.None, error) {
 	var sent []Session
 	for {
@@ -1282,7 +1213,6 @@ func (d *Debug) watch(ctx context.Context, _ api.Owner, p watchParams, emit func
 	}
 }
 
-// name makes a session's ID: short, since an agent writes it in each command.
 func name() string {
 	const letters = "abcdefghjkmnpqrstuvwxyz23456789"
 	random := make([]byte, 6)

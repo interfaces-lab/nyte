@@ -19,13 +19,8 @@ import (
 )
 
 const (
-	// topRows is how many functions an answer lists unless all are asked
-	// for, and listLimit how many packages a refusal lists.
-	topRows   = 10
-	listLimit = 50
-	// fewSamples is how many samples a profile must have for an answer to
-	// say where time or memory went. Half as many put a function that took
-	// half of it anywhere between a third and two thirds.
+	topRows    = 10
+	listLimit  = 50
 	fewSamples = 50
 )
 
@@ -170,8 +165,6 @@ func (t *Tests) profileMethods() []api.Method {
 	}
 }
 
-// measured says what the rows of an answer are of: the measure asked for by
-// name, or the one the profile shows.
 func (s sampled) measured(sample string) (of int, m Measure, err error) {
 	of = s.shown
 	for i, t := range s.types {
@@ -188,8 +181,6 @@ func (s sampled) measured(sample string) (of int, m Measure, err error) {
 	return of, m, nil
 }
 
-// viewing is one answer from a profile: the folder paths are relative to,
-// the capture, and what is not covered.
 type viewing struct {
 	folder  string
 	capture Capture
@@ -197,7 +188,6 @@ type viewing struct {
 	gaps    []code.Unchecked
 }
 
-// view reads a saved profile for an answer about folder.
 func (t *Tests) view(folder, id string) (*viewing, error) {
 	c, s, err := t.load(id)
 	if err != nil {
@@ -206,8 +196,6 @@ func (t *Tests) view(folder, id string) (*viewing, error) {
 	return &viewing{folder: folder, capture: c, profile: s}, nil
 }
 
-// shown is a file as an answer names it: relative to the folder, absolute
-// outside it, and as the profile has it when that is not a path.
 func (v *viewing) shown(file string) string {
 	return relative(v.folder, file)
 }
@@ -216,8 +204,6 @@ func (v *viewing) function(f *costed) Function {
 	return Function{Name: f.function, Path: v.shown(f.file), Line: cmp.Or(f.start, f.line), Flat: f.flat, Cum: f.cum, Inlined: f.inlined}
 }
 
-// answer ends an answer from the profile. One measured from too few samples
-// is partial, whatever was asked of it.
 func (v *viewing) answer(checked string) (code.Answer, Capture) {
 	c := v.capture
 	c.Folder = v.shown(c.Folder)
@@ -232,7 +218,6 @@ func (v *viewing) answer(checked string) (code.Answer, Capture) {
 	return a, c
 }
 
-// thin says the profile has too few samples to list rows from.
 func (v *viewing) thin() bool { return !v.profile.every && v.profile.samples < fewSamples }
 
 func (t *Tests) top(_ context.Context, _ api.Owner, p topParams) (topResult, error) {
@@ -260,8 +245,6 @@ func (v *viewing) top(sample string, byCum, all bool) (topResult, error) {
 		}
 		return cmp.Or(first, then, cmp.Compare(a.Name, b.Name), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 	})
-	// A function with nothing flat is not where anything went: sorted by
-	// flat, the rows end before it.
 	switch {
 	case all:
 	case v.thin():
@@ -277,8 +260,6 @@ func (v *viewing) top(sample string, byCum, all bool) (topResult, error) {
 	return r, nil
 }
 
-// matching finds the functions a name or a pattern names, the one with most
-// cum first.
 func (v *viewing) matching(of int, function string) ([]*costed, error) {
 	found := v.profile.functions(of)
 	var matched []*costed
@@ -351,7 +332,6 @@ func (t *Tests) lines(_ context.Context, _ api.Owner, p functionParams) (linesRe
 	r := linesResult{Measure: m}
 	texts := map[string][]string{}
 	for _, f := range matched {
-		// The profile measured the file as it was when it was captured.
 		if _, read := texts[f.file]; !read {
 			texts[f.file] = nil
 			if text, err := os.ReadFile(f.file); err == nil {
@@ -435,7 +415,6 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 		}
 		return topResult{Functions: []Function{}, Output: output, Answer: code.Answer{State: code.Unavailable, Unchecked: a.gaps, Reason: strings.Join(why, "; ")}}, nil
 	}
-	// several refuses a path that more than one package is at or under.
 	several := func(what string, found []string) error {
 		listed := found[:min(len(found), listLimit)]
 		return &api.Error{Code: api.CodeBadRequest, Message: fmt.Sprintf("a profile is captured of one package, and %s has %d %s; name one\n%s", a.p.Paths[0], len(found), what, strings.Join(listed, "\n"))}
@@ -489,8 +468,6 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 		return unavailable("")
 	}
 
-	// A row that profiles one folder at a time is given the folder asked
-	// for when it holds tests, else the one folder under it that does.
 	if tests := u.row.Profile.Tests; len(tests) > 0 {
 		at := filepath.Join(a.folder, a.p.Paths[0])
 		if !u.whole && u.asked[0].file {
@@ -536,9 +513,6 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 	defer end()
 
 	c := Capture{Kind: kind, Runner: u.row.Name, Folder: u.dir, Run: p.Run, Bench: p.Bench, Benchtime: p.Seconds, Reader: u.row.Profile.Reader, At: time.Now().UTC()}
-	// The tree is the commit the folder is at, as git describes it while the
-	// command starts, without taking the lock a command of the owner's may
-	// want.
 	tree := make(chan string, 1)
 	go func() {
 		described, _ := t.files.Describe(ctx, a.folder)
@@ -556,8 +530,6 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 		c.Ran.Benchmarks = append(c.Ran.Benchmarks, Benchmark{Name: b.name, Runs: b.runs, Each: b.each})
 	}
 
-	// The profile is the file the row names, or every file of the folder it
-	// names, in order.
 	out := u.out(u.row.Profile.Out, tmp)
 	files := []string{out}
 	if entries, err := os.ReadDir(out); err == nil {
@@ -624,7 +596,6 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 	}
 	r, err := v.top(p.Sample, p.Cum, p.All)
 	if refused, ok := errors.AsType[*api.Error](err); ok && v.capture.ID != "" {
-		// The run is over and its profile kept, so the refusal says where.
 		said := refused.Message + "; it is saved as " + v.capture.ID
 		if len(evicted) > 0 {
 			said += ", in place of " + strings.Join(evicted, ", ")
@@ -635,9 +606,6 @@ func (t *Tests) capture(ctx context.Context, _ api.Owner, p captureParams) (topR
 	return r, err
 }
 
-// within bounds how long a call's commands may take: seconds, or ten minutes
-// when it names none. The context it answers is canceled with errTimedOut
-// when that has passed.
 func (t *Tests) within(ctx context.Context, seconds int) (context.Context, func(), time.Duration) {
 	within := runWithin
 	if seconds > 0 {

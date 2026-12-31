@@ -127,11 +127,9 @@ func (c *Chats) deleteChat(ctx context.Context, _ api.Owner, p deleteParams) (ap
 	}
 
 	if p.Stop {
-		// An owner who goes away mustn't leave the chat stopped and not deleted.
 		ctx = context.WithoutCancel(ctx)
 	}
 	err := c.store.Write(ctx, remove)
-	// A run that ends can start another, as the report of a subagent does.
 	for err == nil && len(live) > 0 {
 		if err = c.stopAll(ctx, live); err == nil {
 			err = c.store.Write(ctx, remove)
@@ -154,14 +152,11 @@ func (c *Chats) endJobs(ctx context.Context, jobs []id.Terminal) {
 	}
 	var ending sync.WaitGroup
 	for _, job := range jobs {
-		// One that has ended since needs nothing more.
 		ending.Go(func() { _ = c.stopJob(ctx, job) })
 	}
 	ending.Wait()
 }
 
-// endHarnesses ends the harnesses engines keep for the chats with no run, and
-// the commands and workflows those run themselves.
 func (c *Chats) endHarnesses(chats []id.Chat) {
 	var tags []string
 	c.mu.Lock()

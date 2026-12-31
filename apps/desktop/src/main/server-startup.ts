@@ -4,9 +4,7 @@ import type { ServerCommand, ServerStart } from "./server-process.ts";
 
 export interface StartupPorts {
   readonly start: () => Promise<ServerStart>;
-  /** Resolves to true once an older Nyte's host, which holds the server's socket, was turned off. */
   readonly oldHostRetired: Promise<boolean>;
-  /** Resolves to false when the engine can't run on the Electron the server was given. */
   readonly runtimeRuns: Promise<boolean>;
   readonly restartOnOwnRuntime: () => Promise<void>;
 }

@@ -54,7 +54,6 @@ export async function trackGiven(
     return written;
   };
 
-  // WARNING: written before the agent starts, since nothing can be written once the engine is gone. Without a note, as an older engine leaves a run, the agent may have had every message.
   if (turn.cutOff !== true) await write(last).catch(() => undefined);
   const seen = turn.history.findLastIndex((entry) => entry.id === last);
   const waiting =

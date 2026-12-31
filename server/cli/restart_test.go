@@ -254,7 +254,6 @@ func TestRestartByForceLeavesTheServerOfAnotherFolderWithTheSameRelativeHome(t *
 		return out.String(), err
 	}
 
-	// The process list has the newest first on one system and last on another.
 	folders := []string{shortHome(t, "nk-"), shortHome(t, "nk-"), shortHome(t, "nk-")}
 	pids := make([]int, len(folders))
 	for i, folder := range folders {
@@ -404,7 +403,6 @@ func TestAServerThatIsAboutToLetGoOfItsDatabaseIsWaitedFor(t *testing.T) {
 		if err := os.Remove(filepath.Join(folder, "nyte.sock")); err != nil {
 			t.Fatal(err)
 		}
-		// A lock file that is gone is held by nobody.
 		time.AfterFunc(500*time.Millisecond, func() { _ = os.Remove(filepath.Join(folder, "nyte.db.lock")) })
 
 		return home
@@ -463,8 +461,6 @@ func TestAServerThatHangsInItsStopEndsByForce(t *testing.T) {
 	}
 }
 
-// hangsInStop makes the test binary a server that answers server.version and
-// never server.stop. Its value is how long ago the server was first asked to.
 const hangsInStop = "NYTE_TEST_HANGS_IN_STOP"
 
 type hungVersion struct {
@@ -503,8 +499,6 @@ func hangInStop(home, since string) {
 	fail(errors.Join(connections.Serve(context.Background(), registry, slog.New(slog.DiscardHandler), connections.Socket{Path: filepath.Join(folder, "nyte.sock"), Admit: connections.Owner}), database.Close()))
 }
 
-// silentHome is a home whose socket takes connections and never answers, with
-// a lock on its database that names a process.
 func silentHome(t *testing.T, names func(*testing.T, *os.File) string, held bool) string {
 	t.Helper()
 
@@ -537,8 +531,6 @@ func silentHome(t *testing.T, names func(*testing.T, *os.File) string, held bool
 	return home
 }
 
-// listens starts a server in the foreground and waits until its home has a
-// socket. The channel is closed once the server has ended.
 func listens(t *testing.T, home string, server *exec.Cmd) <-chan struct{} {
 	t.Helper()
 
@@ -564,8 +556,6 @@ func listens(t *testing.T, home string, server *exec.Cmd) <-chan struct{} {
 	}
 }
 
-// suspendServer keeps the server of a home from answering. The test's own
-// server is the only one it can reach: it reads the process from the home.
 func suspendServer(t *testing.T, home string) int {
 	t.Helper()
 

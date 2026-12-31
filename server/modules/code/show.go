@@ -13,7 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// usesAsked is the most declarations of one name a call finds the uses of.
 const usesAsked = 12
 
 type (
@@ -66,7 +65,6 @@ func (c *Code) show(ctx context.Context, _ api.Owner, p showParams) (showResult,
 
 	result := showResult{Declarations: make([]Declaration, len(declared))}
 	provider := declared[0].server.Name()
-	// What finding the declarations left unchecked is of each of them.
 	notLookedIn := slices.Clone(q.gaps)
 	for i, t := range declared {
 		if result.Declarations[i], err = q.declaration(t); err != nil {
@@ -91,10 +89,6 @@ func (c *Code) show(ctx context.Context, _ api.Owner, p showParams) (showResult,
 	return result, nil
 }
 
-// declaring finds the declarations a call addresses. A name path stands for
-// every symbol whose own name path is it, and when there is none, for every
-// one whose name path ends in it: a reader who has a method's name from a call
-// of it does not know what it is inside.
 func (q *query) declaring(p symbolParams) ([]target, error) {
 	if p.Symbol != "" {
 		found, err := q.declaringNamed(p.Symbol)
@@ -102,8 +96,6 @@ func (q *query) declaring(p symbolParams) ([]target, error) {
 			return found, err
 		}
 	}
-	// What no outline has, such as a name of a dependency, is found as for the
-	// other methods, whose refusals say what was looked for.
 	t, err := q.target(p)
 	if err != nil {
 		return nil, err
@@ -134,7 +126,6 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 	if !inFile {
 		path, name = "", address
 	}
-	// The name may be written as code writes it, (*Cache).Evict or Evict().
 	want := parts(name)
 	if len(want) == 0 || !filepath.IsLocal(cmp.Or(path, ".")) {
 		return nil, nil
@@ -194,11 +185,9 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 	if others > 0 {
 		q.other = otherSymbols(others, strings.Join(want, "."))
 	}
-	// What is outermost is what a reader most likely means.
 	slices.SortStableFunc(found, func(a, b symbol) int { return cmp.Compare(len(a.path), len(b.path)) })
 	declared := make([]target, len(found))
 	for i, s := range found {
-		// A scan reads a file with whichever server of its kind is at hand.
 		server, err := q.serve(s.file)
 		if err != nil {
 			return nil, err
@@ -208,8 +197,6 @@ func (q *query) declaringNamed(address string) ([]target, error) {
 	return declared, nil
 }
 
-// declaration reads the code of the symbol declared at a place. A place no
-// outline has a symbol at, as a parameter's, is shown with what it is inside.
 func (q *query) declaration(t target) (Declaration, error) {
 	outline, left, err := q.outlineOf(t.server, t.file)
 	if err != nil {
@@ -226,8 +213,6 @@ func (q *query) declaration(t target) (Declaration, error) {
 	return row, nil
 }
 
-// outlineOf is the outline of a file. Without one it is not known which lines a
-// declaration goes on for or what a use is in, so that is left unchecked.
 func (q *query) outlineOf(server *language.Server, file string) ([]symbol, []Unchecked, error) {
 	read, err := q.outlined(server, []string{file})
 	outline, asked := read[file]
@@ -241,7 +226,6 @@ func (q *query) outlineOf(server *language.Server, file string) ([]symbol, []Unc
 	case !asked:
 		why = "outside " + q.rel(server.Root()) + ", the root of " + server.Name()
 	default:
-		// outlined answers alike for a file with no symbols and a refused one.
 		_, err := q.outlineAt(server, file)
 		if !refused(err) {
 			return nil, nil, err
@@ -251,9 +235,6 @@ func (q *query) outlineOf(server *language.Server, file string) ([]symbol, []Unc
 	return nil, []Unchecked{q.gapOf("the outline of "+q.rel(file), why)}, nil
 }
 
-// opening is the first line of a symbol with what is written right above it,
-// which outlines leave out: the lines up to a blank one, to another symbol, or
-// to the first line of what the symbol is inside.
 func (q *query) opening(server *language.Server, outline []symbol, s symbol) int {
 	lines, err := q.lines(server, s.file)
 	first := s.start.Line
@@ -268,13 +249,10 @@ func (q *query) opening(server *language.Server, outline []symbol, s symbol) int
 	return first
 }
 
-// coded is a symbol with its lines, from the one given to its last. Lines that
-// can't be read are left unchecked.
 func (q *query) coded(server *language.Server, s symbol, first int) Declaration {
 	row := Declaration{Symbol: q.outlineRow(server, s), Begins: first + 1}
 	lines, err := q.lines(server, s.file)
 	why := ""
-	// A file that is gone reads as an empty one.
 	switch gone := q.present(s.file); {
 	case gone != nil:
 		why = gone.Error()
@@ -290,26 +268,18 @@ func (q *query) coded(server *language.Server, s symbol, first int) Declaration 
 	return row
 }
 
-// gapOf records a gap and answers with it, for the row it is of.
 func (q *query) gapOf(what, why string) Unchecked {
 	q.gap(what, why)
 	return q.gaps[len(q.gaps)-1]
 }
 
-// absorb makes the gaps of a part of the call the call's too, and answers with
-// them for the row that part was about.
 func (q *query) absorb(part *query) []Unchecked {
 	q.gaps = append(q.gaps, part.gaps...)
 	return part.gaps
 }
 
-// containers are the kinds of what holds other declarations: a use in a method
-// is shown with the method, not with its whole class.
 var containers = []string{"file", "module", "namespace", "package", "class", "interface", "struct", "enum"}
 
-// users finds the uses of what is declared, and what each use is in: the
-// outermost declaration around it that isn't only a container of others. It
-// answers too with what was left unchecked of each declaration's own uses.
 func (q *query) users(declared []target) ([]Declaration, [][]Unchecked, string, error) {
 	var (
 		uses      []place
@@ -341,7 +311,6 @@ func (q *query) users(declared []target) ([]Declaration, [][]Unchecked, string, 
 		}
 	}
 
-	// A use's file is outlined by the server that found the use.
 	around, unoutlined := map[string][]symbol{}, map[string][]Unchecked{}
 	for file, server := range serving {
 		var err error
@@ -358,8 +327,6 @@ func (q *query) users(declared []target) ([]Declaration, [][]Unchecked, string, 
 				break
 			}
 		}
-		// A function that calls itself, or a method the one it stands for, is
-		// there already.
 		if slices.ContainsFunc(declared, func(t target) bool { return t.place == by.place }) {
 			continue
 		}

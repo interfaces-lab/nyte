@@ -75,13 +75,13 @@ async function giveBack(connection: Connection, kept: KeptText): Promise<void> {
   }
 }
 
-/**
- * Keeps unsaved text that only this page has when the page goes, as in a reload while the server is
- * away, and gives what was kept to the server once it is there, also what the app kept on disk. What
- * the server doesn't take stays kept for the next time, and so do the texts that fit when the storage
- * is full. Text whose file can't be opened any more is set aside. Call it before what closes the
- * connection as the page goes. It answers with what tells the text that only this page has.
- */
+/** Keeps the page's unsaved text when the page goes, then closes the connection that keeping reads. */
+export function keepUnsavedTextThenClose(connection: Connection, app: ShellBridge): void {
+  app.onKeptTextAsk(keepUnsavedText(connection, { app }));
+  window.addEventListener("pagehide", () => connection.close());
+}
+
+/** Keeps unsaved text that only this page has when the page goes, and gives it to the server once it is there. */
 export function keepUnsavedText(
   connection: Connection,
   {
@@ -115,7 +115,7 @@ export function keepUnsavedText(
     }
   });
 
-  const giveKept = async (): Promise<void> => {
+  const giveKeptWhileWindowsWait = async (): Promise<void> => {
     const onDisk = (await app?.keptTexts().catch(() => [])) ?? [];
     const kept = [
       ...onDisk.map(({ id, stored }) => ({ stored, remove: async () => app?.dropKeptText(id) })),
@@ -129,11 +129,10 @@ export function keepUnsavedText(
 
     for (const { text, remove } of kept) if (text === undefined) await remove();
 
-    // WARNING: what the last server had goes first, for a text that went on from it to be merged from there.
     const texts = kept
       .flatMap(({ text, remove }) => (text === undefined ? [] : [{ text, remove }]))
       .filter(({ text }) => text.store === undefined || text.store === store)
-      .toSorted((one, two) => Number(typedOn(one.text)) - Number(typedOn(two.text)));
+      .toSorted((one, two) => heldBeforeTypedOn(one.text, two.text));
 
     for (const { text, remove } of texts) {
       try {
@@ -143,7 +142,6 @@ export function keepUnsavedText(
         const why = cause instanceof ServerError && NO_FILE.has(cause.code) && cause.message;
 
         if (app === undefined || why === false) continue;
-        // WARNING: the owner's answer may take long, and the other windows wait for this work.
         void app
           .setAsideText({ path: `${text.folder}/${text.path}`, text: text.text, why })
           .then(remove)
@@ -156,8 +154,7 @@ export function keepUnsavedText(
     learnStore();
     if (connection.state.get().kind !== "open") return;
     if (app === undefined && !Object.keys(storage).some((key) => key.startsWith(KEY))) return;
-    // WARNING: every window of the app reads the same storage.
-    void locks.request(KEY, giveKept);
+    void locks.request(KEY, giveKeptWhileWindowsWait);
   };
 
   connection.state.subscribe(giveAll);
@@ -171,6 +168,6 @@ export function keepUnsavedText(
     });
 }
 
-function typedOn(kept: KeptText): boolean {
-  return kept.text !== kept.held;
+function heldBeforeTypedOn(one: KeptText, two: KeptText): number {
+  return Number(one.text !== one.held) - Number(two.text !== two.held);
 }

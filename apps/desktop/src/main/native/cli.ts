@@ -49,10 +49,7 @@ export function stagedNyte(stages: string, version: string): string {
   return join(stages, `${version}-${process.arch}`.replaceAll(/[^\w.-]/gu, "-"), "nyte");
 }
 
-/**
- * WARNING: a stage that is complete is found without awaiting any I/O. The app starts its server
- * from here, and the main thread is next free only once the window is made.
- */
+/** Stages the bundled nyte, and finds a complete stage without awaiting any I/O, so the app starts its server before the window is made. */
 export async function stageCli(options: {
   readonly resources: string;
   readonly stages: string;

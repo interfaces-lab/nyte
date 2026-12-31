@@ -11,9 +11,7 @@ export interface OnboardingLook {
   readonly preview: string;
   readonly opened: string;
   readonly sideBySide: string;
-  /** Mean of the largest channel difference per pixel, 0 to 255, outside the window's buttons. */
   readonly meanDiff: number;
-  /** The share of pixels whose largest channel differs by more than 32. */
   readonly overDiff: number;
 }
 
@@ -215,10 +213,7 @@ function compare(
   }, input);
 }
 
-/**
- * A first run on a Mac Nyte has never run on: onboarding shows, walks to the look page, and for each
- * look the preview is compared with the app it opens into.
- */
+/** A first run on a Mac Nyte has never run on: onboarding shows, walks to the look page, and for each look the preview is compared with the app it opens into. */
 export async function onboardingRuns(context: Context): Promise<OnboardingReport> {
   const userData = await scratchFolder("onboarding-");
   const app = await launch(context, "onboarding", { userData });

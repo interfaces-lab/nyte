@@ -601,7 +601,6 @@ func TestARebuildThatFailedWhenTheStoreOpenedIsTriedAgainByCheckpoint(t *testing
 	if _, err := other.ExecContext(ctx, "PRAGMA auto_vacuum = NONE; VACUUM"); err != nil {
 		t.Fatal(err)
 	}
-	// A connection answers PRAGMA auto_vacuum from what it last read of the file, so it reads the file first.
 	if _, err := s.Count(ctx, "SELECT count(*) FROM chats"); err != nil {
 		t.Fatal(err)
 	}

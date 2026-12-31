@@ -11,10 +11,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// working is a run an engine holds the claim of. While it stands, entries come
-// to the run only through add and take, which note each here once it is on
-// disk, so what working says was saved is what the store has. A run nobody
-// holds has only the store to say what it did.
 type working struct {
 	run        id.Run
 	connection uint64
@@ -25,32 +21,26 @@ type working struct {
 	began      time.Time
 	parent     *id.Chat
 	reach      Reach
-	// queueHeld says the chat's queue was held when the run was claimed, as it is
-	// when a failed run is tried again. A run that goes meets no later hold.
-	queueHeld bool
-	ended     context.Context
-	end       context.CancelFunc
-	endedAs   store.Run
-	tools     sync.WaitGroup
+	queueHeld  bool
+	ended      context.Context
+	end        context.CancelFunc
+	endedAs    store.Run
+	tools      sync.WaitGroup
 
-	// write is held to add entries, from reading where the run stands until
-	// what was added is noted. Chats.mu guards everything below.
 	write sync.Mutex
 
-	external bool
-	ending   bool
-	byOwner  bool
-	// heldBefore says the queue was held already when the stop came.
+	external   bool
+	ending     bool
+	byOwner    bool
 	heldBefore bool
 	keeps      bool
 	settling   *settling
 
-	head     id.Entry
-	usage    *store.Usage
-	open     []Part
-	answered map[string]id.Entry
-	edits    []Edit
-	// steersRead is where the chat stood when no message waited to join the run.
+	head       id.Entry
+	usage      *store.Usage
+	open       []Part
+	answered   map[string]id.Entry
+	edits      []Edit
 	steersRead store.Sequence
 
 	calls   map[string]*ToolCall
@@ -82,7 +72,6 @@ func (w *working) note(node store.Node[Message]) {
 	}
 }
 
-// made finds a call the run made. answer is its result's entry, once it has one.
 func (w *working) made(call string) (part Part, answer *id.Entry, made bool) {
 	if entry, answered := w.answered[call]; answered {
 		return Part{}, &entry, true
@@ -100,7 +89,6 @@ func (c *Chats) workOf(run id.Run) *working {
 	return c.working[run]
 }
 
-// claimed is the run as the engine that claimed it holds it.
 func (c *Chats) claimed(ctx context.Context, run id.Run, engine api.Engine) (*working, error) {
 	c.mu.Lock()
 	work := c.working[run]
@@ -138,8 +126,6 @@ func requireRun(ctx context.Context, from store.Reader, run id.Run) (store.Run, 
 	return saved, nil
 }
 
-// going refuses a write to a run that began to end before the write's turn on
-// the store came.
 func (c *Chats) going(work *working) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -149,7 +135,6 @@ func (c *Chats) going(work *working) error {
 	return nil
 }
 
-// add saves a message at the end of the run, whose write the caller holds.
 func (c *Chats) add(ctx context.Context, work *working, entry id.Entry, msg Message, may func(*working) error) (store.Node[Message], error) {
 	var added store.Node[Message]
 	run := store.Run{ID: work.run, Chat: work.chat, Usage: work.usage}
@@ -213,8 +198,7 @@ type AtWork struct {
 	Began  time.Time
 }
 
-// AtWork lists the runs engines work on, but for compactions, the longest at
-// it first, and answers with a channel closed when a run starts or ends.
+// AtWork lists the runs engines work on, but for compactions, the longest at it first.
 func (c *Chats) AtWork() ([]AtWork, <-chan struct{}) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

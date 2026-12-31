@@ -73,9 +73,7 @@ type Run struct {
 
 	Compact  *Compaction `json:"-"`
 	External bool        `json:"-"`
-	// Observation is what the server found in the folder after the run ended,
-	// as the JSON chats writes it; empty when it checked nothing. It is the
-	// owner's, and is in nothing an engine is sent.
+	// Observation is what the server found in the folder after the run ended, as JSON; empty when it checked nothing.
 	Observation string `json:"-"`
 	// Inner marks the run of a subagent an external agent runs inside itself.
 	Inner      bool    `json:"-"`
@@ -259,16 +257,13 @@ func SetRunChanges(ctx context.Context, tx *Tx, run Run, changes Changes) error 
 	return tx.write.SetRunChanges(ctx, db.SetRunChangesParams{ID: run.ID, Changes: string(encoded), Sequence: sequence})
 }
 
-// SetRunObservation saves what was observed after a run as a change to the
-// run: the chat's watchers are sent it, and the chat reads unread.
+// SetRunObservation saves what was observed after a run as a change to the run, which wakes the chat's watchers.
 func SetRunObservation(ctx context.Context, tx *Tx, run Run, observation string) error {
 	sequence := tx.touch(run.Chat)
 	return tx.write.SetRunObservation(ctx, db.SetRunObservationParams{ID: run.ID, Observation: observation, Sequence: sequence})
 }
 
-// KeepRunObservation saves what was observed after a run without changing
-// the run for anyone who follows it: a read of the chat has it, the chat's
-// watchers are not sent it, and the chat stays read.
+// KeepRunObservation saves what was observed after a run without waking watchers or marking the chat unread.
 func KeepRunObservation(ctx context.Context, tx *Tx, run id.Run, observation string) error {
 	return tx.write.KeepRunObservation(ctx, db.KeepRunObservationParams{ID: run, Observation: observation})
 }
@@ -353,8 +348,7 @@ func Spending(ctx context.Context, from Reader, since, until time.Time) ([]Spent
 	return spentFrom(rows, since, until)
 }
 
-// SpendingBelow is Spending for one chat and the chats below it. It reads no
-// other chat's runs.
+// SpendingBelow is Spending for one chat and the chats below it.
 func SpendingBelow(ctx context.Context, from Reader, chat id.Chat, since, until time.Time) ([]Spent, error) {
 	rows, err := from.queries().SpendingBelow(ctx, db.SpendingBelowParams{Chat: chat, Since: timestamp(since.Add(-time.Second)), Until: timestamp(until.Add(time.Second))})
 	if err != nil {

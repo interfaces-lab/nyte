@@ -55,8 +55,7 @@ func New(tb testing.TB) *App {
 	return start(tb, nil, nil)
 }
 
-// Trusting is an owner who trusts the test's temporary folders. A folder that
-// brings its own language server needs one to have it started.
+// Trusting is an owner who trusts the test's temporary folders.
 func Trusting(tb testing.TB) *Client {
 	tb.Helper()
 

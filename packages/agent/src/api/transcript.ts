@@ -101,14 +101,7 @@ export async function buildTranscript(
         );
       }
       const answered = toAssistantMessage(message);
-      if (index >= cleared.before) return answered;
-      // WARNING: Anthropic refuses a thinking block once anything before it has changed, so thinking goes with the results that were cleared. OpenAI refuses an item whose ID names reasoning that isn't sent, and signatures hold those IDs, so they go too.
-      return {
-        ...answered,
-        content: answered.content.flatMap((part) =>
-          part.type === "thinking" ? [] : [{ ...part, signature: undefined }],
-        ),
-      };
+      return index < cleared.before ? withoutReasoning(answered) : answered;
     }),
   );
 }
@@ -154,6 +147,15 @@ function clearedAtColdStart(
     if (kept > KEEP_RESULT_CHARS) calls.add(message.call);
   }
   return { before: calls.size === 0 ? 0 : before, calls };
+}
+
+function withoutReasoning(message: AssistantMessage): AssistantMessage {
+  return {
+    ...message,
+    content: message.content.flatMap((part) =>
+      part.type === "thinking" ? [] : [{ ...part, signature: undefined }],
+    ),
+  };
 }
 
 export function extractSteeredUserMessages(

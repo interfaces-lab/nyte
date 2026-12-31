@@ -265,7 +265,6 @@ func (w *Workspaces) probeGit(ctx context.Context, realPath string) (bool, strin
 	if err != nil {
 		return false, "", err
 	}
-	// For a git folder kept elsewhere, as a submodule's is, git lists that folder as the main checkout.
 	if main != "" && g.Dir == g.Common && g.Top != "" {
 		main = g.Top
 	}

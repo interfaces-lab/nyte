@@ -13,9 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// stock is a module the fake server finds things wrong in: a use of what
-// nothing declares, two warnings, a note, an import written twice and lines
-// that end in spaces, beside files with nothing wrong, and a manifest.
 var stock = map[string]string{
 	"go.mod":       "module example.com/fake\nrequire text v1\nrequire unused v1\n",
 	"go.sum":       "text v1 h1:fake\nunused v1 h1:fake\n",
@@ -38,8 +35,6 @@ func TestAFindingIsFixedByTheFixNamedAndOneFixIsTaken(t *testing.T) {
 	}
 	before := files(t, dir)
 
-	// Two fixes for one finding are listed with the finding they are for,
-	// and the one named is taken.
 	two := call("code.fix", params{"path": "lib/list.go", "line": 4, "column": 5})
 	if !unavailable(two, "gopls offers 2 actions that match at lib/list.go:4:5-4:12 for fake(undefined); name one by kind, and by title where several have the kind") || len(two.Actions) != 2 || two.Actions[0].Title != "Declare missing" || two.Actions[1].Title != "Remove the use of missing" || two.Actions[1].Fixes != "undefined: missing" {
 		t.Errorf("a finding with two fixes answers %+v, want both listed and none taken", two)
@@ -49,8 +44,6 @@ func TestAFindingIsFixedByTheFixNamedAndOneFixIsTaken(t *testing.T) {
 	if want := "@@ -1,7 +1,6 @@\n import other.go\n import other.go\n def list\n-use missing\n warn first  \n"; !strings.Contains(diffs(plan), want) || plan.Answer.State != code.Complete {
 		t.Errorf("the fix named plans %+v, want the use removed:\n%s", plan, want)
 	}
-	// One fix is taken. The provider has it only once it has been brought
-	// to finish checking the file.
 	one := call("code.fix", params{"path": "lib/list.go", "line": 5, "column": 1, "plan": true})
 	if want := "-warn first  \n"; !strings.Contains(diffs(one), want) || strings.Contains(diffs(one), "-warn second") || one.Answer.State != code.Complete {
 		t.Errorf("a finding with one fix plans %+v, want that fix", one)
@@ -58,7 +51,6 @@ func TestAFindingIsFixedByTheFixNamedAndOneFixIsTaken(t *testing.T) {
 	if coded := call("code.fix", params{"path": "lib/list.go", "line": 5, "column": 1, "code": "warned", "plan": true}); coded.ID != one.ID {
 		t.Errorf("the finding named by its code plans %+v, want the same edit as %s", coded, one.ID)
 	}
-	// No fix, and no finding, are answers.
 	for with, reason := range map[*params]string{
 		{"path": "lib/list.go", "line": 6, "column": 1}:                  "gopls offers no action of kind quickfix at lib/list.go:6:1-6:10 for fake(noted)",
 		{"path": "lib/list.go", "line": 3, "column": 5}:                  "gopls finds nothing at lib/list.go:3:5; code.check lists what it finds",
@@ -71,8 +63,6 @@ func TestAFindingIsFixedByTheFixNamedAndOneFixIsTaken(t *testing.T) {
 	owner.Call("code.fix", params{"folder": dir, "path": "lib", "title": "Fix all"}).AssertCode(api.CodeBadRequest)
 	sameFiles(t, "after plans and what there is no fix for", files(t, dir), before)
 
-	// Everything the provider fixes in one go, in every file of a folder,
-	// is one edit.
 	all := call("code.fix", params{"path": "lib", "plan": true})
 	if want := "@@ -2,9 +2,7 @@\n import other.go\n def list\n use missing\n-warn first  \n note seen\n-warn second\n plain text  \n"; !strings.Contains(diffs(all), want) || len(all.Changes) != 1 || all.Unchanged != 3 || !same(all.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "4 files: 1 to change, 3 as they are"}) {
 		t.Errorf("fixing all in a folder plans %+v, want both warnings gone from the one file:\n%s", all, want)
@@ -85,8 +75,6 @@ func TestAFindingIsFixedByTheFixNamedAndOneFixIsTaken(t *testing.T) {
 		t.Errorf("fixing all again answers %+v, want nothing to change in four files", again)
 	}
 
-	// An edit made for a version of a text the provider was never shown is
-	// refused when it is planned.
 	owner.Call("code.act", params{"folder": dir, "path": "lib/list.go", "line": 7, "column": 5, "kind": "refactor.extract.variable"}).AssertCode(api.CodeConflict)
 }
 
@@ -106,7 +94,6 @@ func TestFilesAreFormattedAndTheirImportsPutInOrderAsOneEdit(t *testing.T) {
 	}
 	before := files(t, dir)
 
-	// A document's unsaved text is what is formatted.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "lib/clean.go"})
 	owner.Call("documents.change", params{"folder": dir, "path": "lib/clean.go", "version": document.Next().Decode[int]("version"), "changes": []params{{"text": "def clean  \nuse clean\n"}}}).AssertOK()
 
@@ -117,8 +104,6 @@ func TestFilesAreFormattedAndTheirImportsPutInOrderAsOneEdit(t *testing.T) {
 	for i := range bare {
 		bare[i].Diff = ""
 	}
-	// A file its provider has no formatting for is outside a folder's
-	// files, and one no provider serves is said when it was named.
 	unformatted := []code.Unchecked{{What: "README.md", Why: "no language server serves it"}}
 	if !slices.Equal(bare, rows) || plan.Unchanged != 2 || !same(plan.Answer, code.Answer{State: code.Partial, Provider: "gopls", Checked: "4 files: 2 to change, 2 as they are", Unchecked: unformatted}) {
 		t.Errorf("formatting a folder plans %+v, want %+v, two files as they are, and the file no server serves named", plan, rows)
@@ -145,9 +130,6 @@ func TestFilesAreFormattedAndTheirImportsPutInOrderAsOneEdit(t *testing.T) {
 		t.Errorf("putting imports in order plans %+v, want the second import gone and one file as it is", imports)
 	}
 
-	// A provider with no formatting the engine knows the options of says so
-	// when its file is named, and is what the answer is about when no other
-	// file is.
 	lacking := "pyright has no format: it declares 5 kinds of code action (refactor.extract.function, refactor.extract.variable, refactor.inline.call, refactor.move.moveDeclaration, refactor.rewrite.implementInterface) and 4 commands, and none is known to do it"
 	if python := call("code.format", params{"paths": []string{"lib/tool.py"}}); python.Applied || !same(python.Answer, code.Answer{State: code.Unavailable, Provider: "pyright", Reason: lacking}) {
 		t.Errorf("formatting a file whose provider has no formatting answers %+v", python)

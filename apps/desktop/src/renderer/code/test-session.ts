@@ -15,12 +15,9 @@ export interface PlacedTest {
 }
 
 export interface DocumentTestsState {
-  /** The document as it is drawn, which the controls in its gutter are slotted into. */
   readonly host: HTMLElement | undefined;
   readonly tests: readonly PlacedTest[];
-  /** The lines that declare a test and are drawn now: the editor draws those in view. */
   readonly drawn: ReadonlySet<number>;
-  /** The failures under each line, by the line as it is numbered now. */
   readonly failures: ReadonlyMap<number, readonly TestsFailure[]>;
 }
 
@@ -53,11 +50,7 @@ function tint(current: boolean): string {
   return `color-mix(in lab, transparent ${current ? "88%" : "95%"}, ${MISSED})`;
 }
 
-/**
- * Draws one document's tests: a slot in the gutter of each line that declares one, the failures
- * under the lines they happened on, and the lines no test ran. The lines of the tests follow the
- * owner's edits until the server lists them again. {@linkcode TestRuns} has where the results are.
- */
+/** Draws one document's tests: a gutter slot per test line, the failures under their lines, and the lines no test ran. */
 export class DocumentTests {
   private readonly path: string;
 

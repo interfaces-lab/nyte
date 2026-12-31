@@ -277,12 +277,9 @@ func TestUndoingTheAnswerToAConflictBringsItBack(t *testing.T) {
 	}
 }
 
-// A text as the user's history has it, and which of the texts that others
-// wrote to the file went into it.
 type past struct {
-	text  string
-	knows int
-	// either is set when the user saw a newer file since, and went back.
+	text   string
+	knows  int
 	either bool
 }
 
@@ -378,7 +375,6 @@ func TestASaveNeverWritesOverATextThatTheUsersTextIsNotMadeFrom(t *testing.T) {
 			}
 			state := now()
 			if state.Text != history[here].text {
-				// With nothing unsaved the document has the file's text, which the user then sees.
 				history = append(history[:here+1], past{text: state.Text, knows: written})
 				here++
 				for i := range history {
@@ -511,7 +507,6 @@ func TestDiscardingANewFileTakesItsUnsavedTextOnlyWhenItWent(t *testing.T) {
 	}
 
 	app := nytetest.New(t)
-	// The file is open from a folder that leads into the repository.
 	folder := filepath.Join(realTempDir(t), "link")
 	if err := os.Symlink(filepath.Join(r.Dir, "sub"), folder); err != nil {
 		t.Fatal(err)
@@ -589,8 +584,6 @@ func TestReloadingAVersionLeavesTextThatWasTypedSince(t *testing.T) {
 	app.Owner().Call("server.work", nil).JSON().Count("documents", 0)
 }
 
-// crash ends the server and leaves the disk as it is at this moment, without
-// what the stop would write.
 func crash(t *testing.T, app *nytetest.App) {
 	t.Helper()
 

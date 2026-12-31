@@ -12,8 +12,6 @@ import (
 	"strings"
 )
 
-// goEvent is a line of go test -json: an event of a package or of one of its
-// tests, or a line the compiler wrote for a package that didn't build.
 type goEvent struct {
 	Action      string
 	Package     string
@@ -24,26 +22,22 @@ type goEvent struct {
 	FailedBuild string
 }
 
-// goSteps are the events a test begins and ends with.
 var goSteps = map[string]Outcome{"run": "", "pass": Passed, "skip": Skipped, "fail": Failed}
 
 type goSaid struct{ text, kind string }
 
 type goTest struct {
-	name string
-	said []goSaid
-	// ended is pass, fail or skip, and empty while the test runs.
-	ended string
-	// groups says the test has subtests, and broke that one of them failed.
+	name          string
+	said          []goSaid
+	ended         string
 	groups, broke bool
 }
 
 type goPackage struct {
-	name  string
-	tests []*goTest
-	said  []goSaid
-	ended string
-	// unbuilt says the package's tests were not built.
+	name    string
+	tests   []*goTest
+	said    []goSaid
+	ended   string
 	unbuilt bool
 }
 
@@ -56,12 +50,6 @@ var (
 	goBenched = regexp.MustCompile(`^Benchmark\S*\s+(\d+)\s+(\d.*/op.*)$`)
 )
 
-// readGoTest reads the events of go test -json. A test's message is what it
-// logged, without the lines go frames a test with. Its place is where it
-// first reported an error, else the first call of a panic's trace that is in
-// the folder, else the first line it logged from. Of a trace it keeps the
-// panic and the calls in the folder, since the rest is the runtime's and has
-// addresses that differ from run to run.
 func readGoTest(in io.Reader, src source) (report, error) {
 	module := goModule(src)
 	var (
@@ -110,11 +98,8 @@ func readGoTest(in io.Reader, src source) (report, error) {
 			}
 		}
 		for _, t := range p.tests {
-			// own is what the test wrote itself, without go's frames around it.
 			own := slices.DeleteFunc(joined(t.said), func(s goSaid) bool { return s.kind == "frame" || goFrame.MatchString(s.text) })
 			outcome := map[string]Outcome{"pass": Passed, "skip": Skipped, "fail": Failed, "": Failed}[t.ended]
-			// go test ends a benchmark with a line of its result, and with
-			// no event.
 			var result []string
 			for _, said := range own {
 				if found := goBenched.FindStringSubmatch(strings.TrimSpace(said.text)); found != nil && t.ended == "" {
@@ -141,7 +126,6 @@ func readGoTest(in io.Reader, src source) (report, error) {
 				failed++
 				f := goFailed(src, suite, t.name, own)
 				if t.ended == "" && len(f.message) == 0 {
-					// go test says nothing of a test whose code ends the process.
 					f.message = []string{"the process ended while the test ran, as os.Exit ends it"}
 				}
 				r.failures = append(r.failures, f)
@@ -159,16 +143,11 @@ func readGoTest(in io.Reader, src source) (report, error) {
 		if slices.ContainsFunc(p.said, func(s goSaid) bool { return strings.Contains(s.text, "\t(cached)") }) {
 			r.cached = append(r.cached, suite)
 		}
-		// A test binary writes its coverage as it exits, which one that a
-		// panic or a timeout ends does not get to.
 		if p.ended == "fail" && !slices.ContainsFunc(p.said, func(s goSaid) bool { return strings.HasPrefix(s.text, "coverage: ") }) {
 			r.unmeasured = append(r.unmeasured, suite)
 		}
 	}
 
-	// A package that didn't build is written once for itself and once for its
-	// tests, with the same lines. A go that writes the compiler's lines as
-	// they are, outside the events, has them in stray.
 	builds, built[""] = append(builds, ""), stray
 	seen := map[string]bool{}
 	for _, name := range builds {
@@ -188,8 +167,6 @@ func readGoTest(in io.Reader, src source) (report, error) {
 			case last >= 0 && (rows[last].line == 0 || strings.TrimLeft(line, " \t") != line):
 				rows[last].message = append(rows[last].message, line)
 			case suite == "":
-				// What the compiler wrote without a place is one row, and
-				// names the package when that is outside the module.
 				rows = append(rows, failure{kind: Build, message: []string{pkg + ": " + line}})
 			default:
 				rows = append(rows, failure{kind: Build, suite: suite, file: suite, message: []string{line}})
@@ -205,10 +182,6 @@ func readGoTest(in io.Reader, src source) (report, error) {
 	return r, nil
 }
 
-// joined is what was said with a line that came in pieces as one. go test
-// sends a line longer than 4096 bytes in pieces, and a benchmark's in two when
-// it read the name before the result was written, which a busy machine makes
-// likely. A piece has no kind, and what go frames a test with is none.
 func joined(said []goSaid) []goSaid {
 	whole := make([]goSaid, 0, len(said))
 	for i := 0; i < len(said); {
@@ -266,8 +239,6 @@ func (p *goPackage) named(name string) *goTest {
 	return p.tests[len(p.tests)-1]
 }
 
-// goFailed is the row of a test that failed, or of a package that did
-// outside its tests, from what it wrote.
 func goFailed(src source, suite, name string, said []goSaid) failure {
 	f := failure{kind: Test, suite: suite, name: name, file: suite}
 	at := -1
@@ -330,7 +301,6 @@ func goFailed(src source, suite, name string, said []goSaid) failure {
 	return f
 }
 
-// declared places a failure that wrote no place where its test is declared.
 func (f *failure) declared(src source) {
 	name, _, _ := strings.Cut(f.name, "/")
 	files, _ := fs.Glob(src.files, path.Join(f.suite, "*_test.go"))
@@ -345,7 +315,6 @@ func (f *failure) declared(src source) {
 	}
 }
 
-// goModule reads the module's path from the go.mod of the source's folder.
 func goModule(src source) string {
 	mod, _ := fs.ReadFile(src.files, "go.mod")
 	for _, line := range lines(string(mod)) {
@@ -356,8 +325,6 @@ func goModule(src source) string {
 	return ""
 }
 
-// goFolder is the folder of a package, relative to its module's, and empty
-// for a package outside the module.
 func goFolder(module, pkg string) string {
 	rel, _ := strings.CutPrefix(pkg, module+"/")
 	switch {

@@ -127,7 +127,6 @@ func TestACanceledCloneEndsGitAndLeavesNothing(t *testing.T) {
 	<-reached
 	stop(cloning)
 	<-ended
-	// The call answers its client at once and cleans up behind it, and the next one of the path waits for that.
 	source := gittest.New(t)
 	source.Commit("start")
 	owner.Call("workspaces.clone", params{"id": nytetest.NewID("workspace"), "url": source.Dir, "path": filepath.Join(top, "a", "b")}).AssertOK()

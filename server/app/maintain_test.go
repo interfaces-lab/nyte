@@ -72,7 +72,6 @@ func age(t *testing.T, root string, by time.Duration) {
 	then := time.Now().Add(-by)
 
 	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		// A link in there leads into the owner's repository.
 		if err != nil || entry.Type()&fs.ModeSymlink != 0 {
 			return err
 		}

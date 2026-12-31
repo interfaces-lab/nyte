@@ -38,23 +38,17 @@ type skipped struct {
 	Message string     `json:"message"`
 }
 
-// skipReason says why a file was left as it was.
 type skipReason string
 
 const (
-	// skipChanged is a file whose text differs from what the search showed.
 	skipChanged skipReason = "changed"
-	// skipFailed is a file that couldn't be read or written, or where the query
-	// doesn't match as the search said.
-	skipFailed skipReason = "failed"
+	skipFailed  skipReason = "failed"
 )
 
 func (skipReason) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{skipChanged, skipFailed}}
 }
 
-// replaceFound replaces the matches a search found, file by file. A file whose
-// matches can't all be replaced is left as it was, and the others go on.
 func (w *Workspace) replaceFound(ctx context.Context, _ api.Owner, p replaceParams) (replaced, error) {
 	expr := p.Query
 	if !p.Regex {
@@ -92,8 +86,6 @@ func (w *Workspace) replaceFound(ctx context.Context, _ api.Owner, p replacePara
 	return result, w.Settle(ctx, t.root)
 }
 
-// replaceIn replaces a file's matches in one change, if each line that has one
-// is still as the search showed it, and answers with how many it replaced.
 func (w *Workspace) replaceIn(ctx context.Context, folder string, found Found, p replaceParams, re *regexp.Regexp) (int, error) {
 	defer w.Hold(folder, found.Path)()
 	shared, err := w.Text(folder, found.Path, "")
@@ -116,7 +108,6 @@ func (w *Workspace) replaceIn(ctx context.Context, folder string, found Found, p
 		}
 		edits = append(edits, edit)
 	}
-	// The edits go from the last in the text to the first, so that none moves another.
 	slices.SortFunc(edits, func(a, b Edit) int {
 		return cmp.Or(cmp.Compare(b.Range.Start.Line, a.Range.Start.Line), cmp.Compare(b.Range.Start.Character, a.Range.Start.Character))
 	})
@@ -125,9 +116,6 @@ func (w *Workspace) replaceIn(ctx context.Context, folder string, found Found, p
 	return len(edits), err
 }
 
-// matchEdit is the edit that replaces the match that begins at m's column in a
-// line: false when none does, or when it is of another length than the search
-// found. In a line that ends in \r\n, a line break it writes is one too.
 func matchEdit(p replaceParams, re *regexp.Regexp, m Match, line string, crlf bool) (Edit, bool) {
 	column, from := 1, 0
 	for _, at := range re.FindAllStringSubmatchIndex(line, -1) {

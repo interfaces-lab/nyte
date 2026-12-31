@@ -120,7 +120,6 @@ export function endLook({
 export function programNotes(input: {
   readonly state: DebugProgramState;
   readonly own: boolean;
-  /** It was a chat's until the chat's run ended. */
   readonly handed: boolean;
   readonly unsaved: readonly string[];
   readonly changed: readonly string[];

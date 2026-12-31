@@ -38,7 +38,6 @@ interface StageCallbacks {
   readonly onSplit: (paneId: string, edge: Edge) => void;
   readonly onClosePane: (paneId: string) => void;
   readonly onQuickOpen: () => void;
-  /** Given while the folder holds nothing to open. */
   readonly onNewFile?: () => void;
   readonly onToggleTerminal: () => void;
   readonly onToggleChat?: () => void;

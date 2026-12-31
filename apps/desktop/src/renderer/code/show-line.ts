@@ -5,10 +5,7 @@ import type { DocumentHandle } from "./document-handle.ts";
 import { activateTab, focusedPane, listPanes, tabKey } from "./split-layout.ts";
 import type { SplitLayout } from "./split-layout.ts";
 
-/**
- * Brings a line of a file in view, where the file is open or else in a preview tab. The focus stays
- * where it is: a program stops while its owner types somewhere else.
- */
+/** Brings a line of a file in view, in its open tab or a preview tab, without moving the focus. */
 export function showLine(
   input: {
     readonly layout: SplitLayout;

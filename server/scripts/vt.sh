@@ -106,7 +106,6 @@ ensure_built() {
     else
       unowned=$((unowned + 1))
     fi
-    # A lock with no pid after 5 seconds is from a vt.sh killed before it wrote one.
     if [ "${unowned}" -gt 5 ] \
       || { [ -n "${owner}" ] && ! kill -0 "${owner}" 2>/dev/null; }; then
       rm -rf "${LOCK_DIR}"
@@ -208,20 +207,16 @@ main() {
     export CC CXX
   fi
 
-  # Every build leaves out Tailscale's peer API server, as a release does. A build with other tags
-  # compiles Tailscale a second time. A -tags in the command, or in the caller's GOFLAGS, wins.
   GOFLAGS="-tags=ts_omit_peerapiserver${GOFLAGS:+ ${GOFLAGS}}"
   export GOFLAGS
 
   case " $* " in
     *' -race '*)
-      # SQLite's memory is outside the Go heap, where the race detector never looks.
       GOFLAGS="${GOFLAGS:+${GOFLAGS} }-gcflags=modernc.org/sqlite/lib=-race=false"
       export GOFLAGS
       ;;
   esac
 
-  # Go lets each package run for 10 minutes. A -timeout in the command still wins.
   if [ "$1 ${2:-}" = 'go test' ]; then
     GOFLAGS="${GOFLAGS:+${GOFLAGS} }-timeout=4m"
     export GOFLAGS

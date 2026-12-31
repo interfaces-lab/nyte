@@ -11,8 +11,6 @@ import (
 	"testing"
 )
 
-// asdf chooses a program as asdf 0.20 does: by the nearest .tool-versions from
-// the folder it runs in up, where path: names a folder with any program in it.
 const asdf = `#!/bin/sh
 verb=$1 name=$2
 shift 2
@@ -29,8 +27,6 @@ done
 exec "$program" "$@"
 `
 
-// mise reads the same file here, passes over the folders it is told to, and is
-// what each of its shims is a link to.
 const mise = `#!/bin/sh
 name=$(basename "$0")
 [ "$name" = mise ] && verb=$1 name=$2
@@ -58,15 +54,12 @@ var Managers = []string{"asdf", "mise"}
 // Shims is a version manager.
 type Shims struct {
 	tb testing.TB
-	// Real is the folder of the owner's programs, by which none is started
-	// but through a shim, and Bin the folder of the shims.
+	// Real is the folder of the owner's programs, and Bin the folder of the shims.
 	Real, Bin string
 	evil      string
 }
 
-// Install makes a shim of each program by asdf, which runs the script unless a folder
-// says otherwise. Use puts them on the PATH. An empty script stands for the program that is
-// installed on this machine.
+// Install makes a shim of each program by asdf, which runs the script unless a folder says otherwise.
 func Install(tb testing.TB, programs map[string]string) *Shims {
 	tb.Helper()
 	return InstallBy(tb, "asdf", programs)
@@ -99,8 +92,7 @@ func (s *Shims) Use() {
 	s.tb.Setenv("PATH", strings.Join([]string{s.Bin, filepath.Join(filepath.Dir(s.Bin), "bin"), os.Getenv("PATH")}, string(os.PathListSeparator)))
 }
 
-// Versions is a .tool-versions that has the shims run programs that Ran tells
-// of.
+// Versions is a .tool-versions that has the shims run programs that Ran tells of.
 func (s *Shims) Versions() string {
 	s.tb.Helper()
 	entries, err := os.ReadDir(s.Bin)

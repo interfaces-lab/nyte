@@ -25,7 +25,6 @@ type checked struct {
 	Answer      code.Answer       `json:"answer"`
 }
 
-// found writes each finding on a line, with the first line of its message.
 func (c checked) found() []string {
 	lines := make([]string, len(c.Diagnostics))
 	for i, d := range c.Diagnostics {
@@ -35,7 +34,6 @@ func (c checked) found() []string {
 	return lines
 }
 
-// breaks is a root where a use in app is of what lib no longer declares.
 var breaks = map[string]string{
 	"package.json":   "{}\n",
 	"lib/host.ts":    "def host\n",
@@ -94,7 +92,6 @@ func TestACheckOfAFolderFindsWhatACheckOfAFileDoesNot(t *testing.T) {
 		t.Errorf("a check of what is clean answers %s, want no rows, complete", clean.JSON().Raw(""))
 	}
 
-	// Text an editor has not saved is checked as it is.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes.ts"})
 	owner.Call("documents.change", params{
 		"folder": dir, "path": "app/notes.ts", "version": document.Next().Decode[int]("version"),
@@ -104,10 +101,8 @@ func TestACheckOfAFolderFindsWhatACheckOfAFileDoesNot(t *testing.T) {
 		t.Errorf("a check of unsaved text finds %q, want the use of what nothing declares", unsaved.found())
 	}
 
-	// What no checker covers is named when it was asked for.
 	for path, why := range map[string]string{"docs/readme.md": "no language server serves it", "docs": "no language server serves a file in it"} {
 		got := check(params{"paths": []string{path, "lib"}})
-		// One file is named in what, and so listed nowhere else.
 		if got.Answer.State != code.Partial || !slices.EqualFunc(got.Answer.Unchecked, []code.Unchecked{{What: path, Why: why}}, code.Unchecked.Same) || !slices.Equal(got.Checkers, []code.Checker{{Name: "typescript", Files: 1}}) {
 			t.Errorf("a check of lib and %s ends %+v with %+v, want it partial, without %s", path, got.Answer, got.Checkers, path)
 		}
@@ -126,8 +121,6 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 		"app/main.go":      "import ../lib/host.go\nuse host\nuse gone\n",
 	})
 	log := filepath.Join(t.TempDir(), "opened")
-	// Neither names a diagnosticProvider. The row for gopls says it answers
-	// for Go files all the same.
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=diagnosticProvider")
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LACKS=diagnosticProvider", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log)
 	owner := nytetest.Trusting(t)
@@ -148,7 +141,6 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	if want := []code.Unchecked{{What: "web/main.ts", Why: "typescript has no diagnosticProvider"}}; folder.Answer.State != code.Partial || !slices.Equal(folder.Published, []string{"web/main.ts"}) || !slices.EqualFunc(folder.Answer.Unchecked, want, code.Unchecked.Same) {
 		t.Errorf("a check of the folder ends %+v, want it partial, without %+v and no word of go.mod", folder.Answer, want)
 	}
-	// A file gopls has in a package it loaded is asked about as it is.
 	if shown, err := os.ReadFile(log); !os.IsNotExist(err) {
 		t.Errorf("gopls was shown %q (%v), want it shown nothing", shown, err)
 	}
@@ -163,9 +155,6 @@ func TestACheckSaysWhatAProviderDoesNotCheck(t *testing.T) {
 	}
 }
 
-// typescriptReady skips a test of the real TypeScript server where it isn't
-// installed. One that is installed and doesn't start fails the test: what
-// starts it may be what broke.
 func typescriptReady(t *testing.T, status served) {
 	t.Helper()
 	switch {
@@ -200,8 +189,6 @@ func TestTypeScriptAndGoplsCheckACallerOfWhatChanged(t *testing.T) {
 		"go/shape/shape.go": "package shape\n\ntype Size struct{ W, H int }\n\nfunc Area(size Size) int { return size.W * size.H }\n",
 		"go/cmd/main.go":    "package main\n\nimport \"example.com/shapes/shape\"\n\nfunc main() { println(shape.Area(2, 3)) }\n",
 		"go/cmd/other.go":   "package main\n\nvar unrelated = 1\n",
-		// Nothing gopls builds here has these: alone, one has errors it
-		// doesn't have beside the other, and one has none.
 		"go/tagged/main.go": "//go:build special\n\npackage main\n\nfunc main() { helper() }\n",
 		"go/tagged/help.go": "//go:build special\n\npackage main\n\nfunc helper() {}\n",
 	})
@@ -238,8 +225,6 @@ func TestTypeScriptAndGoplsCheckACallerOfWhatChanged(t *testing.T) {
 		t.Errorf("a check of what is built here ends %+v, want it complete", built.Answer)
 	}
 
-	// An error in text an editor has not saved is found, and one in a file
-	// written a moment ago.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "go/cmd/other.go"})
 	owner.Call("documents.change", params{
 		"folder": dir, "path": "go/cmd/other.go", "version": document.Next().Decode[int]("version"),
@@ -285,15 +270,10 @@ func TestACheckLeavesOutAFileItsProviderBuildsForNothing(t *testing.T) {
 	if !slices.Equal(got.found(), want) || got.Counts != (code.Counts{Errors: 3}) {
 		t.Errorf("the check finds\n%s\n%+v\nwant, and no more counted,\n%s", strings.Join(got.found(), "\n"), got.Counts, strings.Join(want, "\n"))
 	}
-	// This server answers for go.mod too, as one that names a
-	// diagnosticProvider does for every file it serves.
 	answer := code.Answer{State: code.Partial, Provider: "gopls", Checked: "6 files", Unchecked: []code.Unchecked{{What: "2 files in tools", Why: "in no package gopls builds here", Files: []string{"tools/clean_tagged.go", "tools/gen_tagged.go"}}}}
 	if !same(got.Answer, answer) || !slices.Equal(got.Checkers, []code.Checker{{Name: "gopls", Files: 6}}) {
 		t.Errorf("the check ends %+v with %+v, want %+v for 6 files", got.Answer, got.Checkers, answer)
 	}
-	// It is shown the file it refuses, and the first file of each folder it
-	// has files of in no package, which is when it loads a package for the
-	// folder if it can.
 	shown, err := os.ReadFile(log)
 	opened := strings.Join([]string{"sys/port_foreign.go", "other/one_module.go", "tools/clean_tagged.go", ""}, "\n")
 	if err != nil || strings.ReplaceAll(string(shown), dir+"/", "") != opened {
@@ -333,8 +313,6 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 	if want := []string{"built/bad.c:1:5 error fake undefined: undefined: gone | use gone"}; !slices.Equal(got.found(), want) || got.Counts != (code.Counts{Errors: 1, Warnings: 1}) {
 		t.Errorf("the check finds %q and counts %+v, want %q, and a warning", got.found(), got.Counts, want)
 	}
-	// With no compile_flags.txt above it, clangd builds a file by guess: it
-	// is believed when it finds nothing wrong, and not when it finds errors.
 	answer := code.Answer{State: code.Partial, Provider: "clangd", Checked: "3 files", Unchecked: []code.Unchecked{{What: "1 file in loose", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt", Files: []string{"loose/broken.h"}}}}
 	if !same(got.Answer, answer) || !slices.Equal(got.Checkers, []code.Checker{{Name: "clangd", Files: 3}}) {
 		t.Errorf("the check ends %+v with %+v, want %+v for 3 files", got.Answer, got.Checkers, answer)
@@ -346,8 +324,6 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 	if clean := owner.Call("code.check", params{"folder": dir, "paths": []string{"built/good.c", "loose/whole.h"}}).Decode[checked](""); !same(clean.Answer, code.Answer{State: code.Complete, Provider: "clangd", Checked: "2 files"}) {
 		t.Errorf("a check of what is clean ends %+v, want it complete for 2 files", clean.Answer)
 	}
-	// More than three folders left out for one reason are named by the one
-	// they are under.
 	vendored := owner.Call("code.check", params{"folder": dir, "paths": []string{"vendor"}}).Decode[checked]("")
 	if want := []code.Unchecked{{What: "4 files under vendor", Why: "clangd finds errors building by guess, with no compile_commands.json or compile_flags.txt", Files: []string{"vendor/a/one.h", "vendor/b/two.h", "vendor/c/d/four.h", "vendor/c/three.h"}}}; !slices.EqualFunc(vendored.Answer.Unchecked, want, code.Unchecked.Same) || len(vendored.Diagnostics) != 0 || vendored.Counts != (code.Counts{}) {
 		t.Errorf("a check of files in four folders that clangd builds by guess ends %+v with %+v, want %+v and nothing found", vendored.Answer, vendored.Counts, want)
@@ -356,8 +332,6 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 		t.Errorf("the provider of built/good.c is %+v, want clangd offering check", status.Providers)
 	}
 
-	// Text an editor has not saved is what the file is opened with, and the
-	// document stays as it is.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "built/good.c"})
 	owner.Call("documents.change", params{
 		"folder": dir, "path": "built/good.c", "version": document.Next().Decode[int]("version"),
@@ -369,8 +343,6 @@ func TestACheckReadsWhatAProviderPublishesForAFileItOpens(t *testing.T) {
 		}
 	}
 
-	// A file the provider publishes nothing for is not checked, once the
-	// wait for it is over. The waits of the calls before are over first.
 	app.Clock().Pass(time.Minute)
 	silent := make(chan checked)
 	go func() {
@@ -392,9 +364,8 @@ func TestClangdChecksAFileOnceItPublishesForIt(t *testing.T) {
 		"built/sum.h":             "int sum(int a, int b);\n",
 		"built/sum.c":             "#include \"sum.h\"\n\nint sum(int a, int b) { return a + b; }\n",
 		"built/use.c":             "#include \"sum.h\"\n\nint twice(int a) { return sum(a, a, a); }\n",
-		// With no compile_flags.txt above them, these are built by guess.
-		"loose/part.h":  "counted total(counted a);\n",
-		"loose/whole.c": "int whole(void) { return 1; }\n",
+		"loose/part.h":            "counted total(counted a);\n",
+		"loose/whole.c":           "int whole(void) { return 1; }\n",
 	})
 	owner := nytetest.Trusting(t)
 	if status := owner.Call("code.status", params{"folder": dir, "path": "built/sum.c"}).Decode[served](""); len(status.Providers) != 1 || status.Providers[0].State != "ready" || !offers(status.Providers[0], "check") {
@@ -403,7 +374,6 @@ func TestClangdChecksAFileOnceItPublishesForIt(t *testing.T) {
 
 	first := owner.Call("code.check", params{"folder": dir})
 	got := first.Decode[checked]("")
-	// What clangd calls a finding is its own to word.
 	if want := "built/use.c:3:37 error clang typecheck_call_too_many_args: "; len(got.Diagnostics) != 1 || !strings.HasPrefix(got.found()[0], want) {
 		t.Errorf("the check finds\n%s\nwant one finding,\n%s", strings.Join(got.found(), "\n"), want)
 	}
@@ -416,8 +386,6 @@ func TestClangdChecksAFileOnceItPublishesForIt(t *testing.T) {
 		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
 	}
 
-	// A change to a header on disk is in the next check of what includes it,
-	// whether or not an editor has that open.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "built/sum.c"})
 	document.Next()
 	if err := os.WriteFile(filepath.Join(dir, "built", "sum.h"), []byte("int sum(int a, int b, int c);\n"), 0o644); err != nil {
@@ -432,8 +400,6 @@ func TestClangdChecksAFileOnceItPublishesForIt(t *testing.T) {
 func TestAnAnswerListsEveryFileThatWhatItLeftUncheckedOnlyCounts(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{"package.json": "{}\n", "main.ts": "def main\n"}
-	// More files than a call names, in several folders, that no server here
-	// can check.
 	var want []string
 	for i := range 230 {
 		path := fmt.Sprintf("tools/t%d/part%03d.py", i%3, i)

@@ -15,10 +15,7 @@ export interface ProgramReportsOptions {
   readonly token: string | null;
   readonly pid: number;
   readonly windows: boolean;
-  /**
-   * A report is never dated before the last one sent, because a terminal ignores a report older than
-   * the last it took.
-   */
+  /** A report is never dated before the last one sent: a terminal ignores a report older than the last it took. */
   now(): number;
 }
 

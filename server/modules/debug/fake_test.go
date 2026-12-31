@@ -25,32 +25,6 @@ import (
 
 const fakeVar = "NYTE_TEST_DEBUG_ADAPTER"
 
-// fakeRows are rows for a scripted adapter, which this test binary is when
-// it is started with fakeVar set. They are added to the built-in rows as
-// data, and the engine is not told of them any other way: a file's name
-// picks its row. Each debugs a program written in the fake's own language,
-// one instruction to a line:
-//
-//	set NAME VALUE   set a variable
-//	print TEXT       write a line to stdout
-//	enter NAME       enter a function, and leave it with leave
-//	panic TEXT       stop as an exception nothing catches does
-//	fork             start a child that sleeps, in a session of its own, and set child to its PID
-//	pids             print the adapter's PID and the child's
-//	wait             run until paused
-//	until FILE       run until there is such a file beside the program
-//	throw TEXT       stop as an exception that is caught does, where all are asked for
-//	part FILE        ask the client to open a child session that runs FILE, by that name
-//	tell EVENT X     send the event with the JSON X, and run on
-//	drop             the connection closes, with no word to the client
-//	drop COMMAND     from here on the client's request COMMAND closes it
-//	refuse COMMAND   from here on COMMAND is refused
-//	answer COMMAND X from here on COMMAND is answered with the JSON X
-//	hold COMMAND F   from here on COMMAND makes the file F.asked, and it and what comes after it are answered once there is a file F
-//	crash            the adapter exits at once, with no word to its client
-//	exit CODE        end; a program that runs off its end exits 0
-//	# slow: FILE     as the first line, the launch is answered once there is such a file
-//	# TEXT           a line with no code; so is an empty one
 func fakeRows(self string) []debug.Adapter {
 	launch := map[string]debug.Launch{
 		"program": {Takes: debug.File, Arguments: api.JSONObject(`{"program": "{target}", "args": ["{args}"], "tmp": "{tmp}"}`)},
@@ -66,20 +40,12 @@ func fakeRows(self string) []debug.Adapter {
 		row("fake", debug.Stdio),
 		row("dials", debug.Dials, "{socket}"),
 		row("listens", debug.Listens, "{port}"),
-		// parts takes any number of connections, each a program of its own,
-		// and says nothing of what any but its first does to its end. It is
-		// over once all of them are.
 		func() debug.Adapter { r := row("parts", debug.Serves, "{socket}"); r.Lazy = true; return r }(),
-		// marks prints a logpoint's message as the program does its own, and
-		// writes the exit code to a file.
 		func() debug.Adapter {
 			r := row("marks", debug.Serves, "{socket}")
 			r.Places, r.Marks, r.Exit, r.Stops, r.Chatter = false, true, "{tmp}/exit", []string{}, `(?m)^being debugged\n`
 			return r
 		}(),
-		// plain offers no conditions, hit counts or logpoints, lazy binds a
-		// breakpoint only once the program runs, and asks depends on a
-		// request of its client's.
 		row("plain", debug.Stdio),
 		func() debug.Adapter { r := row("lazy", debug.Stdio); r.Lazy = true; return r }(),
 		row("asks", debug.Stdio),
@@ -88,26 +54,23 @@ func fakeRows(self string) []debug.Adapter {
 }
 
 type fake struct {
-	kind string
-	out  io.WriteCloser
-	// family is what the parts of one program share, and child says this is
-	// not the first.
+	kind    string
+	out     io.WriteCloser
 	family  *family
 	child   bool
 	catches bool
 	writing sync.Mutex
 	seq     int
 
-	mu     sync.Mutex
-	file   string
-	tmp    string
-	lines  []string
-	pc     int
-	vars   []string
-	values map[string]string
-	stack  []string
-	breaks map[int]*fakeBreak
-	// arranged is what the program said is to be done with a request.
+	mu       sync.Mutex
+	file     string
+	tmp      string
+	lines    []string
+	pc       int
+	vars     []string
+	values   map[string]string
+	stack    []string
+	breaks   map[int]*fakeBreak
 	arranged map[string]string
 	running  bool
 	pausing  bool
@@ -154,7 +117,6 @@ var (
 	fakeNamed = regexp.MustCompile(`\{(\w+)\}`)
 )
 
-// serveFake is the scripted adapter. It is reached the way its row says.
 func serveFake(kind string, args []string) {
 	var (
 		in  io.Reader      = os.Stdin
@@ -197,8 +159,6 @@ func serveFake(kind string, args []string) {
 
 func newFake(kind string, out io.WriteCloser, all *family) *fake {
 	f := &fake{kind: kind, out: out, family: all, values: map[string]string{}, breaks: map[int]*fakeBreak{}, arranged: map[string]string{}, woken: make(chan struct{}, 1)}
-	// A program is not known yet when an adapter is asked to initialize, so
-	// what is to be done with that is in a file of that name.
 	if how, err := os.ReadFile("initialize"); err == nil {
 		f.arranged["initialize"] = string(how)
 	}
@@ -270,7 +230,6 @@ func (f *fake) set(name, value string) {
 	f.values[name] = value
 }
 
-// handle answers one request, and says whether to go on.
 func (f *fake) handle(r fakeRequest) bool {
 	a := r.Arguments
 	f.mu.Lock()
@@ -339,8 +298,6 @@ func (f *fake) handle(r fakeRequest) bool {
 		}
 		clear(f.breaks)
 		for i, asked := range a.Breakpoints {
-			// A line with no code under it moves down to the next that has
-			// some, and a comment takes none.
 			at := asked.Line
 			for at <= len(f.lines) && strings.TrimSpace(f.lines[at-1]) == "" {
 				at++
@@ -471,7 +428,6 @@ func (f *fake) handle(r fakeRequest) bool {
 	return true
 }
 
-// awaits waits for a file, which is how a test says when.
 func awaits(file string) {
 	for {
 		if _, err := os.Stat(file); err == nil {
@@ -481,8 +437,6 @@ func awaits(file string) {
 	}
 }
 
-// run runs the program from where it is until it stops or ends. The line a
-// program is stopped at has not run yet.
 func (f *fake) run(step string) {
 	f.mu.Lock()
 	f.running = true
@@ -507,7 +461,6 @@ func (f *fake) run(step string) {
 			case at.Log != "":
 				said := fakeNamed.ReplaceAllStringFunc(at.Log, func(name string) string { return f.values[name[1:len(name)-1]] })
 				if f.kind == "marks" {
-					// It comes in pieces, as what a program prints does.
 					for _, piece := range []string{"before " + said[:3], said[3:20], said[20 : len(said)-4], said[len(said)-4:] + "\n"} {
 						f.event("output", map[string]any{"category": "stdout", "output": piece})
 					}
@@ -575,9 +528,6 @@ func (f *fake) run(step string) {
 			f.family.alive.Done()
 			return
 		case "fork":
-			// The child is this binary, since the system hides the
-			// environment of its own programs, such as sleep, and one of
-			// those in a session of its own is found by nothing.
 			child := exec.CommandContext(context.Background(), os.Args[0])
 			child.Env = append(os.Environ(), fakeVar+"=sleeps")
 			child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}

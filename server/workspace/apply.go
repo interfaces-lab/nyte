@@ -14,16 +14,13 @@ import (
 
 const Absent = absent
 
-// A FileChange is edits to one file's text, to be made if the text is still
-// at Version, as Text names one.
+// A FileChange is edits to one file's text, to be made if the text is still at Version.
 type FileChange struct {
 	Path, Version string
 	Edits         []Edit
 }
 
-// Change makes edits to a file's text as its editors share it, or on disk when
-// none has it, if the text is still the version given, as Text names one. It
-// answers with the version the text has then.
+// Change makes edits to a file's text if it is still the version given, and answers with the version after.
 func (w *Workspace) Change(ctx context.Context, folder, path, version string, edits []Edit, origin string) (string, error) {
 	versions, err := w.ChangeAll(ctx, folder, []FileChange{{Path: path, Version: version, Edits: edits}}, origin)
 	if err != nil {
@@ -32,11 +29,7 @@ func (w *Workspace) Change(ctx context.Context, folder, path, version string, ed
 	return versions[0], nil
 }
 
-// ChangeAll makes changes to files in a folder as Change makes each, in
-// order, with the folder opened once and its writes held meanwhile, so that a
-// text found at its version is written without being read again. It answers
-// with the version each text has then, up to the first change that fails, and
-// with why that one failed.
+// ChangeAll makes changes to files in a folder as Change makes each, in order, and stops at the first that fails.
 func (w *Workspace) ChangeAll(ctx context.Context, folder string, changes []FileChange, origin string) ([]string, error) {
 	t, root, done, err := w.opened(folder)
 	if err != nil {
@@ -61,7 +54,6 @@ func (w *Workspace) ChangeAll(ctx context.Context, folder string, changes []File
 	return versions, nil
 }
 
-// changeHeld makes one change of ChangeAll. The caller holds w.writing.
 func (w *Workspace) changeHeld(ctx context.Context, t *tree, root *os.Root, c FileChange, origin string) (string, error) {
 	if doc := w.held(t.root, c.Path); doc != nil {
 		defer w.release(doc)
@@ -96,8 +88,7 @@ func (w *Workspace) changeHeld(ctx context.Context, t *tree, root *os.Root, c Fi
 	return saved.Version, err
 }
 
-// Hold keeps the document that holds a file, if one does, until release, though
-// its text comes to be the file's and nobody follows it.
+// Hold keeps the document that holds a file, if one does, until release.
 func (w *Workspace) Hold(folder, path string) (release func()) {
 	if doc := w.held(folder, path); doc != nil {
 		return func() { w.release(doc) }
@@ -136,8 +127,7 @@ func (w *Workspace) Remove(ctx context.Context, folder, path string) error {
 	return err
 }
 
-// Spliced is a text with edits applied to it in order, as documents.change
-// applies them. name names the text in an error.
+// Spliced is a text with edits applied to it in order, as documents.change applies them.
 func Spliced(name, text string, edits []Edit) (string, error) {
 	text, _, err := splice(name, text, edits)
 	return text, err

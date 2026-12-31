@@ -13,7 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// holdsClaim lets a claim read the chat's history, and holds it before its write.
 func (s *scene) holdsClaim(chat, method string, ask params) (claim *nytetest.Stream, release func()) {
 	s.t.Helper()
 
@@ -199,8 +198,6 @@ func TestAContinuationThatIsRefusedReadsNoHistory(t *testing.T) {
 	s.engine.Continue(s.chat, reply).Finish()
 }
 
-// claimedWhole checks a claim's history against what was said, and against the
-// chat's path as its entries are read one by one.
 func (s *scene) claimedWhole(claimed *nytetest.JSON, want []string) {
 	s.t.Helper()
 

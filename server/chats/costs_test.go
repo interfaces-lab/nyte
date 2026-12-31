@@ -21,8 +21,6 @@ const (
 	outputSize = 4 << 10
 )
 
-// seedLong writes a chat of longTurns turns, each a message, turnCalls calls
-// with their results, and an answer, while no server has the store open.
 func seedLong(t *testing.T, s *scene, folder string) string {
 	t.Helper()
 
@@ -87,8 +85,6 @@ type action struct {
 	cost store.Costs
 }
 
-// plays runs what an owner and an engine ask of a chat, one action at a time,
-// and returns what each cost, named after the chat.
 func (s *scene) plays(chat string) []action {
 	s.t.Helper()
 
@@ -107,8 +103,6 @@ func (s *scene) plays(chat string) []action {
 			opened = s.Owner().Watch("turns.watch", params{"chat": s.chat})
 			opened.Next()
 		})
-		// The server ends a watch some time after it is canceled, and what the
-		// watch still reads would count for the next action.
 		opened.Cancel()
 		for deadline := time.Now().Add(nytetest.Patience); s.Owner().Call("server.memory", nil).Decode[map[string]int]("calls")["turns.watch"] > 0; time.Sleep(time.Millisecond) {
 			if time.Now().After(deadline) {
@@ -156,8 +150,6 @@ func (s *scene) plays(chat string) []action {
 	return did
 }
 
-// observed waits until the folders of the runs that ended have been looked at,
-// which is part of what the end of a run costs.
 func (s *scene) observed() {
 	for {
 		left, changed := s.Server().Observing()
@@ -177,10 +169,6 @@ func (s *scene) in(folder string) string {
 	return made
 }
 
-// limits leaves out how long the writer was held, which the test only logs: a
-// busy machine makes it 100 times longer, and none of the counts here change.
-// Raise a limit only for a change that is worth what it adds to every such
-// action, and lower it when an action comes to ask less.
 var limits = map[string]store.Costs{
 	"idle claim": {Statements: 3, Snapshots: 1},
 

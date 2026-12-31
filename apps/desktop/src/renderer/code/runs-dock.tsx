@@ -15,7 +15,6 @@ export function RunsDock({
   readonly shows: "tests" | "debug";
   readonly activePath: string | null;
   readonly onSelect: (path: string, line: number) => void;
-  /** Shows a line without taking the cursor there. */
   readonly onShowLine: (path: string, line: number) => void;
   readonly onClose: () => void;
 }): ReactElement {

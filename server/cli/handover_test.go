@@ -13,12 +13,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// theirs stands for the nyte of a server's own build: it prints whether the
-// command was handed over, its arguments and its input, and exits 7.
 const theirs = "#!/bin/sh\nprintf 'theirs %s' \"$NYTE_HANDED_OVER\"\nprintf ' [%s]' \"$@\"\ncat\nexit 7\n"
 
-// onAnotherBuild serves server.version alone, as a server whose build is none
-// of this nyte's.
 func onAnotherBuild(t *testing.T) string {
 	t.Helper()
 
@@ -34,8 +30,6 @@ func onAnotherBuild(t *testing.T) string {
 	}).home
 }
 
-// linkNyte puts script where a server at home keeps the link to its own
-// executable, in the link's place when there is one.
 func linkNyte(t *testing.T, home, script string) {
 	t.Helper()
 
@@ -51,8 +45,6 @@ func linkNyte(t *testing.T, home, script string) {
 	}
 }
 
-// given runs nyte with home as NYTE_HOME, unless it is empty, and typed on
-// its input.
 func given(t *testing.T, home, typed string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 

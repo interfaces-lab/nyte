@@ -107,10 +107,7 @@ const styles = create({
   ruleActive: { "--_handle-rule": role.strokeSecondary, "--_handle-delay": "0s" },
 });
 
-/**
- * A drag reports its distance from where it started in the page's reading direction, so it follows
- * the pointer in a right-to-left layout too.
- */
+/** A drag handle that reports its distance from where it started in the page's reading direction. */
 export function ResizeHandle({
   orientation,
   label,

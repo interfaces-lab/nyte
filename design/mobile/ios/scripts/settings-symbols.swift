@@ -1,8 +1,4 @@
-// Renders the SF Symbols the settings, hosts and spending boards use to
-// icons/sf/settings-*.png at 3x. SF Symbols are licensed for Apple-platform UI
-// and mockups, not for redistribution, so the PNGs stay out of git. Run from
-// design/mobile/ios:
-//   swift scripts/settings-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
 struct Symbol {
@@ -19,12 +15,10 @@ let link = "1A6AB6"
 let error = "A63536"
 let white = "FFFFFF"
 
-/// A swipe action's image: body, medium, in the action's ink.
 func swipe(_ file: String, _ name: String, _ color: String = white) -> Symbol {
     Symbol(file: "settings-swipe-\(file)", name: name, points: 17, weight: .medium, color: color)
 }
 
-/// The image of a button row in a form card, in the link color.
 func row(_ file: String, _ name: String) -> Symbol {
     Symbol(file: "settings-row-\(file)", name: name, points: 17, weight: .regular, color: link)
 }

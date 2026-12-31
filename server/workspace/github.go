@@ -143,10 +143,9 @@ var (
 	scpRemote      = regexp.MustCompile(`(?i)^(?:[^@\s]+@)?github\.com:([^/\s]+)/([^/\s]+?)/?$`)
 	repositoryPart = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$`)
 	noPullRequest  = regexp.MustCompile(`(?i)no (?:open )?pull requests? found`)
-	// pullNumber is what gh pr view reads as a number and not as a branch.
-	pullNumber = regexp.MustCompile(`^#?\d+$`)
-	oldGH      = regexp.MustCompile(`unknown flag: --(?:json|jq)\b`)
-	remoteRank = []string{"upstream", "github", "origin"}
+	pullNumber     = regexp.MustCompile(`^#?\d+$`)
+	oldGH          = regexp.MustCompile(`unknown flag: --(?:json|jq)\b`)
+	remoteRank     = []string{"upstream", "github", "origin"}
 )
 
 type ghExit struct {
@@ -171,8 +170,6 @@ func gh(ctx context.Context, dir string, within time.Duration, input []byte, arg
 		return ghExit{}, err
 	}
 	if !g.whole {
-		// gh runs git status, only to warn of changes. An empty work tree has no
-		// submodule whose status git would ask for.
 		none, err := os.MkdirTemp("", "nyte-gh-")
 		if err != nil {
 			return ghExit{}, err
@@ -244,8 +241,6 @@ func account(ctx context.Context, dir string) (GitHub, error) {
 	return GitHub{GH: GHReady, Login: hosts[at].Login}, nil
 }
 
-// gitHubRemotes are the repositories the remotes point at, and the owner of the
-// one each remote is pushed to, which can be another.
 func (r *repository) gitHubRemotes(ctx context.Context) ([]GitHubRepository, map[string]string, error) {
 	out, err := r.git(ctx, "remote", "-v")
 	if err != nil {
@@ -389,12 +384,10 @@ func pullRequest(ctx context.Context, dir string, into GitHubRepository, head st
 		if json.Unmarshal(out.stdout, &listed) != nil {
 			return nil, errUnread
 		}
-		// A fork's branch of the same name is another branch.
 		listed = slices.DeleteFunc(listed, func(p readPull) bool { return p.Fork })
 		if len(listed) == 0 {
 			return nil, nil
 		}
-		// gh lists the newest first, and its own view takes an open one before it.
 		read = listed[max(0, slices.IndexFunc(listed, func(p readPull) bool { return p.State == "OPEN" }))]
 	} else if json.Unmarshal(out.stdout, &read) != nil {
 		return nil, errUnread

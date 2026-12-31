@@ -11,17 +11,14 @@ import type { LineChange } from "./line-shift.ts";
 export interface LaneLine {
   readonly breakpoint?: Breakpoint;
   readonly status?: BreakpointStatus;
-  /** The program is stopped here, or in a call this line made. */
   readonly stopped?: "here" | "caller";
 }
 
 export interface DocumentDebugState {
   readonly host: HTMLElement | undefined;
   readonly lines: ReadonlyMap<number, LaneLine>;
-  /** The line under the pointer, which offers a breakpoint. */
   readonly pointed: number | undefined;
   readonly drawn: ReadonlySet<number>;
-  /** The line whose breakpoint is being written. */
   readonly editing: number | undefined;
 }
 
@@ -59,10 +56,7 @@ function lineUnder(event: Event): number | undefined {
   return undefined;
 }
 
-/**
- * Draws one document's breakpoints and the line the program is stopped at, in the lane its gutter
- * has for them. A file no adapter debugs has no lane.
- */
+/** Draws one document's breakpoints and the line the program is stopped at, in the lane its gutter has for them. */
 export class DocumentDebug {
   readonly path: string;
 
@@ -118,7 +112,6 @@ export class DocumentDebug {
     };
   }
 
-  /** Takes the text of the file, once it is there. */
   ready(text: string): void {
     this.closeText?.();
     this.closeText = this.debug.breakpoints.opened(this.path, this, text);
@@ -146,7 +139,6 @@ export class DocumentDebug {
     this.place();
   }
 
-  /** Sets a breakpoint on a line, or clears the one there. False when there are too many. */
   toggle(line: number): boolean {
     const held = this.debug.breakpoints.at(this.path, line);
 
@@ -158,7 +150,6 @@ export class DocumentDebug {
     return true;
   }
 
-  /** Opens the fields for a line's breakpoint under the line, or closes them. */
   edit(line: number | undefined): void {
     this.set({ editing: line });
     this.attached();

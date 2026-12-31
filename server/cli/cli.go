@@ -44,12 +44,9 @@ type failure struct {
 	headline string
 	rows     []row
 	next     []step
-	// refused is the server's error, when the failure is a call it refused.
-	refused *api.Error
-	// several says it refused a name because more than one symbol has it.
-	several bool
-	// data is what --json reports beside the headline, an object.
-	data map[string]any
+	refused  *api.Error
+	several  bool
+	data     map[string]any
 }
 
 func (f *failure) Error() string { return f.headline }
@@ -70,8 +67,6 @@ type stopped string
 
 func (s stopped) Error() string { return string(s) }
 
-// unfinished ends a command that printed an answer which says it is not a
-// complete one. Nothing more is printed, and the command exits with the code.
 type unfinished int
 
 func (u unfinished) Error() string { return "the answer printed is not complete" }

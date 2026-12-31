@@ -19,8 +19,7 @@ type Said struct {
 	Message Message   `json:"message"`
 }
 
-// Imported is a chat made from a session an agent such as Claude Code ran
-// outside Nyte, or from a chat another server exported.
+// Imported is a chat made from a session an agent such as Claude Code ran outside Nyte, or from a chat another server exported.
 type Imported struct {
 	ID     id.Chat
 	Title  string
@@ -32,14 +31,7 @@ type Imported struct {
 	Said     []Said
 }
 
-// Import makes the chat with what was said in the session, read through. Each of
-// the owner's messages starts a run, completed, that holds what followed it. A
-// tool call left without a result gets one with the outcome unknown, a result
-// with no call before it is left out, and so are parts a run couldn't append.
-// A file part stays when its file is in the chat's own folder of attachments,
-// where the caller puts it first.
-// then runs in the same write, with the last entry. Import changes nothing when
-// the chat is there already, and refuses an ID whose chat was deleted.
+// Import makes the chat with what was said in the session, read through.
 func (c *Chats) Import(ctx context.Context, imported Imported, then func(tx *store.Tx, last id.Entry) error) error {
 	if !filepath.IsAbs(imported.Folder) {
 		return apiErrf(api.CodeBadRequest, "the folder %q isn't an absolute path", imported.Folder)
@@ -99,7 +91,6 @@ func (c *Chats) Import(ctx context.Context, imported Imported, then func(tx *sto
 			open = slices.Delete(open, called, called+1)
 			files := slices.DeleteFunc(slices.Clone(message.Parts), func(part Part) bool { return !c.keeps(imported.ID, part) })
 			text, whole := spoken(message), (*Part)(nil)
-			// A text cut before has its whole text in a file already.
 			if !slices.ContainsFunc(files, func(part Part) bool { return strings.HasPrefix(part.Mime, "text/plain") }) {
 				if text, whole, err = c.clipResult(imported.ID, text); err != nil {
 					return err
@@ -149,8 +140,6 @@ func (c *Chats) Import(ctx context.Context, imported Imported, then func(tx *sto
 	})
 }
 
-// appendable keeps the parts runs.append would take, leaving out a tool call
-// whose ID the chat or the message used already, and the files that are own.
 func appendable(parts []Part, called map[string]bool, own func(Part) bool) []Part {
 	kept := make([]Part, 0, len(parts))
 	for _, part := range parts {

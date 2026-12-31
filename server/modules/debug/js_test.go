@@ -15,12 +15,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/debug"
 )
 
-// jsFolder names the folder of a js-debug build that was unpacked: the tests
-// under the real adapter run where it is set, or js-debug-adapter is on the
-// PATH, and nothing downloads it for them.
 const jsFolder = "NYTE_TEST_JS_DEBUG"
 
-// js is a server that has js-debug.
 func js(t *testing.T) *nytetest.App {
 	t.Helper()
 	if _, err := exec.LookPath("node"); err != nil {
@@ -45,8 +41,6 @@ func js(t *testing.T) *nytetest.App {
 	return app
 }
 
-// till is a package node runs the tests of, with a script, one that throws,
-// one with workers and a compiled one with its source map.
 var till = map[string]string{
 	"package.json": `{"type": "module", "scripts": {"test": "node --test"}}`,
 	"price.ts": `export interface Item {
@@ -108,9 +102,8 @@ if (process.argv[2] === "child") {
   work(workerData);
 }
 `,
-	"loop.mjs":    "let n = 0;\nsetInterval(() => {\n  n += 1;\n}, 5);\nconsole.log(\"up\");\n",
-	"dist/sum.js": "function sum(rows) {\n  let out = 0;\n  for (const { n } of rows) {\n    out += n;\n  }\n  return out;\n}\nconsole.log(sum([{ n: 1 }, { n: 2 }]));\n//# sourceMappingURL=sum.js.map\n",
-	// Each line of the output is the line two under it in the source.
+	"loop.mjs":        "let n = 0;\nsetInterval(() => {\n  n += 1;\n}, 5);\nconsole.log(\"up\");\n",
+	"dist/sum.js":     "function sum(rows) {\n  let out = 0;\n  for (const { n } of rows) {\n    out += n;\n  }\n  return out;\n}\nconsole.log(sum([{ n: 1 }, { n: 2 }]));\n//# sourceMappingURL=sum.js.map\n",
 	"dist/sum.js.map": `{"version":3,"file":"sum.js","sources":["../src/sum.ts"],"names":[],"mappings":"AAEA;EACE;EACA;IACE;EACF;EACA;AACF;AACA"}`,
 	"src/sum.ts":      "type Row = { n: number };\n\nfunction sum(rows: Row[]): number {\n  let out = 0;\n  for (const { n } of rows) {\n    out += n;\n  }\n  return out;\n}\nconsole.log(sum([{ n: 1 }, { n: 2 }]));\n",
 }
@@ -157,13 +150,9 @@ func TestJSDebugStopsInATypeScriptScriptAndLeavesNothing(t *testing.T) {
 
 	threw := launch(params{"path": "late.ts", "evaluate": []string{"n"}})
 	differ(t, "where nothing catches an exception", []string{place(threw.Session.Stop), threw.Session.Stop.Message, value(t, threw.Values, "n")}, []string{"price.ts:18 in must on exception", "Error: negative total -6", "-6"})
-	// An error that ends a module stops the program once the module's frames
-	// have gone, and says itself where it was thrown.
 	ended := launch(params{"path": "fail.ts"}).Session.Stop
 	differ(t, "where a module is ended by an exception", []any{place(ended), ended.Message, ended.Text, ended.Unwound, len(ended.Locals)}, []any{"price.ts:18 in must on exception", "Error: negative total -5", `if (n < 0) throw new Error("negative total " + n);`, true, 0})
 
-	// A line with no code is moved to the next that has some, and one past
-	// the end of the file never binds.
 	comment := launch(params{"path": "cart.ts", "breakpoints": []params{{"path": "price.ts", "line": 5}}}).Session
 	differ(t, "the stop of a breakpoint on an empty line", place(comment.Stop), "price.ts:7 in total on breakpoint")
 	differ(t, "its breakpoint", comment.Breakpoints, []debug.Breakpoint{{Path: "price.ts", Line: 5, Bound: true, Moved: 7}})
@@ -206,7 +195,6 @@ func TestAJSDebugSessionIsSteppedSetPausedAndItsBreakpointsChanged(t *testing.T)
 		t.Errorf("continuing left the session %+v, ended %+v; want the program run to its end", end, end.End)
 	}
 
-	// A program that runs takes a breakpoint, and is paused.
 	zero := 0
 	id = call("debug.launch", params{"folder": dir, "kind": "program", "path": "loop.mjs", "wait": zero}).Session.ID
 	printed := owner.Watch("debug.watch", params{"session": id, "printed": zero})
@@ -224,7 +212,6 @@ func TestAJSDebugSessionIsSteppedSetPausedAndItsBreakpointsChanged(t *testing.T)
 	if stop := paused.Session.Stop; stop == nil || stop.Reason != "pause" {
 		t.Fatalf("the pause answered %+v with %+v", paused.Answer, paused.Session)
 	}
-	// The port node listens on for its debugger does not say how to connect.
 	url := value(t, call("debug.evaluate", params{"session": id, "expressions": []string{"process.getBuiltinModule('inspector').url()"}}).Values, "process.getBuiltinModule('inspector').url()")
 	port, _, _ := strings.Cut(strings.TrimPrefix(url, "'ws://"), "/")
 	asked, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+port+"/json/list", nil)
@@ -263,7 +250,6 @@ func TestJSDebugStopsInEveryWorkerAndChildProcess(t *testing.T) {
 	}
 	gone(t, seen[2])
 
-	// Stopped in a child process, the server closes: the whole tree goes.
 	app := js(t)
 	dir = tree(t, till)
 	owner = app.Owner()
@@ -320,7 +306,6 @@ func TestJSDebugRunsTheTestsOfNodeByNameAndVitestsFromTheirSource(t *testing.T) 
 	differ(t, "the stop in what a vitest test calls", place(at.Session.Stop), "packages/sdk/src/server/frames.ts:11 in readFrame on breakpoint")
 	differ(t, "its text", at.Session.Stop.Text, `if (typeof id !== "string") return undefined;`)
 	differ(t, "what was evaluated", value(t, at.Values, "typeof id"), "'string'")
-	// What vitest says of the worker the end kills is not the tests' output.
 	stopped := owner.Call("debug.stop", params{"session": at.Session.ID}).Decode[outcome]("").Session
 	differ(t, "the output after it was stopped", stopped.Output, at.Session.Output)
 	if !strings.HasPrefix(strings.TrimSpace(stopped.Output), "RUN ") {

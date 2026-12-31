@@ -32,7 +32,6 @@ const (
 	ThinkingXHigh   Thinking = "xhigh"
 	ThinkingMax     Thinking = "max"
 
-	// Levels only an agent such as Codex offers.
 	ThinkingUltra      Thinking = "ultra"
 	ThinkingPersistent Thinking = "persistent"
 )
@@ -200,15 +199,10 @@ func SetChatThinking(ctx context.Context, tx *Tx, chat id.Chat, thinking Thinkin
 	return tx.write.SetChatThinking(ctx, db.SetChatThinkingParams{ID: chat, Thinking: string(thinking)})
 }
 
-// folderCounts holds what ChatsByFolder last counted, until a write with
-// recount set, which adds, removes, archives, restores or restarts a chat,
-// commits. No other write changes a chat's folder, project or parent.
 type folderCounts struct {
 	mu     sync.Mutex
 	counts map[string]int
-	// epoch counts those commits. Counts read while it moved may be from before
-	// the commit, so they aren't held.
-	epoch uint64
+	epoch  uint64
 }
 
 func (f *folderCounts) forget() {
@@ -330,8 +324,7 @@ func MoveHead(ctx context.Context, tx *Tx, chat id.Chat, head id.Entry) error {
 	return tx.write.MoveHead(ctx, db.MoveHeadParams{ID: chat, Head: &head, Sequence: sequence, UpdatedAt: tx.now})
 }
 
-// DropLast takes the entry at a chat's head, which holds nothing after it, out
-// of the chat, whose head is then the entry's parent.
+// DropLast takes the entry at a chat's head out of the chat, whose head is then the entry's parent.
 func DropLast(ctx context.Context, tx *Tx, chat id.Chat, entry, parent id.Entry) error {
 	sequence := tx.touch(chat)
 	tx.touching(chat).stamped = true
@@ -396,8 +389,7 @@ func toolsFrom(raw string) ([]string, error) {
 	return tools, err
 }
 
-// Origin is where a chat came from: the chat it was started from, unless the
-// owner started it, and what names it.
+// Origin is where a chat came from: the chat it was started from, unless the owner started it.
 type Origin struct {
 	ID      id.Chat
 	Parent  *id.Chat

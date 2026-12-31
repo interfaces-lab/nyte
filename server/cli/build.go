@@ -23,10 +23,6 @@ const (
 
 var goBuildStart, goBuildEnd = []byte("\xff Go build ID: \""), []byte("\"\n \xff")
 
-// thisBuild tells this executable from every other build of nyte. It is a
-// short hash of the build ID Go links into it, which itself hashes all the
-// linker wrote, so the executable's tens of megabytes aren't read each time
-// the server starts. An executable without one is hashed whole.
 func thisBuild() (string, error) {
 	executable, err := procinfo.Executable()
 	if err != nil {

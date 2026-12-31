@@ -17,11 +17,9 @@ func TestAFilesPackageIsFoundWithoutAServer(t *testing.T) {
 		"pkg/a/src/deep/a.ts": "pkg/a",
 		"pkg/b/b.ts":          ".",
 		"svc/internal/x/x.go": "svc",
-		// A file that is gone, in a folder that is gone, is still in its package.
-		"svc/gone/gone.go": "svc",
-		// A Go file has no package under a TypeScript marker alone.
-		"pkg/a/main.go":  ".",
-		"docs/readme.md": "",
+		"svc/gone/gone.go":    "svc",
+		"pkg/a/main.go":       ".",
+		"docs/readme.md":      "",
 	} {
 		got := language.New(nil, nil, nil, nil).Marked(dir, filepath.Join(dir, filepath.FromSlash(file)))
 		if want != "" {

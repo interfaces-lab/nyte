@@ -14,17 +14,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// planning is why a server is told an edit it sent was not applied, when the
-// edit is collected: the caller plans it, and applies it or not.
 const planning = "nyte plans the edit and applies it itself"
 
-// supposing is the key a context carries, while a server is shown texts no
-// file has, to say its requests are about them.
 type supposing struct{}
 
-// Operations lists the operations that change code that the server's row
-// says how to carry out: the one named and those named after it and a dot,
-// such as extract.function for extract, or all of them for no name.
+// Operations lists the code-changing operations the server's row carries out: name and those under it, or all for none.
 func (s *Server) Operations(name string) []string {
 	var found []string
 	for each := range s.in.server.operations {
@@ -36,21 +30,16 @@ func (s *Server) Operations(name string) []string {
 	return found
 }
 
-// Operation is how the server's row says it carries out an operation that
-// changes code.
+// Operation is how the server's row carries out an operation that changes code.
 func (s *Server) Operation(name string) Operation { return s.in.server.operations[name] }
 
-// Withholds is why the server's row has it not asked for a kind of code
-// action it declares. It is empty for a kind it is asked for.
+// Withholds is why the server's row has a kind of code action not asked for, or empty.
 func (s *Server) Withholds(kind string) string { return s.in.server.withholds[kind] }
 
-// Manifest is the name of the file that says what a project of the
-// server's depends on, as its row has it. It is empty when the row has none.
+// Manifest is the name of the file that says what a project of the server depends on, or empty.
 func (s *Server) Manifest() string { return s.in.server.manifest }
 
-// Published is what the server last published about a file it is shown, as
-// LSP writes diagnostics. A server publishes in its own time: what says it
-// has published is the caller's to know.
+// Published is what the server last published about a file it is shown.
 func (s *Server) Published(file string) []jsontext.Value {
 	found, _, _, _ := s.in.published(fileURI(file))
 	published := make([]jsontext.Value, len(found))
@@ -60,18 +49,10 @@ func (s *Server) Published(file string) []jsontext.Value {
 	return published
 }
 
-// Formatting is the options the server's row has textDocument/formatting
-// asked with. It is nil when the row has none.
+// Formatting is the options the row has textDocument/formatting asked with, or nil.
 func (s *Server) Formatting() jsontext.Value { return s.in.server.formatting }
 
-// Collect sends one LSP request and answers with its result and with the
-// workspace edits the server sent while it worked on it, as
-// workspace/applyEdit sends them, in the order they came. None of them is
-// applied: the server is told so, and that the caller plans the edit. A
-// server may then fail the request for that reason, as gopls does, which is
-// no error here. No other workspace/executeCommand runs meanwhile, so the
-// edits are this request's. When ctx ends first, the server is told to stop,
-// and what it sends until it has answered is still not applied.
+// Collect sends one LSP request and answers with its result and the workspace edits the server sent meanwhile, none applied.
 func (s *Server) Collect(ctx context.Context, method string, params any) (result jsontext.Value, sent []*Edit, err error) {
 	in := s.in
 	var got struct {
@@ -82,20 +63,11 @@ func (s *Server) Collect(ctx context.Context, method string, params any) (result
 	answered := make(chan struct{})
 	go func() {
 		defer close(answered)
-		in.commands.Lock()
-		defer in.commands.Unlock()
-		if err := ctx.Err(); err != nil {
-			got.err = err
+		done, err := in.collecting(ctx, &got.edits)
+		if got.err = err; err != nil {
 			return
 		}
-		in.mu.Lock()
-		in.collected = &got.edits
-		in.mu.Unlock()
-		defer func() {
-			in.mu.Lock()
-			in.collected = nil
-			in.mu.Unlock()
-		}()
+		defer done()
 		id, answer, release, err := in.ask(ctx, method, params)
 		if got.err = err; err != nil {
 			return
@@ -142,58 +114,14 @@ func (s *Server) Collect(ctx context.Context, method string, params any) (result
 	return result, sent, err
 }
 
-// Suppose shows the server texts in place of what files hold, by their
-// absolute paths, runs ask, and then shows the server the files as they are
-// again. A file that is not there is one the server is shown until ask
-// returns. Nothing changes on disk or in a document. ask's requests go to the
-// server with the context it is given; every other request to the server
-// waits until ask returns, so that none is answered from a text no file has.
-// ask must not show the server a file.
+// Suppose shows the server texts in place of what files hold, runs ask, then shows the files as they are again.
 func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(context.Context) error) error {
 	in := s.in
-	// Claim supposed and drain in-flight normal requests before locking
-	// syncing, so Whole can call viewed without deadlocking.
-	in.mu.Lock()
-	for in.supposed != nil {
-		over := in.supposed
-		in.mu.Unlock()
-		select {
-		case <-over:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		in.mu.Lock()
-	}
-	if err := ctx.Err(); err != nil {
-		in.mu.Unlock()
+	over, err := in.claimSupposedAndDrain(ctx)
+	if err != nil {
 		return err
 	}
-	over := make(chan struct{})
-	in.supposed = over
-	defer func() {
-		in.mu.Lock()
-		in.supposed, in.trying = nil, false
-		in.mu.Unlock()
-		close(over)
-	}()
-	for in.normalActive > 0 {
-		if in.drained == nil {
-			in.drained = make(chan struct{})
-		}
-		drained := in.drained
-		in.mu.Unlock()
-		select {
-		case <-drained:
-			in.mu.Lock()
-		case <-in.dead:
-			_, msg := in.status()
-			return fmt.Errorf("%s failed: %s", in.server.name, msg)
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	in.trying = true
-	in.mu.Unlock()
+	defer in.releaseSupposed(over)
 	ctx = context.WithValue(ctx, supposing{}, over)
 
 	in.syncing.Lock()
@@ -254,4 +182,52 @@ func (s *Server) Suppose(ctx context.Context, texts map[string]string, ask func(
 		}
 	}
 	return ask(ctx)
+}
+
+func (in *instance) claimSupposedAndDrain(ctx context.Context) (over chan struct{}, err error) {
+	in.mu.Lock()
+	for in.supposed != nil {
+		other := in.supposed
+		in.mu.Unlock()
+		select {
+		case <-other:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		in.mu.Lock()
+	}
+	if err := ctx.Err(); err != nil {
+		in.mu.Unlock()
+		return nil, err
+	}
+	over = make(chan struct{})
+	in.supposed = over
+	for in.normalActive > 0 {
+		if in.drained == nil {
+			in.drained = make(chan struct{})
+		}
+		drained := in.drained
+		in.mu.Unlock()
+		select {
+		case <-drained:
+			in.mu.Lock()
+		case <-in.dead:
+			_, msg := in.status()
+			in.releaseSupposed(over)
+			return nil, fmt.Errorf("%s failed: %s", in.server.name, msg)
+		case <-ctx.Done():
+			in.releaseSupposed(over)
+			return nil, ctx.Err()
+		}
+	}
+	in.trying = true
+	in.mu.Unlock()
+	return over, nil
+}
+
+func (in *instance) releaseSupposed(over chan struct{}) {
+	in.mu.Lock()
+	in.supposed, in.trying = nil, false
+	in.mu.Unlock()
+	close(over)
 }

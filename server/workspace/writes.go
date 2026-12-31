@@ -61,8 +61,6 @@ func (w *Workspace) stage(ctx context.Context, _ api.Owner, p stageParams) (writ
 		return w.applyHunk(ctx, string(p.Folder), p.Paths, *p.Hunk, stageHunk)
 	}
 	return withWrites(ctx, w, string(p.Folder), func(r *repository, st *status) (written, error) {
-		// git add refuses a path that is in neither the index nor the folder,
-		// as a staged deletion and the old name of a staged rename are.
 		paths := slices.DeleteFunc(slices.Clone(p.Paths), func(path string) bool {
 			file, listed := st.file(path)
 			if listed {
@@ -156,7 +154,6 @@ func (w *Workspace) commit(ctx context.Context, _ api.Owner, p commitParams) (wr
 	})
 }
 
-// entries are what the index has at paths: each file's mode, object and stage.
 func (r *repository) entries(ctx context.Context, paths []string) (map[string]string, error) {
 	out, err := r.git(ctx, append([]string{"ls-files", "--stage", "-z", "--"}, paths...)...)
 	if err != nil {
@@ -171,8 +168,6 @@ func (r *repository) entries(ctx context.Context, paths []string) (map[string]st
 	return found, nil
 }
 
-// takeBack undoes what staging paths did to the index, but for a file that
-// something else has staged since.
 func (r *repository) takeBack(ctx context.Context, st *status, paths []string, before, staged map[string]string) error {
 	now, err := r.entries(ctx, paths)
 	if err != nil {
@@ -203,7 +198,6 @@ func (r *repository) takeBack(ctx context.Context, st *status, paths []string, b
 			restored.WriteString(had + "\t" + path + "\x00")
 		}
 	}
-	// A folder can be where a file was, so what goes out goes first.
 	if input := removed.String() + restored.String(); input != "" {
 		if _, err := r.ask(ctx, r.env, []byte(input), "update-index", "-z", "--index-info"); err != nil {
 			return said("reset", err)
@@ -217,9 +211,6 @@ func (r *repository) takeBack(ctx context.Context, st *status, paths []string, b
 	return nil
 }
 
-// committable refuses a commit of nothing where git may not look into the
-// submodules. Git answers one with a status, for which it runs itself in each,
-// and git commit has no option against that.
 func (r *repository) committable(ctx context.Context) error {
 	g, err := guardFor(r.w.guarded(ctx), r.root, nil, []string{"commit"})
 	if err != nil || g.whole {
@@ -250,7 +241,6 @@ func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p stageParams) (wr
 	if p.Hunk != nil {
 		return w.applyHunk(ctx, string(p.Folder), p.Paths, *p.Hunk, unstageHunk)
 	}
-	// git restore --staged refuses a conflicted file that HEAD doesn't have.
 	return w.change(ctx, string(p.Folder), append([]string{"reset", "-q", "--"}, p.Paths...)...)
 }
 
@@ -266,7 +256,6 @@ func (w *Workspace) discard(ctx context.Context, _ api.Owner, p discardParams) (
 		if err != nil {
 			return written{}, err
 		}
-		// The index goes last: until then what was staged is still in it.
 		if len(back.restore) > 0 {
 			command := []string{"restore", "--worktree", "--"}
 			if p.Staged {
@@ -291,11 +280,8 @@ func (w *Workspace) discard(ctx context.Context, _ api.Owner, p discardParams) (
 	})
 }
 
-// back is how files go back: those git writes again, those that go to the
-// Trash, and those whose staged changes go too.
 type back struct{ restore, trash, reset []string }
 
-// goingBack refuses all that can be told before a file or the index is changed.
 func (r *repository) goingBack(ctx context.Context, st *status, p discardParams) (back, error) {
 	paths, committed := slices.Clone(p.Paths), map[string]string{}
 	if p.Staged {
@@ -337,7 +323,6 @@ func (r *repository) goingBack(ctx context.Context, st *status, p discardParams)
 		case !listed:
 			return back{}, &api.Error{Code: api.CodeConflict, Message: path + " has no changes that Git lists, so nothing was discarded."}
 		case file.From != "" && sameFile(at, joinRoot(r.root, file.From)):
-			// Only the case of its name differs, and it is written again by the other.
 		default:
 			found.trash = append(found.trash, at)
 		}
@@ -370,8 +355,6 @@ func (r *repository) goingBack(ctx context.Context, st *status, p discardParams)
 	return found, nil
 }
 
-// trashNew moves files that git doesn't have to the Trash, and lets go of the
-// unsaved text of each one that went.
 func (w *Workspace) trashNew(ctx context.Context, files []string) error {
 	var open []*document
 	for _, file := range files {
@@ -392,9 +375,6 @@ func (w *Workspace) change(ctx context.Context, folder string, args ...string) (
 	return withWrites(ctx, w, folder, func(r *repository, _ *status) (written, error) { return r.change(ctx, args...) })
 }
 
-// withWrites runs one change to a repository at a time, with the status it
-// starts from. git holds no lock while a commit's hooks run, so a branch
-// switched meanwhile would get the commit.
 func withWrites(ctx context.Context, w *Workspace, folder string, fn func(*repository, *status) (written, error)) (written, error) {
 	return withRepo(ctx, w, folder, func(r *repository) (written, error) {
 		select {
@@ -431,7 +411,6 @@ func (r *repository) run(ctx context.Context, args ...string) (string, error) {
 	return exit.Output, nil
 }
 
-// start runs a git command the owner asked for, with their hooks.
 func (r *repository) start(ctx context.Context, args ...string) (supervisor.Exit, error) {
 	g, err := guardFor(r.w.guarded(ctx), r.root, nil, args)
 	if err != nil {

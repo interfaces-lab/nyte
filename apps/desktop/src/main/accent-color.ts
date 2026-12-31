@@ -2,10 +2,7 @@ import { systemPreferences } from "electron";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import { broadcast } from "./settings-verbs.ts";
 
-/**
- * Electron reports `RRGGBBAA`, so the alpha is
- * dropped.
- */
+/** Electron reports `RRGGBBAA`, so the alpha is dropped. */
 export function systemAccentColor(): string | null {
   try {
     return `#${systemPreferences.getAccentColor().slice(0, 6).toLowerCase()}`;

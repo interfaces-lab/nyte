@@ -4,9 +4,7 @@ import { lineSpans } from "./outside-edits.ts";
 import type { Span } from "./outside-edits.ts";
 
 export interface MergedText {
-  /** The text in which `mine` stays where both changed the same lines. */
   readonly mine: string;
-  /** The text that has both versions of those lines, `mine` first. */
   readonly both: string;
   readonly clashes: boolean;
 }
@@ -33,7 +31,6 @@ function containsInOrder(lines: readonly string[], all: readonly string[]): bool
   return found === lines.length;
 }
 
-// WARNING: of two edits of different lines only the end that they share tells the place of a line, and one that only takes out lines is not in one that puts others there.
 function includesEdit(edit: Span, other: Span): boolean {
   if (other.start < edit.start || edit.end < other.end) return false;
   if (other.text === "") return edit.text === "";
@@ -141,19 +138,12 @@ function mergedLineBreak(base: string, mine: string, theirs: string): LineBreak 
   return (there === undefined || there === was ? here : there) ?? was ?? "\n";
 }
 
-/**
- * Joins two edits of `base`, line by line. What both did at one place is done once. A line that
- * either of them added is in the result, and one that either deleted is not, unless `clashes` says
- * that both changed the same lines: then `mine` may lack lines of theirs, and `both` has every line
- * that either still has there. Two lines that only resemble each other are two.
- */
+/** Joins two edits of `base`, line by line; what both did at one place is done once. */
 export function mergeText(base: string, mine: string, theirs: string): MergedText {
   const lineBreak = mergedLineBreak(base, mine, theirs);
-  // WARNING: with a break after the last line too, a line added below it doesn't run into it.
-  const [was = "", here = "", there = ""] = [base, mine, theirs].map(
-    (text) => `${lineBreak === undefined ? text : withLineBreak(text, "\n")}\n`,
-  );
-  const merged = mergeLines(was, here, there);
+  const endEveryLine = (text: string): string =>
+    `${lineBreak === undefined ? text : withLineBreak(text, "\n")}\n`;
+  const merged = mergeLines(endEveryLine(base), endEveryLine(mine), endEveryLine(theirs));
   const finish = (text: string): string =>
     lineBreak === undefined ? text.slice(0, -1) : withLineBreak(text.slice(0, -1), lineBreak);
 

@@ -96,7 +96,6 @@ func Append[T any](ctx context.Context, tx *Tx, chat id.Chat, entry id.Entry, pa
 	return node, err
 }
 
-// insertEntry writes an entry, and keeps in entry_files that it may carry a file.
 func (tx *Tx) insertEntry(ctx context.Context, entry db.InsertEntryParams) error {
 	if err := tx.write.InsertEntry(ctx, entry); err != nil || !strings.Contains(entry.Body, `"type":"file"`) {
 		return err
@@ -127,8 +126,7 @@ func Outline(ctx context.Context, from Reader, chat id.Chat, tip id.Entry) ([]Ou
 	return outlined, err
 }
 
-// OutlineTail reads the path to tip from where its last maxTurns turns start,
-// and says whether more came before.
+// OutlineTail reads the path to tip from where its last maxTurns turns start.
 func OutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, maxTurns int) ([]Outlined, bool, error) {
 	outlines, uncommitted := from.outlined()
 	held := outlines.get(chat)
@@ -160,10 +158,6 @@ func OutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, m
 	}
 }
 
-// readOutlineTail is OutlineTail for a chat whose outline isn't held, which
-// opening the chat isn't worth reading whole. It guesses how many of the chat's
-// entries hold the turns, because the branches beside the path are read with
-// it, and reads more when that was too few.
 func readOutlineTail(ctx context.Context, from Reader, chat id.Chat, tip id.Entry, maxTurns int) ([]Outlined, bool, error) {
 	for count := max(128, 9*min(maxTurns, math.MaxInt32)); ; count *= 4 {
 		before, err := from.queries().OutlineBefore(ctx, db.OutlineBeforeParams{Chat: chat, Tip: tip, Count: int64(count)})

@@ -17,13 +17,8 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// partial starts the name of a file that is still being written.
 const partial = ".partial-"
 
-// unsavedText is a document's unsaved text as it outlives the server: in a file
-// of its own, which the server writes as it stops and reads when it starts. The
-// file stays until the document has nothing unsaved, or the next stop writes it
-// anew, so that a crash brings back the text of the last stop at least.
 type unsavedText struct {
 	// Folder is where the file was reached from, and Path is its path there.
 	Folder string    `json:"folder"`
@@ -39,9 +34,6 @@ type unsavedText struct {
 
 func (w *Workspace) unsavedDir() string { return filepath.Join(w.dir, "unsaved") }
 
-// handover is what a server leaves for the next one. Only a stop that kept every
-// unsaved text leaves its UnsavedID, and the next server takes that out before
-// anything can change, so a server that starts after a crash finds none.
 type handover struct {
 	UnsavedID string            `json:"unsaved_id,omitzero"`
 	Files     []string          `json:"files,omitzero"`
@@ -52,10 +44,7 @@ type handover struct {
 
 func (w *Workspace) handoverFile() string { return filepath.Join(w.dir, "unsaved.json") }
 
-// UnsavedID names all unsaved text this server was ever given, by its clients
-// or by the server before it. A new server has the same ID only when no text
-// was lost in between. So a client that finds the ID it knew gives back nothing
-// that a server took from it, even when the text is no longer there.
+// UnsavedID names all unsaved text this server was ever given, and stays the same only when no text was lost.
 func (w *Workspace) UnsavedID() string { return w.unsavedID }
 
 func (w *Workspace) handOver(unsavedID string, files []string) error {
@@ -73,8 +62,6 @@ func (w *Workspace) handOver(unsavedID string, files []string) error {
 	return writeWhole(w.handoverFile(), handover{UnsavedID: unsavedID, Files: files, Went: went, Names: names, Settled: w.settled.all()})
 }
 
-// handOverForCrash is handOver while the server runs. What it wrote before is
-// wrong by now, so that goes when it can't be written anew.
 func (w *Workspace) handOverForCrash() error {
 	err := w.handOver("", nil)
 	if err != nil {
@@ -96,10 +83,6 @@ func (n *NotKeptError) Error() string {
 }
 
 // Stopping ends the changes to documents, unless stop answers with an error.
-// stop is given the files with unsaved text, which is written for the next
-// server by then, and says why when some of it couldn't be. What is written is
-// what the documents hold when the server stops, since nothing changes them
-// from here on.
 func (w *Workspace) Stopping(stop func(unsaved []string, notKept error) error) error {
 	w.changing.Lock()
 	defer w.changing.Unlock()
@@ -133,9 +116,6 @@ func (w *Workspace) startChange() (changed func(), err error) {
 	return w.changing.RUnlock, nil
 }
 
-// keepUnsaved writes the unsaved text of every document, over what a stop before
-// kept of it. It answers with the files it wrote, and with the documents whose
-// text it couldn't write.
 func (w *Workspace) keepUnsaved() (written []string, notKept error) {
 	w.mu.Lock()
 	open := slices.Collect(maps.Values(w.documents))
@@ -178,8 +158,6 @@ func (d *document) keep(dir string) (file string, err error) {
 	return file, nil
 }
 
-// letGo removes the file that has the text for after a crash, once nothing is
-// unsaved. The caller holds d.mu.
 func (d *document) letGo() {
 	if !d.Dirty && d.store != "" {
 		_ = os.Remove(d.store)
@@ -187,8 +165,6 @@ func (d *document) letGo() {
 	}
 }
 
-// keptMoved has what is kept for after a crash go along with files that moved
-// to a path. Text that can't is still kept for where its file was.
 func (w *Workspace) keptMoved(to string) {
 	w.mu.Lock()
 	docs := slices.Collect(maps.Values(w.documents))
@@ -219,7 +195,6 @@ func readKept(file string) (unsavedText, error) {
 	return kept, err
 }
 
-// writeWhole writes a file for its owner alone, or leaves what was there.
 func writeWhole(file string, value any) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
@@ -249,9 +224,7 @@ func syncFolder(dir string, changed int) error {
 	return errors.Join(folder.Sync(), folder.Close())
 }
 
-// Restore puts the unsaved text that the last server kept back in its
-// documents. Call it before anything asks for a document. The files stay, for a
-// crash, and so does one that can't be read.
+// Restore puts the unsaved text that the last server kept back in its documents.
 func (w *Workspace) Restore() error {
 	last, found, failed := w.takeOver()
 	entries, err := os.ReadDir(w.unsavedDir())
@@ -308,11 +281,9 @@ func (w *Workspace) restore(file string) error {
 	key := filepath.Join(kept.Folder, kept.Path)
 	folder := kept.Folder
 	if !filepath.IsLocal(kept.Path) {
-		// files.move took the file out of the folder it was opened under.
 		folder = filepath.Dir(key)
 	}
 	t, root, release, err := w.opened(folder)
-	// The folder may be gone. The text stays with the nearest one there is.
 	for err != nil {
 		up := filepath.Dir(folder)
 		if up == folder {
@@ -341,8 +312,6 @@ func (w *Workspace) restore(file string) error {
 	return nil
 }
 
-// unsavedOf is every document of a file that has unsaved text, by whichever
-// path the file was opened at.
 func (w *Workspace) unsavedOf(file string) []*document {
 	info, err := os.Stat(file)
 	if err != nil {
@@ -363,8 +332,6 @@ func (w *Workspace) unsavedOf(file string) []*document {
 	return found
 }
 
-// drop lets go of the unsaved text of a file that has no text to show instead,
-// and calls that empty text ver. The caller holds d.mu.
 func (d *document) drop(ver string, info fs.FileInfo) error {
 	if err := d.apply(replacing(d.text, ""), "disk"); err != nil {
 		return err
@@ -373,8 +340,6 @@ func (d *document) drop(ver string, info fs.FileInfo) error {
 	return nil
 }
 
-// dropGone lets go of the unsaved text of documents whose files are gone, and
-// of the documents themselves, which the caller got from unsavedOf.
 func (w *Workspace) dropGone(docs []*document) error {
 	var failed []error
 	for _, doc := range docs {

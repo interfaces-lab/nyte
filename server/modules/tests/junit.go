@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// junitSuite is a testsuites or a testsuite element. Runners nest them
-// differently: vitest has one testsuite for each file, bun nests one for each
-// describe block inside the file's, and node puts a file's tests outside any.
 type junitSuite struct {
 	Name   string       `xml:"name,attr"`
 	File   string       `xml:"file,attr"`
@@ -33,17 +30,7 @@ type junitFailure struct {
 	Text    string `xml:",chardata"`
 }
 
-// readJUnit reads a JUnit XML report. A test's suite is its file: the file
-// attribute of the test or of a suite around it, else a suite around it or
-// its classname when that names a file in the folder. Its name has the names
-// of the other suites around it before it, joined by " > ". Its message is
-// the text of its failure, or the failure's message where it has no text.
-// Its place is the first one that text names in a file of the folder, else
-// the test's file and line. A failed test named as its file is the file failing
-// outside its tests, as one that did not load does.
 func readJUnit(in io.Reader, src source) (report, error) {
-	// The report is one testsuites element, whose name is the runner's, or
-	// one testsuite.
 	var top junitSuite
 	doc := xml.NewDecoder(in)
 	for {

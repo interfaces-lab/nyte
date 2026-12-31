@@ -27,10 +27,7 @@ var (
 	userInfo    = regexp.MustCompile(`://[^/\s'"]*@`)
 )
 
-// Clone clones a repository into a folder that isn't there yet or is empty,
-// with the user's git, and tells progress each phase git reports and how far it
-// is, where git says. undo removes what the clone made and nothing else. A
-// clone that fails has already removed it.
+// Clone clones a repository into a folder that isn't there yet or is empty; undo removes what the clone made.
 func Clone(ctx context.Context, url, path string, progress func(phase string, percent *int)) (undo func(), err error) {
 	inside, err := os.ReadDir(path)
 	_, taken := os.Lstat(path)
@@ -80,10 +77,7 @@ func Clone(ctx context.Context, url, path string, progress func(phase string, pe
 	return undo, nil
 }
 
-// remoteGit runs a git command that reaches a remote. It asks nobody for a
-// password: git fails with its reason, and so does ssh.
 func remoteGit(ctx context.Context, dir string, output io.Writer, args ...string) (supervisor.Exit, error) {
-	// A clone has no repository yet, and must not go by one around it.
 	g := guard{args: args}
 	settings := func() ([]byte, error) { return look(ctx, "/", nil, nil, "config", "--get", "core.sshCommand") }
 	if commandOf(args) != "clone" {
@@ -120,7 +114,6 @@ func remoteGit(ctx context.Context, dir string, output io.Writer, args ...string
 	return exit, err
 }
 
-// gitReason is what git printed without its progress.
 func gitReason(output string) string {
 	var said []string
 	for line := range strings.FieldsFuncSeq(output, func(r rune) bool { return r == '\n' || r == '\r' }) {
@@ -132,8 +125,6 @@ func gitReason(output string) string {
 	return strings.Join(said, "\n")
 }
 
-// withoutCredentials takes the user and the password of an address out of
-// what git said, wherever it repeats them.
 func withoutCredentials(address, said string) string {
 	if _, rest, isURL := strings.Cut(address, "://"); isURL {
 		authority, _, _ := strings.Cut(rest, "/")
@@ -148,8 +139,6 @@ func withoutCredentials(address, said string) string {
 	return userInfo.ReplaceAllString(said, "://")
 }
 
-// progressLines reads the lines git prints as it goes, where a carriage return
-// ends a line too.
 type progressLines struct {
 	told    func(phase string, percent *int)
 	partial []byte
@@ -173,7 +162,6 @@ func (p *progressLines) Write(printed []byte) (int, error) {
 	}
 }
 
-// said gives what git refused as a conflict that carries git's own words.
 func said(command string, err error) error {
 	if failed, ok := errors.AsType[*gitError](err); ok {
 		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("git %s: %s", command, failed.said)}

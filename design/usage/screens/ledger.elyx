@@ -8,7 +8,6 @@ import "components/charts.tsx" as charts
 @with-context(appearance="dark")
 file {}
 
-// One window of a plan: its name, the bar on the track every row shares, what is used, and when it resets.
 limitRow = frame {
   left: -800px,
   top: 0px,
@@ -59,7 +58,6 @@ limitRow = frame {
   }
 }
 
-// A provider and its plan, above that plan's windows.
 groupHead = frame {
   left: -800px,
   top: 80px,
@@ -90,7 +88,6 @@ groupHead = frame {
   }
 }
 
-// The table's column names. The tick is named here once, over the bars it sits on.
 columnNames = frame {
   left: -800px,
   top: 160px,
@@ -139,7 +136,6 @@ columnNames = frame {
   }
 }
 
-// One model: its share on a scale every row shares, its days, and what it cost.
 modelRow = frame {
   left: -800px,
   top: 240px,
@@ -252,7 +248,6 @@ modelNames = frame {
   }
 }
 
-// A figure under the chart. Four sit in a row, with no card of their own.
 stat = frame {
   left: -800px,
   top: 400px,
@@ -273,7 +268,6 @@ stat = frame {
   }
 }
 
-// A section's heading row. Controls that govern the section sit at its right.
 sectionHead = frame {
   left: -800px,
   top: 520px,
@@ -300,7 +294,6 @@ sectionHead = frame {
   }
 }
 
-// Spend over the range: the total, one bar a day, and the range's figures.
 spendSection = frame {
   left: -800px,
   top: 600px,
@@ -483,7 +476,6 @@ spendSection = frame {
   }
 }
 
-// Every model in the range, ranked, on one scale.
 modelsSection = frame {
   left: -800px,
   top: 1100px,

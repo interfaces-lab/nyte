@@ -21,7 +21,6 @@ export class AnnotationLines {
     this.viewer = viewer;
   }
 
-  /** Puts something of `owner` under these lines and no others. */
   set(owner: object, owned: Iterable<number>): void {
     this.owned.set(owner, [...owned]);
     const lines = [...new Set([...this.owned.values()].flat())].toSorted(

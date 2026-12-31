@@ -18,11 +18,9 @@ export class FakeDocument {
   refusals = 0;
   file: string;
   readonly started: string | undefined;
-  /** The server's unsaved_id. */
   unsavedId: string | undefined;
   readonly takesBase: boolean;
   restored: readonly string[] = [];
-  /** Names the text that the last stop left, when the document began as that. */
   kept: string | undefined;
   readonly followers = new Set<(event: OpenEvent) => void>();
 
@@ -39,13 +37,11 @@ export class FakeDocument {
     return this.text !== this.base;
   }
 
-  /** Text that another window sent. */
   typedElsewhere(text: string): void {
     this.text = text;
     this.changed();
   }
 
-  /** The document in the server that comes after a stop that kept its text. */
   restarted(started: string): FakeDocument {
     const next = new FakeDocument(this.file, started, this.takesBase);
 
@@ -60,7 +56,6 @@ export class FakeDocument {
     return next;
   }
 
-  /** The document that `first`, which began as kept text, is again in the server after a crash. */
   static crashed(first: FakeDocument, kept: string, started: string): FakeDocument {
     const next = new FakeDocument(first.file, started, first.takesBase);
 

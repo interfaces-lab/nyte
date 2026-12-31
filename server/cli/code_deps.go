@@ -18,8 +18,6 @@ go command, which reach the network: the module proxy, and for
 vulnerabilities the vulnerability database. The TypeScript servers answer
 unavailable.`
 
-// manifest is the params that say which project's manifest a command is
-// about: the path given, when one is.
 func (s codeScope) manifest(args []string) (map[string]any, error) {
 	if len(args) == 0 {
 		return map[string]any{}, nil
@@ -71,9 +69,6 @@ func (e *env) depsCommand() *cobra.Command {
 	return cmd
 }
 
-// dependencies reads what code.deps answered into rows of the kinds that
-// were asked for, and says how they print: each at its place, with what it
-// is after it.
 func (s codeScope) dependencies(r *codeResult, upgrades, vulnerabilities bool) (codeQuestion, error) {
 	var listed struct {
 		Manifest string `json:"manifest"`
@@ -103,8 +98,6 @@ func (s codeScope) dependencies(r *codeResult, upgrades, vulnerabilities bool) (
 		r.rows = append(r.rows, u.codeRow)
 	}
 	for _, v := range listed.Vulnerabilities {
-		// One that is called is at the call. Any other is in the manifest,
-		// which names the module it is in.
 		row := codeRow{Path: listed.Manifest}
 		fixed, reach := "no version fixes it", "required and not imported"
 		if v.Fixed != "" {

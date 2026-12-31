@@ -31,9 +31,6 @@ type removed struct {
 	Removed []string `json:"removed"`
 }
 
-// spinning is a Go module whose time is in one function and whose memory is
-// allocated in another, with a benchmark of each and a test that is over at
-// once. Beside it are two folders that each hold tests.
 var spinning = map[string]string{
 	"go.mod":           "module example.com/spin\n\ngo 1.24\n",
 	"spin.go":          "package spin\n\n//go:noinline\nfunc Spin(n int) int {\n\ttotal := 0\n\tfor i := range n {\n\t\ttotal += i % 7\n\t}\n\treturn total\n}\n\n//go:noinline\nfunc Words(n int) [][]byte {\n\twords := make([][]byte, 0, n)\n\tfor range n {\n\t\twords = append(words, make([]byte, 4096))\n\t}\n\treturn words\n}\n",
@@ -52,11 +49,6 @@ func named(functions []tests.Function, name string) *tests.Function {
 	return nil
 }
 
-// What a capture samples depends on how much of a processor the benchmark
-// got: on a loaded machine a second of it is under 50 samples, and the answer
-// is then partial without rows, as it says. So this holds a capture to what
-// holds either way, and the next test reads a profile that is always the
-// same.
 func TestACaptureRunsTheBenchmarkAloneSavesItsProfileAndAnswersFromWhatWasSaved(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, spinning)
@@ -71,7 +63,6 @@ func TestACaptureRunsTheBenchmarkAloneSavesItsProfileAndAnswersFromWhatWasSaved(
 		t.Errorf("the capture answered %+v, want go named as what ran", got.Answer)
 	}
 	if few := fmt.Sprintf(". (the profile was measured from %d sample", got.Measure.Samples); got.Measure.Samples < 50 {
-		// The documented answer of a profile too thin to list rows from.
 		if why := unchecked(got.Answer); got.Answer.State != code.Partial || len(got.Functions) != 0 || len(why) != 1 || !strings.HasPrefix(why[0], few) || !strings.Contains(why[0], "under 50 can't say where it went") {
 			t.Errorf("a capture of %d samples answered %+v with %d rows; want partial, no rows, and how few samples there are", got.Measure.Samples, got.Answer, len(got.Functions))
 		}
@@ -96,8 +87,6 @@ func TestACaptureRunsTheBenchmarkAloneSavesItsProfileAndAnswersFromWhatWasSaved(
 		t.Errorf("go test left %v in the package's folder", left)
 	}
 
-	// The saved profile answers what the capture answered, and the same
-	// bytes each time.
 	first := owner.Call("profile.top", params{"folder": dir, "id": c.ID})
 	again := owner.Call("profile.top", params{"folder": dir, "id": c.ID})
 	if a, b := string(first.JSON().Raw("")), string(again.JSON().Raw("")); a != b {
@@ -133,8 +122,6 @@ func TestACaptureOfANameNothingHasSaysThatNothingRan(t *testing.T) {
 	}
 }
 
-// The numbers are those go tool pprof prints for the same profile with
-// -top, -peek and -list.
 func TestASavedProfileListsItsHotFunctionFirstWithWhatCallsItAndItsLines(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, pproftest.Sources)
@@ -190,7 +177,6 @@ func TestASavedProfileListsItsHotFunctionFirstWithWhatCallsItAndItsLines(t *test
 		Functions []tests.Source `json:"functions"`
 		Answer    code.Answer    `json:"answer"`
 	}
-	// A pattern names the functions it matches in part.
 	lines := owner.Call("profile.lines", params{"folder": dir, "id": id, "function": `spin\.Sp.n$`}).Decode[listed]("")
 	if len(lines.Functions) != 1 || lines.Answer.State != code.Complete {
 		t.Fatalf("the lines of Spin are %+v, %+v; want one function, complete", lines.Functions, lines.Answer)
@@ -199,7 +185,6 @@ func TestASavedProfileListsItsHotFunctionFirstWithWhatCallsItAndItsLines(t *test
 		t.Errorf("Spin's lines are %+v, want %+v: its flat on the lines of its loop, each with its text", lines.Functions[0].Lines, want)
 	}
 
-	// The file is read as it is now, which the answer says when it changed.
 	if err := os.WriteFile(filepath.Join(dir, "spin.go"), []byte("// moved down a line\n"+pproftest.Sources["spin.go"]), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -253,15 +238,12 @@ func TestAProfileOfTooFewSamplesAnswersPartialWithoutRowsAndSaysTheRunFailed(t *
 	if ran := got.Profile.Ran; ran.Failed != 1 || ran.Counts != (tests.Counts{Failed: 1}) || ran.Exit != 1 {
 		t.Errorf("what ran is %+v, want the one test, failed, and the profile kept all the same", ran)
 	}
-	// The rows are there for whoever asks for them all.
 	all := owner.Call("profile.top", params{"folder": dir, "id": got.Profile.ID, "all": true}).Decode[topped]("")
 	if all.Answer.State != code.Partial || len(all.Functions) != all.Of {
 		t.Errorf("with all, the thin profile answered %+v with %d of %d rows; want every row, still partial", all.Answer, len(all.Functions), all.Of)
 	}
 }
 
-// scripted is a package in pkg whose tests a declared runner runs: a script
-// that writes a report, a profile of 90 samples and the coverage of a.js.
 func scripted(t *testing.T, script, report, cover, profile string) (dir string, owner *nytetest.Client) {
 	t.Helper()
 	costs, err := filepath.Abs("testdata/node.cpuprofile")
@@ -307,7 +289,6 @@ func TestTheFilesARowNamesAreFoundWhereItsCommandRan(t *testing.T) {
 		t.Errorf("a capture with a sample its profile lacks is refused with %v, want it to name the profile it saved", refused)
 	}
 
-	// A report that was there before the command ran is another run's.
 	if err := os.Chtimes(filepath.Join(dir, "pkg", "report.xml"), time.Time{}, time.Now().Add(-time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -379,16 +360,12 @@ func TestAProfileIsOfOnePackageAndOfARunnerThatCapturesOne(t *testing.T) {
 	owner.Call("profile.capture", params{"folder": dir, "path": "gone"}).AssertCode(api.CodeNotFound)
 	owner.Call("profile.capture", params{"folder": dir, "path": "go", "benchtime": 3}).AssertCode(api.CodeBadRequest)
 
-	// A folder with no test of its own stands for the one under it that has
-	// some.
 	one := owner.Call("profile.capture", params{"folder": dir, "path": "go/deep/a", "all": true}).Decode[topped]("")
 	if one.Profile == nil || one.Profile.Paths != "./deep/a" || one.Profile.Folder != "go" || one.Profile.Ran.Counts != (tests.Counts{Passed: 1}) {
 		t.Errorf("the folder go/deep/a was profiled as %+v, want go test ./deep/a in go, with its one test", one.Profile)
 	}
 }
 
-// It isn't parallel: the server finds another go on the PATH that t.Setenv
-// sets, one that writes a profile at once.
 func TestTheServerKeepsTwentyProfilesAndACaptureSaysWhichItEvicted(t *testing.T) {
 	profile, err := filepath.Abs("testdata/go-cpu.pprof")
 	if err != nil {
@@ -420,7 +397,6 @@ func TestTheServerKeepsTwentyProfilesAndACaptureSaysWhichItEvicted(t *testing.T)
 			t.Fatalf("capture %d answered %+v", i, got.Answer)
 		}
 		ids = append(ids, got.Profile.ID)
-		// The twenty-first puts the first out, and the next the second.
 		var want []string
 		if i >= 20 {
 			want = []string{ids[i-20]}
@@ -449,8 +425,6 @@ func TestTheServerKeepsTwentyProfilesAndACaptureSaysWhichItEvicted(t *testing.T)
 	}
 	owner.Call("profile.top", params{"folder": dir, "id": ids[0]}).AssertCode(api.CodeNotFound)
 
-	// An answer from a saved profile runs nothing: go ran once for each
-	// capture, and no more for these.
 	owner.Call("profile.top", params{"folder": dir, "id": ids[21]}).AssertOK()
 	owner.Call("profile.peek", params{"folder": dir, "id": ids[21], "function": "example.com/hot.Sum"}).AssertOK()
 	owner.Call("profile.lines", params{"folder": dir, "id": ids[21], "function": "example.com/hot.Sum"}).AssertOK()
@@ -458,7 +432,6 @@ func TestTheServerKeepsTwentyProfilesAndACaptureSaysWhichItEvicted(t *testing.T)
 		t.Errorf("go ran %d times (%v), want once for each of the 22 captures", strings.Count(string(runs), "\n"), err)
 	}
 
-	// A file git tracks that has changes is said with the commit.
 	repo.Write("go.mod", "module example.com/kept\n\ngo 1.25\n")
 	dirty := owner.Call("profile.capture", params{"folder": dir}).Decode[topped]("")
 	if !regexp.MustCompile(`^[0-9a-f]{10}-dirty$`).MatchString(dirty.Profile.Tree) {

@@ -26,7 +26,6 @@ func kindName(kind int) string {
 	return kinds[kind-1]
 }
 
-// parts splits provider symbol names (e.g. (*T).M, T::M) into identifier segments.
 func parts(name string) []string {
 	var (
 		found []string
@@ -105,7 +104,6 @@ func occurrences(lines []string, name string) []position {
 
 func wordAt(line string, character int) string {
 	at := byteOffset(line, character)
-	// A private name in JavaScript begins with a #.
 	if strings.HasPrefix(line[at:], "#") {
 		at++
 	}
@@ -130,8 +128,6 @@ func wordAt(line string, character int) string {
 	return line[start:end]
 }
 
-// byteOffset returns the byte index of UTF-16 column character in line, or
-// len(line) when character lies past the end.
 func byteOffset(line string, character int) int {
 	seen := 0
 	for i, r := range line {

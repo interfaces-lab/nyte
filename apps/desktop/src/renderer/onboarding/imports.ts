@@ -111,10 +111,7 @@ export function sessionKey({ provider, id }: Pick<ImportsSession, "provider" | "
   return `${provider} ${id}`;
 }
 
-/**
- * Brings the sessions in ten at a time, so `onStep` can say how far it is. A batch lost with the
- * connection is sent again once the server is back. Answers with the sessions that are left.
- */
+/** Brings the sessions in ten at a time, and answers with the sessions that are left. */
 export async function bringIn(
   connection: Connection,
   sessions: readonly ImportsSession[],

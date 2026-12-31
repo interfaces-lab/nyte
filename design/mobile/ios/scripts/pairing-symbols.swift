@@ -1,11 +1,6 @@
-// Renders the SF Symbols the pairing, launch and system boards use to
-// icons/sf/pairing-*.png at 3x. SF Symbols are licensed for Apple-platform UI
-// and mockups, not for redistribution, so the PNGs stay out of git. Run from
-// design/mobile/ios:
-//   swift scripts/pairing-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
-/// `level` is the symbol's variable value, for the spinner's fading spokes.
 struct Symbol {
     let file: String
     let name: String
@@ -21,23 +16,16 @@ let accent = "3884D2"
 let white = "FFFFFF"
 
 let symbols = [
-    // Pairing scanner, always dark.
     Symbol(file: "xmark-white", name: "xmark", points: 17, weight: .semibold, color: white),
     Symbol(file: "clipboard-white", name: "doc.on.clipboard", points: 17, weight: .semibold, color: white),
-    // Pair with host and Host link: the system's progress view.
     Symbol(file: "spinner", name: "progress.indicator", points: 20, weight: .regular, color: secondary, level: 0.6),
-    // Saved connections unavailable, as `Unavailable` draws its symbol.
     Symbol(file: "unavailable-alert", name: "exclamationmark.circle", points: 48, weight: .regular, color: secondary),
-    // Tailscale sign-in: the web sheet's address field.
     Symbol(file: "web-lock", name: "lock.fill", points: 11, weight: .medium, color: secondary),
     Symbol(file: "web-reload", name: "arrow.clockwise", points: 15, weight: .medium, color: label),
-    // Live Activity and Dynamic Island: a chat needs you.
     Symbol(file: "hand-accent", name: "hand.raised.fill", points: 16, weight: .regular, color: accent),
-    // The Lock Screen iOS draws around the Live Activity.
     Symbol(file: "lock-white", name: "lock.fill", points: 17, weight: .semibold, color: white),
     Symbol(file: "flashlight-white", name: "flashlight.off.fill", points: 20, weight: .regular, color: white),
     Symbol(file: "camera-white", name: "camera.fill", points: 20, weight: .regular, color: white),
-    // App Shortcuts: the symbols `NyteShortcuts` names, on tiles.
     Symbol(file: "tile-open-chat", name: "bubble.left.and.bubble.right", points: 15, weight: .medium, color: white),
     Symbol(file: "tile-active-agents", name: "bolt.horizontal", points: 15, weight: .medium, color: white),
 ]

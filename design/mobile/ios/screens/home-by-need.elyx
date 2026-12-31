@@ -12,7 +12,6 @@ import "icons/sf/bar-filter-on.png" as filterOnGlyph
 import "icons/sf/home-empty-eye.png" as eyeGlyph
 import "icons/sf/transcript-pill-needs-you.png" as pillGlyph
 
-// Redesign of Home with the eye on: every folder in one list, ordered by need.
 needRow = frame : grouped.groupedRow {
   left: -900px,
   top: 0px,

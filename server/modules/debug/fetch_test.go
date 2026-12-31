@@ -23,8 +23,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/debug"
 )
 
-// packed is a gzipped tar of the files, in the order of their names. A text
-// that begins with -> is a link.
 func packed(files map[string]string) []byte {
 	var out bytes.Buffer
 	zipped := gzip.NewWriter(&out)
@@ -44,8 +42,6 @@ func packed(files map[string]string) []byte {
 	return out.Bytes()
 }
 
-// downloads counts what each path of the fake release was asked for, by every
-// test of this process: one that counts has a build no other test fetches.
 var downloads sync.Map
 
 func asked(path string) int64 {
@@ -53,8 +49,6 @@ func asked(path string) int64 {
 	return count.(*atomic.Int64).Load()
 }
 
-// fetchedRows are rows whose build a server of this process has. The build
-// is a script that starts the fake.
 func fetchedRows(self string) ([]debug.Adapter, *httptest.Server) {
 	good := packed(map[string]string{"kit/start.sh": "exec '" + self + "' \"$@\"\n", "kit/lib/a.txt": "a"})
 	climbs, links := packed(map[string]string{"../out.txt": "x"}), packed(map[string]string{"kit/a": "->/etc/passwd"})
@@ -95,7 +89,6 @@ type installed struct {
 	Answer   code.Answer `json:"answer"`
 }
 
-// builds are the folders of the builds a server has, and what it left.
 func builds(t *testing.T, app *nytetest.App) []string {
 	t.Helper()
 	held, _ := os.ReadDir(filepath.Join(app.Home(), "server", "adapters"))
@@ -135,7 +128,6 @@ func TestAnAdapterIsFetchedOnlyWhenToldToAndThenDebugs(t *testing.T) {
 	differ(t, "the stop under it", place(at.Session.Stop), "cart.good:6 in add on breakpoint")
 	gone(t, local(t, at.Session.Stop, "adapter"))
 
-	// It is there after the server starts again.
 	app.Restart()
 	differ(t, "the stop after a restart", place(launch().Session.Stop), "cart.good:6 in add on breakpoint")
 }
@@ -228,7 +220,6 @@ func TestAFetchedAdapterIsRemovedUnlessASessionRunsUnderIt(t *testing.T) {
 	}
 	differ(t, "the builds left", builds(t, app), []string{})
 
-	// A folder that can't be written leaves nothing, and says why.
 	if err := os.Chmod(filepath.Join(app.Home(), "server", "adapters"), 0o500); err != nil {
 		t.Fatal(err)
 	}

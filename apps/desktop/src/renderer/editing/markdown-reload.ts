@@ -16,11 +16,7 @@ function detached(node: ProseMirrorNode): ProseMirrorNode {
   return node.type.create(attrs, children, node.marks);
 }
 
-/**
- * Turns the document into `next` by replacing only what differs, so the caret stays in its text and
- * the undo history holds. Where a block came from in the source is no difference: that moves with
- * every line added above it.
- */
+/** Turns the document into `next` by replacing only what differs, so the caret and the undo history hold. */
 export function reloadTransaction(state: EditorState, next: ProseMirrorNode): Transaction {
   const was = detached(state.doc);
   const now = detached(next);

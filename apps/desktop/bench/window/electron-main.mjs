@@ -201,7 +201,6 @@ function serveControl() {
 }
 
 serveControl();
-// WARNING: without this, the app outlives a benchmark that is killed.
 process.stdin.on("end", () => app.exit(1)).resume();
 
 await import(resolve(import.meta.dirname, "../../out/main/index.js"));

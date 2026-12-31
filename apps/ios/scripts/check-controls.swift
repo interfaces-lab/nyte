@@ -1,5 +1,3 @@
-// Measures the controls on a booted simulator's screen, from its accessibility tree and a screenshot.
-// Fails when a control's ink is under 3:1, its accent fill isn't drawn, or its glyph is the wrong size or off centre.
 import AppKit
 
 struct Control {
@@ -103,7 +101,6 @@ for control in controls where named.isEmpty || named.contains(control.label) {
   }
   func radius(_ index: Int) -> Double { hypot(Double(index % side - side / 2), Double(index / side - side / 2)) / scale }
   let inner = pixels.indices.filter { radius($0) < sample / 2 - 0.5 }
-  // The ring around the glyph is the fill.
   let ring = inner.filter { radius($0) > sample / 2 - 1.5 }.map { pixels[$0] }.sorted { luminance($0) < luminance($1) }
   let fill = ring[ring.count / 2]
   let ink = inner.map { pixels[$0] }.max { contrast($0, fill) < contrast($1, fill) }!

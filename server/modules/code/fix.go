@@ -31,7 +31,6 @@ type (
 	}
 )
 
-// gopls only produces analyzer fixes after diagnosing files explicitly.
 func (q *query) settled(server *language.Server, files []string) error {
 	row := server.Operation("settle")
 	if row.Command == "" || !commands.offeredBy(server) {
@@ -89,7 +88,6 @@ func (q *query) findingsAt(server *language.Server, file string, at position, co
 		}
 		named := item.codeString()
 		from, here, to := place{at: item.Range.Start}, place{at: at}, place{at: item.Range.End}
-		// Match by code or by source (gopls names analyzers as source with a shared code).
 		if code != "" && named != code && item.Source != code || comparePlaces(from, here) > 0 || comparePlaces(here, to) > 0 {
 			continue
 		}
@@ -129,9 +127,6 @@ func (q *query) whole(server *language.Server, file string) (span, error) {
 	return span{End: position{Line: len(lines) - 1, Character: units(lines[len(lines)-1])}}, nil
 }
 
-// able: the provider offers it; fits: it does it for this file; ready: called
-// once per provider with its shown files; each: the edit for one file, nil when
-// the file is as it should be, or why it was skipped.
 type sweep struct {
 	name  string
 	able  func(*language.Server) bool
@@ -176,20 +171,20 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		toRoute = append(toRoute, file)
 	}
 	asks, unread, unserved, err := q.route(toRoute, routePolicy{
-		supports: func(server *language.Server) *Answer {
+		unsupported: func(server *language.Server) *Answer {
 			if !s.able(server) {
 				return new(q.unoffered(server, s.name))
 			}
 			return nil
 		},
-		skipFile: func(server *language.Server, file string) (string, bool) {
+		skipFile: func(server *language.Server, file string) (skipping, string) {
 			if s.fits != nil && !s.fits(server, file) {
 				if given[file] {
-					return fmt.Sprintf("%s has no %s for a file of this kind", server.Name(), s.name), true
+					return skippedNamed, fmt.Sprintf("%s has no %s for a file of this kind", server.Name(), s.name)
 				}
-				return "", true
+				return skippedQuietly, ""
 			}
-			return "", false
+			return notSkipped, ""
 		},
 		limit:        limit,
 		limitVerb:    "takes up",
@@ -254,7 +249,6 @@ func (q *query) across(paths []string, wanted planParams, s sweep) (changed, err
 		result.Answer = q.answer("", "no file")
 		return result, nil
 	}
-	// Any serving handle can plan and apply the combined edit to files and documents.
 	server, provider := asks[0].server, asks[0].server.Name()
 	if len(byServer) > 1 {
 		provider = ""
@@ -276,8 +270,6 @@ func (c *Code) fix(ctx context.Context, _ api.Owner, p fixParams) (changed, erro
 		if p.Code != "" || p.Kind != "" || p.Title != "" {
 			return changed{}, &api.Error{Code: api.CodeBadRequest, Message: "code, kind and title choose among the fixes for one finding; give its line and column, or leave them out to fix all in the path"}
 		}
-		// Everything a provider fixes in one go is one action for a file,
-		// which it is asked for with all it finds there.
 		var paths []string
 		if p.Path != "" {
 			paths = []string{p.Path}

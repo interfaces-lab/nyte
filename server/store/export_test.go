@@ -181,8 +181,7 @@ func (a afterQuery) QueryContext(ctx context.Context, query string, args ...any)
 	return rows, err
 }
 
-// AfterQuery runs do each time the store itself, outside a snapshot, has begun
-// to read rows and not yet used them.
+// AfterQuery runs do each time the store itself, outside a snapshot, has begun to read rows.
 func (s *Store) AfterQuery(do func()) { s.read = db.New(afterQuery{s.readStmts, do}) }
 
 func (s *Store) OutlinesHeld(chat id.Chat) (ofChat, total int) {

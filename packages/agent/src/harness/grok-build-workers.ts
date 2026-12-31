@@ -108,11 +108,7 @@ interface Spawned {
 
 const EXIT_GRACE_MS = 3000;
 
-/**
- * Starts the worker on demand and shares it: each process carries the SDK's whole runtime, so the
- * sessions and sign-ins that use one copy of the SDK use one process. A newer copy gets a process
- * of its own, and the old one ends with its last lease.
- */
+/** Starts the worker on demand and shares one process among the sessions and sign-ins that use the same copy of the SDK. */
 export function grokWorkers(stateFolder: string) {
   let shared: Shared | undefined;
 

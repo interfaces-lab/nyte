@@ -11,10 +11,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// An editor marks a file's text with what language.diagnostics sends as the
-// owner types, and lists the problems of its open files from code.check. The
-// two say the same of a file: the same findings, which the check has in the
-// order of their places.
+// An editor's open-file problems from language.diagnostics and code.check say the same of a file.
 func TestWhatAnEditorFollowsForAFileIsWhatACheckOfTheFileFinds(t *testing.T) {
 	t.Parallel()
 	for _, provider := range []struct {
@@ -51,7 +48,6 @@ func TestWhatAnEditorFollowsForAFileIsWhatACheckOfTheFileFinds(t *testing.T) {
 			}
 			stream := owner.Watch("language.diagnostics", params{"folder": dir, "path": provider.path})
 			live := stream.Next().Decode[followed]("")
-			// A server that publishes is heard a moment after the file is opened.
 			for len(live.Diagnostics) == 0 {
 				live = stream.Next().Decode[followed]("")
 			}

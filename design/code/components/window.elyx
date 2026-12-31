@@ -6,7 +6,6 @@ import "components/source.tsx" as source
 import "tokens/sample.elyx" as sample
 
 // Nyte Code on a Go file, as in the Tests and Debug screenshots: 1160 by 728, with the sidebar closed.
-// The shipped boards only have a TypeScript project, and TypeScript offers none of what these screens draw.
 export goWindow = frame {
   left: 0px,
   top: 0px,

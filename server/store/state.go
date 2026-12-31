@@ -187,9 +187,6 @@ func RemoveDeleted(ctx context.Context, tx *Tx, chats []id.Chat) error {
 	})
 }
 
-// wholeRuns moves the cutoff back to the first message of every run whose input
-// is past it. The input is the last of the messages that started the run, and
-// one left behind would name a run that is gone, which fails the commit.
 func wholeRuns(ctx context.Context, tx *Tx, chat id.Chat, cutoff int64) (int64, error) {
 	for {
 		first, err := tx.write.FirstOfRunsFrom(ctx, db.FirstOfRunsFromParams{Chat: chat, Cutoff: cutoff})

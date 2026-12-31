@@ -8,7 +8,6 @@ import type { Context } from "./bench-driver.ts";
 /** What the agent's browser got wrong, and what ten controls cost one by one and in one call. */
 export interface BrowserReport {
   readonly checks: number;
-  /** Each check that failed, with what the browser said. */
   readonly failures: readonly string[];
   readonly tenCallsMs: number;
   readonly tenStepsMs: number;

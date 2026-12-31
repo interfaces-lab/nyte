@@ -1,12 +1,4 @@
-// Package pproftest has a CPU profile that go test captured of a benchmark,
-// for tests of what reads a saved profile: what a capture gives depends on
-// how much of a processor the benchmark got, and this does not.
-//
-// The profile is of BenchmarkSpin in the module Sources holds, run for a
-// second: 109 samples, 1.09 s of cpu, 1.03 s of it flat in Spin and 1.08 s
-// under it, 940 ms of that on line 7 of spin.go and 90 ms on line 6. It was
-// captured with -trimpath, so it names the module's files by the module's
-// path, and Save writes them as files of the folder a test has them in.
+// Package pproftest has a CPU profile that go test captured of a benchmark, for tests of what reads a saved profile.
 package pproftest
 
 import (
@@ -25,7 +17,6 @@ import (
 // ID is the ID Save gives the capture.
 const ID = "5b1a7e57"
 
-// module is the path the profile names the module's files under.
 const module = "example.com/spin/"
 
 //go:embed spin.pprof
@@ -38,9 +29,7 @@ var Sources = map[string]string{
 	"spin_test.go": "package spin\n\nimport \"testing\"\n\nfunc TestSpin(t *testing.T) {\n\tif Spin(8) != 21 {\n\t\tt.Fatal(Spin(8))\n\t}\n}\n\nfunc BenchmarkSpin(b *testing.B) {\n\tfor range b.N {\n\t\tSpin(1_000_000)\n\t}\n}\n",
 }
 
-// Save saves the profile in a server's folder of profiles as one captured
-// just now of the module in dir, which holds Sources, by go test . -bench
-// Spin there.
+// Save saves the profile in a server's folder of profiles as one captured just now of the module in dir.
 func Save(tb testing.TB, profiles, dir string) {
 	tb.Helper()
 	read, err := gzip.NewReader(bytes.NewReader(profile))
@@ -83,9 +72,6 @@ func Save(tb testing.TB, profiles, dir string) {
 	}
 }
 
-// renamed is a profile, as pprof writes one before it is compressed, with
-// each string of its table that begins with from beginning with to. The
-// table is field 6 of the message, and every field is copied as it is read.
 func renamed(profile []byte, from, to string) []byte {
 	var out []byte
 	for len(profile) > 0 {

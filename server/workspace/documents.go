@@ -132,19 +132,6 @@ type revised struct {
 
 var documentIDs atomic.Uint64
 
-// A document's base is the text of the file its unsaved text was made from,
-// and made names that text. The file itself may hold another by now.
-//
-// name is the id that clients know it by. An id names one text: a call that
-// changes something works on that text and its file, or is refused. So when a
-// file moves, the id and the text go along together, or both stay.
-//
-// where is the path files.move took the file to. A document with nothing
-// unsaved is left at key, only to tell its followers, and whoever goes along
-// reads it again at where. Nothing else finds one that was left.
-//
-// Whoever takes several locks takes w.writing first, then w.mu, then mu. Two
-// documents' locks are taken together only with w.mu held.
 type document struct {
 	id    uint64
 	key   string
@@ -160,14 +147,10 @@ type document struct {
 	seen               fs.FileInfo
 	woken              chan struct{}
 	restored           []string
-	// store is the file that still has the text as the last stop left it, and
-	// began names that text, which this one began as.
-	store, began string
-	// typed is when a client last changed the text.
-	typed time.Time
+	store, began       string
+	typed              time.Time
 }
 
-// place is a document's file as the folder of a call reaches it.
 type place struct {
 	tree *tree
 	root *os.Root
@@ -238,8 +221,6 @@ func (w *Workspace) release(doc *document) {
 	doc.mu.Unlock()
 }
 
-// forget lets go of a document that nobody follows and that has nothing
-// unsaved. The caller holds w.mu and doc.mu.
 func (w *Workspace) forget(doc *document) {
 	doc.letGo()
 	if w.documents[doc.key] == doc {
@@ -254,12 +235,8 @@ func movedAway(path, to string) error {
 	return &api.Error{Code: api.CodeNotFound, Message: path + " was moved to " + to}
 }
 
-// left says whether the file moved on without the document. The caller holds
-// w.mu or d.mu.
 func (d *document) left() bool { return d.where != d.key }
 
-// refuses says why a call that asks for path and id can't change the document.
-// The caller holds d.mu.
 func (d *document) refuses(path, id string) error {
 	if d.left() {
 		return movedAway(path, d.where)
@@ -270,7 +247,6 @@ func (d *document) refuses(path, id string) error {
 	return nil
 }
 
-// name is the id of the document of a file. The caller holds w.mu.
 func (w *Workspace) name(file string) string {
 	if w.names[file] == "" {
 		w.names[file] = rand.Text()
@@ -278,10 +254,6 @@ func (w *Workspace) name(file string) string {
 	return w.names[file]
 }
 
-// whereabouts is the path in folder of the file that path named, which files.move
-// may have taken elsewhere since. id tells which file that was. With one that
-// names nothing any more it is the file there now, if any, whose own id then
-// tells. It is refused when that is outside folder.
 func (w *Workspace) whereabouts(folder, path, id string) (string, error) {
 	folder, err := absFolder(folder)
 	if err != nil {
@@ -311,9 +283,6 @@ func (w *Workspace) whereabouts(folder, path, id string) (string, error) {
 	return "", movedAway(path, to)
 }
 
-// isBack says whether another file is at a path that files.move took one from.
-// Where names that differ by case alone are one name, the moved file itself can
-// still be found there.
 func isBack(was, now string) bool {
 	there, err := os.Lstat(was)
 	if err != nil {
@@ -323,8 +292,6 @@ func isBack(was, now string) bool {
 	return err != nil || !os.SameFile(there, moved) || hardLinks(there, was, now)
 }
 
-// spelled is the path at which a file is open as a document, which can differ
-// from file by case alone where that names the same file. The caller holds w.mu.
 func (w *Workspace) spelled(file string) string {
 	if w.documents[file] != nil {
 		return file
@@ -412,7 +379,6 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p documentPar
 	folder, held, letGo := at.tree.root, Opened{Path: filepath.Clean(p.Path)}, func() {}
 	defer func() { letGo() }()
 	for {
-		// The folder is opened anew for each look, since it can go and come back.
 		var disk <-chan struct{}
 		var back <-chan time.Time
 		t, root, release, err := w.opened(folder)
@@ -449,8 +415,6 @@ func (w *Workspace) openDocument(ctx context.Context, _ api.Owner, p documentPar
 	}
 }
 
-// look takes in what the document's file holds now. root is folder, or nil when
-// that is gone.
 func (d *document) look(folder string, root *os.Root) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -539,10 +503,7 @@ func (w *Workspace) saveDocument(ctx context.Context, _ api.Owner, p saveParams)
 	})
 }
 
-// Rewrite has change work out a document's text and its file's anew from what
-// they are at version, and writes both. The file goes to the Trash when both
-// are nil. Nothing is written when something else changed either, or when id
-// names the document of another file than the one at path.
+// Rewrite has change work out a document's text and its file's anew from what they are at version, and writes both.
 func (w *Workspace) Rewrite(ctx context.Context, folder, path, id string, version int, change func(text, file string) (newText, newFile *string, err error)) error {
 	_, err := w.holding(ctx, folder, path, id, func(doc *document, at place) (wrote, error) {
 		if at.path != filepath.Clean(path) {
@@ -571,7 +532,6 @@ func (w *Workspace) Rewrite(ctx context.Context, folder, path, id string, versio
 	return err
 }
 
-// holding has write change a document and its file with nothing else changing either.
 func (w *Workspace) holding(ctx context.Context, folder, path, id string, write func(doc *document, at place) (wrote, error)) (wrote, error) {
 	changed, err := w.startChange()
 	if err != nil {
@@ -721,8 +681,6 @@ func (d *document) apply(edits []Edit, origin string) error {
 	return nil
 }
 
-// replacing returns the edit that turns text into next, of only the lines from
-// the first that differs to the last, or none when they are the same.
 func replacing(text, next string) []Edit {
 	if text == next {
 		return nil
@@ -771,8 +729,6 @@ func splice(name, text string, edits []Edit) (string, []Edit, error) {
 	return text, applied, nil
 }
 
-// since is what a follower that holds held has to be told, and what it holds
-// after that. It names the file by its path in folder.
 func (d *document) since(held Opened, folder string) ([]Opened, Opened, <-chan struct{}) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -864,9 +820,7 @@ func (d *document) wake() {
 	d.woken = make(chan struct{})
 }
 
-// Documents has every document under a folder, by its path in it, with when a
-// client last changed its text: never, when it holds what the disk last gave
-// it. The channel is closed when one opens or closes.
+// Documents has every document under a folder, by its path in it, with when a client last changed its text.
 func (w *Workspace) Documents(folder string) (map[string]time.Time, <-chan struct{}) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -903,10 +857,6 @@ func (w *Workspace) Open(folder string) []string {
 	return open
 }
 
-// moved has the document of a file that moved, or of each file in a folder that
-// did, go along with it: its id, its unsaved text, and whoever follows it. At a
-// path that has unsaved text of its own, as of a file that was deleted, that
-// text and its id stay, and so does the document of the file that came there.
 func (w *Workspace) moved(from, to string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -972,7 +922,6 @@ func (w *Workspace) moved(from, to string) {
 		doc.name = w.name(file)
 		doc.wake()
 		doc.mu.Unlock()
-		// The text goes with the id, so it isn't left for the next look.
 		root, err := os.OpenRoot(doc.tree.root)
 		if err != nil {
 			continue
@@ -992,8 +941,6 @@ func within(folder, file string) (string, bool) {
 	return inside, err == nil && filepath.IsLocal(inside)
 }
 
-// take has a document go along with its file to where, which has no other
-// unsaved text. The caller holds w.mu and doc.mu.
 func (w *Workspace) take(doc *document, where string) {
 	w.went[doc.key] = where
 	doc.where = where
@@ -1012,8 +959,6 @@ func (w *Workspace) take(doc *document, where string) {
 	doc.wake()
 }
 
-// receive takes over the unsaved text of a document whose file came to this
-// one's path. It fits here, since it did there.
 func (d *document) receive(from *document) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

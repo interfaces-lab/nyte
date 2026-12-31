@@ -14,9 +14,7 @@ interface UpdateDependencies {
   updater: Pick<AppUpdater, "checkForUpdates" | "downloadUpdate">;
   currentVersion: string;
   activity: () => Promise<ServerActivity>;
-  /** Resolves once the next quit can install the downloaded update. */
   prepare: () => Promise<void>;
-  /** Quits, installs and opens Nyte again. Returns false when Nyte stays open or the owner quits it. */
   restart: () => boolean | Promise<boolean>;
   publish: (state: UpdateState) => void;
   message: (options: MessageBoxOptions) => Promise<{ readonly response: number }>;

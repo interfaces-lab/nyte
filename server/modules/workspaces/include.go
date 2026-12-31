@@ -8,9 +8,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// Include adds each folder, which must be there, to the workspaces, as
-// workspaces.add adds it, unless a workspace has it or a folder above it. Any
-// past the most workspaces the server keeps is left out.
+// Include adds each existing folder to the workspaces as workspaces.add does, up to the most the server keeps.
 func (w *Workspaces) Include(ctx context.Context, folders []string) error {
 	mains := make([]string, 0, len(folders))
 	for _, folder := range folders {

@@ -5,11 +5,7 @@ const execute = promisify(execFile);
 
 const LIMIT_MS = 30_000;
 
-/**
- * What macOS's `footprint` prints of a process, or null when it fails. It throws when `footprint`
- * doesn't answer: with Developer mode off, macOS holds it until the owner types a password into a
- * dialog, and the benchmark holds the machine's locks for as long.
- */
+/** What macOS's `footprint` prints of a process, or null when it fails; it throws when `footprint` doesn't answer. */
 export async function askFootprint(
   pid: number,
   flags: readonly string[] = [],

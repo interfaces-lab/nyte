@@ -20,20 +20,16 @@ import (
 	"time"
 )
 
-// Neutral is the folder that names no program, to start one in that isn't about
-// a folder.
+// Neutral is the folder that names no program.
 const Neutral = "/"
 
 const (
 	askWithin = 10 * time.Second
-	// answered is how long the program behind a shim is taken for the same.
-	answered = time.Minute
+	answered  = time.Minute
 )
 
-// runsManager is a shim that is a script, with the manager it runs.
 var runsManager = regexp.MustCompile(`(?m)^\s*exec "?((?:\S*/)?(?:asdf|mise|nodenv|pyenv|rbenv))"? (?:exec|x) `)
 
-// throughEnv is the first line of a script that has env find its interpreter.
 var throughEnv = regexp.MustCompile(`^#![ \t]*/usr/bin/env[ \t]+(?:-S[ \t]+)?(\S.*)`)
 
 type behind struct {
@@ -46,16 +42,12 @@ var asked struct {
 	known map[string]behind
 }
 
-// Find is the program of a name that the PATH leads to, outside of the folders
-// given and never a shim. A shim whose manager isn't known is passed over, as
-// what it would run can't be told.
+// Find is the program of a name that the PATH leads to, outside of the folders given and never a shim.
 func Find(ctx context.Context, name string, folders ...string) (string, error) {
 	return findIn(ctx, filepath.SplitList(os.Getenv("PATH")), name, folders)
 }
 
-// Command is how to start the program of a name in a folder that mustn't choose
-// what runs: the one that Find has, looked for in dirs, with the interpreter of
-// a script before it. env would find that one by a shim on the PATH.
+// Command is how to start the program of a name in a folder that mustn't choose what runs.
 func Command(ctx context.Context, dirs []string, name string, folders ...string) ([]string, error) {
 	program, err := findIn(ctx, dirs, name, folders)
 	if err != nil {
@@ -77,7 +69,6 @@ func Command(ctx context.Context, dirs []string, name string, folders ...string)
 	if strings.HasPrefix(with[0], "-") || strings.Contains(with[0], "=") {
 		return nil, &exec.Error{Name: name, Err: exec.ErrNotFound}
 	}
-	// A package manager keeps the interpreter it installed a script for beside it.
 	interpreter, err := findIn(ctx, append([]string{filepath.Dir(program), filepath.Dir(leads)}, dirs...), with[0], folders)
 	if err != nil {
 		return nil, err
@@ -118,8 +109,6 @@ func findIn(ctx context.Context, dirs []string, name string, folders []string) (
 	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
 }
 
-// managerOf is the command of the version manager whose shim a program is, or
-// nothing. A shim is a link to mise, or a script that runs its manager.
 func managerOf(program string) string {
 	leads, err := filepath.EvalSymlinks(program)
 	if err != nil {
@@ -138,8 +127,6 @@ func managerOf(program string) string {
 	return ""
 }
 
-// which is the program a manager runs for the owner outside of every folder, or
-// nothing when it has none.
 func which(ctx context.Context, manager, name string) (string, error) {
 	key := strings.Join([]string{manager, name, os.Getenv("PATH")}, "\x00")
 	asked.mu.Lock()
@@ -169,18 +156,9 @@ func which(ctx context.Context, manager, name string) (string, error) {
 	return program, nil
 }
 
-// up leads from any folder to the root.
 var up = strings.Repeat("../", 300)
 
-// Env is what has the shims that a program runs in turn, such as git's filters
-// and credential helpers, pass over what the folders name that it works in, and
-// what those around them name. The owner's own files still count. A folder need
-// not be there yet. asdf looks for its file by name in each folder from the one
-// it runs in up, and this name is that of the owner's own in all of them. mise
-// is told which folders to ignore, with all below them.
-//
-// WARNING: nodenv, pyenv and rbenv have no variable for it, so their shims still
-// take a version that the folder names, of those that are installed.
+// Env is the environment that has version manager shims pass over what the folders name.
 func Env(folders ...string) []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -204,8 +182,6 @@ func Env(folders ...string) []string {
 	return append(env, ignores+"="+strings.Join(ignored, string(os.PathListSeparator)))
 }
 
-// outermost is, for each folder, the highest around it that holds none of the
-// owner's own config for mise, by its name and by where it really is.
 func outermost(home string, folders []string) []string {
 	config := os.Getenv("MISE_CONFIG_DIR")
 	if config == "" {
@@ -249,7 +225,6 @@ func outermost(home string, folders []string) []string {
 	return found
 }
 
-// really is where a path leads, as far as it is there.
 func really(path string) string {
 	if leads, err := filepath.EvalSymlinks(path); err == nil || path == filepath.Dir(path) {
 		return cmp.Or(leads, path)
@@ -257,8 +232,7 @@ func really(path string) string {
 	return filepath.Join(really(filepath.Dir(path)), filepath.Base(path))
 }
 
-// Foreign is the folders without those that hold the owner's home, whose
-// programs are the owner's own.
+// Foreign is the folders without those that hold the owner's home.
 func Foreign(folders []string) []string {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -273,8 +247,7 @@ func Foreign(folders []string) []string {
 	return foreign
 }
 
-// Within says whether a path, or what it leads to, is in one of the folders, by
-// whatever name. One that can't be followed counts as in them.
+// Within says whether a path, or what it leads to, is in one of the folders.
 func Within(path string, folders []string) bool {
 	if len(folders) == 0 {
 		return false

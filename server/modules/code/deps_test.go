@@ -38,8 +38,6 @@ func TestAManifestsDependenciesAreListedAndChangedAsOneEditOfItAndWhatGoesWithIt
 	}
 	before := files(t, dir)
 
-	// What can be upgraded is what the provider publishes for the manifest
-	// once it was brought to, and what is weak is its command's result.
 	first := owner.Call("code.deps", params{"folder": dir})
 	listed := first.Decode[depended]("")
 	upgrades := []code.Upgrade{
@@ -61,8 +59,6 @@ func TestAManifestsDependenciesAreListedAndChangedAsOneEditOfItAndWhatGoesWithIt
 	owner.Call("code.deps", params{"folder": dir, "what": []string{"licenses"}}).AssertCode(api.CodeBadRequest)
 	sameFiles(t, "after the dependencies were listed", files(t, dir), before)
 
-	// An upgrade is one edit of the manifest and of what goes with it, and
-	// the provider writes neither itself: it is shown both.
 	plan := call("code.upgrade", params{"module": "text", "version": "v2", "plan": true})
 	want := "diff --git a/go.mod b/go.mod\n--- a/go.mod\n+++ b/go.mod\n@@ -1,3 +1,3 @@\n module example.com/fake\n-require text v1\n+require text v2\n require unused v1\ndiff --git a/go.sum b/go.sum\n--- a/go.sum\n+++ b/go.sum\n@@ -1,2 +1,3 @@\n text v1 h1:fake\n unused v1 h1:fake\n+text v2 h1:fake\n"
 	if diffs(plan) != want || plan.Applied || plan.Answer.State != code.Complete {
@@ -84,8 +80,6 @@ func TestAManifestsDependenciesAreListedAndChangedAsOneEditOfItAndWhatGoesWithIt
 	if after := files(t, dir); !tidy.Applied || len(tidy.Changes) != 2 || strings.Contains(after["go.mod"]+after["go.sum"], "unused") {
 		t.Errorf("tidying answers %+v and leaves %q", tidy, after)
 	}
-	// Nothing is to change where the manifest is as asked: that is a
-	// complete answer, and still not the edit planned before.
 	for method, with := range map[string]params{"code.tidy": {}, "code.upgrade": {"module": "text", "version": "v2"}} {
 		if again := call(method, with); again.Applied || len(again.Changes) != 0 || !same(again.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "nothing is to change"}) {
 			t.Errorf("%s where nothing is to change answers %+v, want it complete with no change", method, again)
@@ -115,7 +109,6 @@ func TestTheManifestOfAFolderIsTheOneThereAndSeveralUnderItAreListed(t *testing.
 		return owner.Call("code.deps", params{"folder": dir, "path": path, "what": []string{"upgrades"}}).Decode[depended]("")
 	}
 
-	// A file of another language beside the manifest does not hide it.
 	if got := list("one"); got.Manifest != "one/go.mod" || len(got.Upgrades) != 1 || got.Answer.State != code.Complete {
 		t.Errorf("the dependencies of a folder with a manifest and a TypeScript file are %+v, want the manifest's one upgrade", got)
 	}
@@ -140,16 +133,12 @@ func TestAManifestIsNotChangedBehindAPlanOrAfterTheCallGaveUp(t *testing.T) {
 	owner := app.Trusting()
 	before := files(t, dir)
 
-	// A provider writes a file it is not shown itself, so with go.sum not
-	// there nothing is run.
 	missing := owner.Call("code.upgrade", params{"folder": dir, "module": "text", "version": "v2", "plan": true}).Decode[acted]("")
 	if !unavailable(missing, "go.sum is not there, and gopls writes it itself when it is not shown it, so gopls.upgrade_dependency was not run; make the file, which may be empty") {
 		t.Errorf("an upgrade with no go.sum answers %+v, want nothing run", missing)
 	}
 	sameFiles(t, "after an upgrade that was not run", files(t, dir), before)
 
-	// With the network out of reach, what could not be listed is said in
-	// the provider's words, and the rest is listed.
 	offline := owner.Call("code.deps", params{"folder": dir}).Decode[depended]("")
 	out := []code.Unchecked{
 		{What: "upgrades", Why: "gopls: err: exit status 1: stderr: go: module lookup disabled by GOPROXY=off"},
@@ -175,20 +164,16 @@ func TestAManifestIsNotChangedBehindAPlanOrAfterTheCallGaveUp(t *testing.T) {
 		t.Fatal("the provider was never asked")
 	}
 
-	// A command that has not answered in time is told to stop. What the
-	// provider sends after that is not applied either.
 	late := owner.Watch("code.upgrade", params{"folder": dir, "module": "hang", "version": "v2"})
 	held()
 	app.Clock().Pass(2 * time.Minute)
 	if got := late.End().Decode[acted](""); !unavailable(got, "gopls did not finish gopls.upgrade_dependency within 120 s and was told to stop; it reaches the Go module proxy (GOPROXY)") {
 		t.Errorf("an upgrade the provider never finishes answers %+v", got)
 	}
-	// So it is when the caller gives up first.
 	gone := owner.Watch("code.upgrade", params{"folder": dir, "module": "hang", "version": "v2"})
 	held()
 	gone.Cancel()
 	gone.End().AssertCode(api.CodeCanceled)
-	// The next command waits for the one before it to have ended.
 	if tidy := owner.Call("code.tidy", params{"folder": dir}).Decode[acted](""); tidy.Answer.State != code.Complete || len(tidy.Changes) != 0 {
 		t.Errorf("after two commands that were told to stop, tidying answers %+v", tidy)
 	}

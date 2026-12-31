@@ -7,9 +7,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/store/internal/db"
 )
 
-// Original is a path read before the write that copies it. Its entries never
-// change, and none is deleted while the last one, Tip, is there. A tip taken
-// back can return under its ID, but in another run.
+// Original is a path read before the write that copies it, ending at Tip.
 type Original struct {
 	Tip id.Entry
 	Run id.Run
@@ -59,8 +57,6 @@ func CopyPath(ctx context.Context, tx *Tx, original Original, to id.Chat) error 
 	}
 
 	for _, run := range original.runs {
-		// A run started by several messages has the last of them as its input,
-		// so a path that ends at an earlier one leaves the input out.
 		input, found := entries[run.Input]
 		if !found {
 			input = *parent

@@ -23,18 +23,14 @@ const SAVE_WAIT_MS = 10_000;
 interface DocumentAddress {
   readonly folder: string;
   path: string;
-  /** Names the document wherever its file goes. A server of an earlier version doesn't tell it. */
   id?: string;
 }
 
 /** A document's stream from the server, started before anything shows it. */
 export interface DocumentOpening {
-  /** Where the stream opens the document. It opens it there again when the connection returns. */
   readonly address: DocumentAddress;
   readonly events: AsyncIterable<OpenEvent>;
-  /** The document's text once it arrived. */
   readonly text: () => string | undefined;
-  /** Settles when the text arrived or never will. */
   readonly arrived: Promise<void>;
   readonly stop: AbortController;
 }
@@ -70,9 +66,7 @@ export interface DocumentState {
   readonly dirty: boolean;
   readonly deleted: boolean;
   readonly conflict: boolean;
-  /** Names what the file holds on disk. */
   readonly disk: string;
-  /** Why the file can't be read as text now. The text stays as it was. */
   readonly unreadable?: string | undefined;
 }
 
@@ -88,13 +82,7 @@ export function useDocumentSession(input: SessionInput): DocumentSession {
   return session;
 }
 
-/**
- * One window's side of a document the server holds. It sends the editor's edits, applies everyone
- * else's to it, and merges the two when they were made at once or while the server was away. Unsaved
- * text lives in the server's document, so it outlasts the session. With auto save on, it saves once
- * the text went unedited for the delay, unless it is in conflict, refused, already being saved or
- * the file is gone.
- */
+/** One window's side of a document the server holds: sends the editor's edits, applies everyone else's, and merges the two. */
 export function createDocumentSession(input: {
   readonly connection: Connection;
   readonly folder: string;
@@ -104,15 +92,10 @@ export function createDocumentSession(input: {
   readonly onReady: (text: string) => void;
   readonly onError: (cause: unknown) => void;
   readonly onState: (state: DocumentState) => void;
-  /** The text changed other than by this window's edits. */
   readonly onReplaced?: () => void;
-  /** The text is what the file holds. */
   readonly onClean?: (text: string) => void;
-  /** The text is unsaved, and was made from this text of the file. */
   readonly onBase?: (text: string) => void;
-  /** The file moved, and the document with it. */
   readonly onMoved?: (path: string) => void;
-  /** The server refuses the text as it is now, so it can't be saved. */
   readonly onRefused?: (cause: Error) => void;
 }) {
   const address: DocumentAddress = input.opening?.address ?? {
@@ -124,7 +107,7 @@ export function createDocumentSession(input: {
   const seed = input.opening?.text();
   let latestText = seed ?? "";
   let lineBreak: LineBreak = "\n";
-  let sameLines = true;
+  let editorKeepsBreaks = true;
   let version = 0;
   let accepted = latestText;
   let acceptedEdits: DocumentEdit[] = [];
@@ -161,15 +144,16 @@ export function createDocumentSession(input: {
     return current?.getFile() === undefined ? undefined : current;
   };
 
-  // WARNING: the editor writes every line break of a text as the first one, and the server keeps each. latestText is then the text, not the editor's.
+  const mayBeAnotherServer = (): boolean => link !== input.connection.state.get();
+
   const setText = (next: string): void => {
     latestText = next;
     lineBreak = firstLineBreak(next) ?? lineBreak;
-    sameLines = lineBreak !== "\r" && readLineBreak(next) !== "mixed";
+    editorKeepsBreaks = lineBreak !== "\r" && readLineBreak(next) !== "mixed";
   };
 
   const text = (): string => {
-    const current = sameLines ? attached() : undefined;
+    const current = editorKeepsBreaks ? attached() : undefined;
 
     return current === undefined ? latestText : withLineBreak(current.getText(), lineBreak);
   };
@@ -269,8 +253,7 @@ export function createDocumentSession(input: {
     failure = undefined;
 
     while (pending.length > 0 || stale) {
-      // WARNING: another server may answer after a drop, whose versions count anew.
-      if (link !== input.connection.state.get()) stale = true;
+      if (mayBeAnotherServer()) stale = true;
       try {
         if (stale) {
           stale = false;
@@ -353,7 +336,7 @@ export function createDocumentSession(input: {
   };
 
   const settle = async (): Promise<void> => {
-    if (link !== input.connection.state.get()) stale = true;
+    if (mayBeAnotherServer()) stale = true;
     queue([]);
     await sending;
     if (failure !== undefined) throw failure;
@@ -382,8 +365,8 @@ export function createDocumentSession(input: {
   };
 
   const follow = (event: OpenEvent): void => {
-    // WARNING: a read can have led to the new path already, where the stream then opens and says no path.
-    const path = event.path ?? (event.from === undefined ? address.path : shownAt);
+    const streamOpened = event.from === undefined;
+    const path = event.path ?? (streamOpened ? address.path : shownAt);
 
     if (path === shownAt) return;
     shownAt = path;
@@ -393,8 +376,9 @@ export function createDocumentSession(input: {
       return;
     }
     left = undefined;
-    // WARNING: another document may be at the new path, with versions of its own.
-    if (address.path !== path && event.from !== undefined) stale = true;
+    const anotherDocumentMayBeThere = address.path !== path && !streamOpened;
+
+    if (anotherDocumentMayBeThere) stale = true;
     address.path = path;
     input.onMoved?.(path);
   };
@@ -434,8 +418,9 @@ export function createDocumentSession(input: {
       return;
     }
 
-    // WARNING: a stream can be back before the connection says which server it is with.
-    if (whole && sending === undefined && input.connection.state.get().kind === "open") {
+    const serverKnown = input.connection.state.get().kind === "open";
+
+    if (whole && sending === undefined && serverKnown) {
       stale = false;
       merge(event);
       queue([]);
@@ -477,7 +462,10 @@ export function createDocumentSession(input: {
 
     version = event.version;
     disk = event.conflict === true ? undefined : event.disk;
-    if (sameLines && edits.every((edit) => (readLineBreak(edit.text) ?? lineBreak) === lineBreak)) {
+    if (
+      editorKeepsBreaks &&
+      edits.every((edit) => (readLineBreak(edit.text) ?? lineBreak) === lineBreak)
+    ) {
       write(() => applyRemoteEdits(current, edits));
     } else {
       setText(editedText(text(), edits));
@@ -490,9 +478,7 @@ export function createDocumentSession(input: {
   };
 
   const onlyCopy = (): KeptText | undefined =>
-    unsent || (state.dirty && link !== input.connection.state.get())
-      ? { ...address, ...unsavedText() }
-      : undefined;
+    unsent || (state.dirty && mayBeAnotherServer()) ? { ...address, ...unsavedText() } : undefined;
 
   return {
     text,
@@ -512,7 +498,7 @@ export function createDocumentSession(input: {
     },
     edited: (changes: readonly EditorChange[]): boolean => {
       if (applying) return false;
-      if (!sameLines) {
+      if (!editorKeepsBreaks) {
         const kept = keepLineBreaks(latestText, changes, lineBreak);
 
         setText(kept.text);

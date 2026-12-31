@@ -125,8 +125,7 @@ func (b *Broker) ReportLostJobs(ctx context.Context, lost []terminals.Terminal) 
 	}
 }
 
-// ReportLostSubagents tells each chat which subagents of its agent a stopping
-// server cuts off. The message starts a run on the next server.
+// ReportLostSubagents tells each chat which subagents of its agent a stopping server cuts off.
 func (b *Broker) ReportLostSubagents(ctx context.Context) error {
 	titles := map[id.Chat][]string{}
 	for _, subagent := range b.activity.Subagents() {

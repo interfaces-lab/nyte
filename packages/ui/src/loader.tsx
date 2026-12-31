@@ -16,8 +16,7 @@ const styles = create({
     color: "inherit",
     contentVisibility: "auto",
   },
-  // WARNING: Chromium turns a <span> on the compositor, but an <svg> on the main thread, at a style pass a frame.
-  ring: {
+  spinOnCompositor: {
     display: "block",
     animationName: { default: turn, "@media (prefers-reduced-motion: reduce)": "none" },
     animationDuration: "800ms",
@@ -38,7 +37,7 @@ export function Loader({
 }): ReactElement {
   return (
     <span aria-hidden="true" {...mergeStyleProps(props(styles.root, xstyle), className, style)}>
-      <span {...props(styles.ring)}>
+      <span {...props(styles.spinOnCompositor)}>
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5}>
           <circle cx={8} cy={8} r={6.25} {...props(styles.track)} />
           <path d="M8 1.75a6.25 6.25 0 0 1 6.25 6.25" strokeLinecap="round" />

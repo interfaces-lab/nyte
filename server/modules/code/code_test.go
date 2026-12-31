@@ -18,8 +18,6 @@ import (
 
 type params = nytetest.Params
 
-// The language server of these tests is lsptest's, which the test binary
-// serves as when it is started as one.
 func TestMain(m *testing.M) {
 	if lsptest.Served() {
 		return
@@ -64,9 +62,6 @@ func tree(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// packages is two packages under one root: lib declares host and a class,
-// and exports host again from its index; app uses both, and declares a host
-// of its own in another file.
 var packages = map[string]string{
 	"package.json":     "{}\n",
 	"lib/package.json": "{}\n",
@@ -125,14 +120,11 @@ func TestReferencesListEveryUseInEveryPackageThatHasTheName(t *testing.T) {
 		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
 	}
 
-	// The use is the same symbol, addressed by where it is written.
 	at := owner.Call("code.references", params{"folder": dir, "path": "app/main.ts", "line": 3, "column": 9}).Decode[referenced]("")
 	if !slices.Equal(rows(at.References), want) {
 		t.Errorf("the references to the name at app/main.ts:3:9 are\n%s\nwant\n%s", strings.Join(rows(at.References), "\n"), strings.Join(want, "\n"))
 	}
 
-	// The server alone, asked as an editor asks it with one file open, knows
-	// only that file's package.
 	alone := owner.Call("language.request", params{
 		"folder": dir, "path": "lib/host.ts", "method": "textDocument/references",
 		"params": params{"textDocument": params{"uri": "file://" + dir + "/lib/host.ts"}, "position": params{"line": 0, "character": 4}, "context": params{"includeDeclaration": true}},
@@ -185,7 +177,6 @@ func TestANameInMoreFilesThanACallTakesUpIsPartial(t *testing.T) {
 	for i := range 1000 {
 		many[fmt.Sprintf("more/%04d.ts", i)] = "the host\n"
 	}
-	// The files are taken up in path order, and this use is past the last.
 	many["past/package.json"], many["past/use.ts"] = "{}\n", "import ../lib/host.ts\nuse host\n"
 	dir := tree(t, many)
 	lsptest.Install(t, dir, "typescript-language-server")
@@ -219,8 +210,6 @@ func TestTheFilesShownForReferencesStayShownAndFollowTheDisk(t *testing.T) {
 		t.Errorf("asked again, the server was shown\n%swant only what it was shown at first,\n%s", opened(), shown)
 	}
 
-	// A file that stays shown is the server's to answer from, so a change to
-	// it on disk is shown too, though the file no longer has the name.
 	if err := os.WriteFile(filepath.Join(dir, "app", "main.ts"), []byte("nothing is used here\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -261,8 +250,6 @@ func TestANameIsOneSymbolOrAnErrorThatListsThem(t *testing.T) {
 			owner.Call("code.definition", params{"folder": dir, "symbol": "lib/host.ts:host", "path": "lib/host.ts", "line": 1, "column": 5}).AssertCode(api.CodeBadRequest)
 			owner.Call("code.definition", params{"folder": dir, "path": "lib/host.ts", "line": 3, "column": 1}).AssertCode(api.CodeBadRequest)
 
-			// An export of the same name is not a second symbol: its definition
-			// leads to the first.
 			for _, symbol := range []string{"lib/host.ts:host", "lib/index.ts:host", "Box.open"} {
 				found := owner.Call("code.definition", params{"folder": dir, "symbol": symbol}).Decode[defined]("")
 				want := code.Location{Path: "lib/host.ts", Line: 1, Column: 5, Text: "def host"}
@@ -328,7 +315,6 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=referencesProvider")
 	owner := nytetest.Trusting(t)
 
-	// Python's server runs for a package, so it can't be shown another one.
 	got := owner.Call("code.references", params{"folder": dir, "symbol": "one/thing.py:thing"}).Decode[referenced]("")
 	if want := []string{"one/thing.py:1:5 def thing (declaration)"}; !slices.Equal(rows(got.References), want) {
 		t.Errorf("the references are %q, want %q", rows(got.References), want)
@@ -356,7 +342,6 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 		{Name: "pyright", State: "ready", Root: filepath.Join(dir, "one"), Files: 3, Offers: []string{"definition", "references", "symbols"}},
 		{Name: "typescript", State: "ready", Root: filepath.Join(dir, "lib"), Files: 1, Offers: []string{"definition", "symbols"}, Lacks: []string{"references"}},
 	}
-	// Later operations join the lists; these are the ones this test is about.
 	if !slices.EqualFunc(status.Providers, want, func(a, b code.Provider) bool {
 		return a.Name == b.Name && a.State == b.State && a.Root == b.Root && a.Files == b.Files && offers(a, b.Offers...) && slices.Contains(a.Lacks, "references") == slices.Contains(b.Lacks, "references")
 	}) || status.Answer.State != code.Complete {
@@ -368,9 +353,6 @@ func TestAnAnswerSaysWhatItCouldNotCheck(t *testing.T) {
 	}
 }
 
-// workspace is a root whose server loads it when it starts: lib declares
-// host, and app uses it from a file the server loads, from one it loads once
-// asked about it, and from one it loads only when shown it.
 var workspace = map[string]string{
 	"go.mod":              "module example.com/fake\n",
 	"lib/host.go":         "def host\nuse host\n",
@@ -427,15 +409,12 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
 	}
 
-	// A file an editor has open is shown to the server. One its views have
-	// leaves them as they were, and the answer too.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes.go"})
 	version := document.Next().Decode[int]("version")
 	held := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.go:host"})
 	if a, b := string(first.JSON().Raw("")), string(held.JSON().Raw("")); a != b {
 		t.Errorf("with a document open the call answered\n%s\nwant what it answered with none,\n%s", b, a)
 	}
-	// Unsaved text counts, and the server still answers from the one load.
 	owner.Call("documents.change", params{
 		"folder": dir, "path": "app/notes.go", "version": version,
 		"changes": []params{{"text": "import ../lib/host.go\nuse host\n"}},
@@ -449,9 +428,6 @@ func TestAServerThatLoadsItsRootIsShownOnlyTheFilesItRefuses(t *testing.T) {
 		t.Errorf("the answer ends %+v, want %+v", edited.Answer, answer)
 	}
 
-	// A file of the other build, open in an editor, has the server take a
-	// second view. What it says of one file then says nothing of another,
-	// so each mention it did not list is asked about.
 	owner.Watch("documents.open", params{"folder": dir, "path": "app/main_foreign.go"}).Next()
 	apart := owner.Call("code.references", params{"folder": dir, "symbol": "lib/host.go:host"}).Decode[referenced]("")
 	if !slices.Equal(rows(apart.References), want) {
@@ -477,8 +453,6 @@ func TestAnOperationAServerRegistersLaterIsOffered(t *testing.T) {
 	}
 }
 
-// TestTypeScriptAnswersForEveryPackageOfAWorkspace runs the TypeScript server
-// this repository installs, when it is installed.
 func TestTypeScriptAnswersForEveryPackageOfAWorkspace(t *testing.T) {
 	t.Parallel()
 	tsc, err := filepath.Abs("../../../node_modules/.bin/tsc")
@@ -493,15 +467,14 @@ func TestTypeScriptAnswersForEveryPackageOfAWorkspace(t *testing.T) {
 	}
 	config := `{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "allowImportingTsExtensions": true, "noEmit": true}, "include": ["src/**/*.ts"]}` + "\n"
 	dir := tree(t, map[string]string{
-		"package.json":      "{\"private\": true}\n",
-		"lib/package.json":  "{\"name\": \"lib\"}\n",
-		"lib/tsconfig.json": config,
-		"lib/src/host.ts":   "export function makeHost(): number {\n  return 1;\n}\n",
-		"lib/src/index.ts":  "export { makeHost } from \"./host.ts\";\n",
-		"app/package.json":  "{\"name\": \"app\"}\n",
-		"app/tsconfig.json": config,
-		"app/src/main.ts":   "import { makeHost } from \"../../lib/src/index.ts\";\n\nexport const made = makeHost();\n",
-		// No project includes this file.
+		"package.json":        "{\"private\": true}\n",
+		"lib/package.json":    "{\"name\": \"lib\"}\n",
+		"lib/tsconfig.json":   config,
+		"lib/src/host.ts":     "export function makeHost(): number {\n  return 1;\n}\n",
+		"lib/src/index.ts":    "export { makeHost } from \"./host.ts\";\n",
+		"app/package.json":    "{\"name\": \"app\"}\n",
+		"app/tsconfig.json":   config,
+		"app/src/main.ts":     "import { makeHost } from \"../../lib/src/index.ts\";\n\nexport const made = makeHost();\n",
 		"app/scripts/tool.ts": "import { makeHost } from \"../../lib/src/host.ts\";\n\nmakeHost();\n",
 		"app/src/notes.ts":    "// makeHost is only written about here.\nexport const note = \"makeHost\";\n",
 	})
@@ -531,7 +504,6 @@ func TestTypeScriptAnswersForEveryPackageOfAWorkspace(t *testing.T) {
 	}
 }
 
-// It takes the language servers off PATH with t.Setenv, so it can't run beside the others.
 func TestAFileWhoseServerIsNotInstalledIsUnavailableWithWhatToInstall(t *testing.T) {
 	dir := tree(t, map[string]string{"thing.py": "def thing\n", "main.rs": "fn main() {}\n"})
 	t.Setenv("PATH", t.TempDir())
@@ -562,14 +534,12 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 		t.Skip("this machine has no gopls")
 	}
 	dir := tree(t, map[string]string{
-		"go.work":          "go 1.24\n\nuse (\n\t./lib\n\t./app\n)\n",
-		"lib/go.mod":       "module example.com/lib\n\ngo 1.24\n",
-		"lib/lib.go":       "package lib\n\ntype Host struct{}\n\nfunc (h *Host) Serve() {}\n\nfunc Serve() { new(Host).Serve() }\n",
-		"lib/lib_plan9.go": "package lib\n\nfunc onPlan9() { new(Host).Serve() }\n",
-		"app/go.mod":       "module example.com/app\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n",
-		"app/main.go":      "package main\n\nimport \"example.com/lib\"\n\nfunc main() {\n\tvar h lib.Host\n\th.Serve()\n\tlib.Serve()\n}\n",
-		// The workspace loads neither a file for another system nor a module
-		// go.work leaves out.
+		"go.work":           "go 1.24\n\nuse (\n\t./lib\n\t./app\n)\n",
+		"lib/go.mod":        "module example.com/lib\n\ngo 1.24\n",
+		"lib/lib.go":        "package lib\n\ntype Host struct{}\n\nfunc (h *Host) Serve() {}\n\nfunc Serve() { new(Host).Serve() }\n",
+		"lib/lib_plan9.go":  "package lib\n\nfunc onPlan9() { new(Host).Serve() }\n",
+		"app/go.mod":        "module example.com/app\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n",
+		"app/main.go":       "package main\n\nimport \"example.com/lib\"\n\nfunc main() {\n\tvar h lib.Host\n\th.Serve()\n\tlib.Serve()\n}\n",
 		"ext/go.mod":        "module example.com/ext\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n\nreplace example.com/lib => ../lib\n",
 		"ext/ext.go":        "package ext\n\nimport \"example.com/lib\"\n\nfunc Run(h *lib.Host) { h.Serve() }\n",
 		"app/notes/note.go": "package notes\n\n// Serve is only written about here.\n",
@@ -596,7 +566,6 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 		t.Errorf("the name alone answered\n%s\nand with its file\n%s", a, b)
 	}
 
-	// What gopls refuses is answered as it said it.
 	builtin := owner.Call("code.references", params{"folder": dir, "path": "lib/lib.go", "line": 7, "column": 16}).Decode[referenced]("")
 	if want := (code.Answer{State: code.Unavailable, Provider: "gopls", Reason: `gopls: references to builtin "new" are not supported`}); !same(builtin.Answer, want) || len(builtin.References) != 0 {
 		t.Errorf("the references to new, which Go declares, answer %+v, want %+v", builtin, want)
@@ -607,7 +576,6 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 		t.Errorf("the provider of app/main.go is %+v, want gopls for the whole workspace, offering each operation", status.Providers)
 	}
 
-	// A file written to disk is read from there by the next call.
 	if err := os.WriteFile(filepath.Join(dir, "app", "more.go"), []byte("package main\n\nimport \"example.com/lib\"\n\nfunc more(h *lib.Host) { h.Serve() }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -617,7 +585,6 @@ func TestGoplsAnswersForEveryModuleOfAWorkspace(t *testing.T) {
 		t.Errorf("with a use in a file just written, the references are\n%s\n%+v\nwant, complete,\n%s", strings.Join(rows(written.References), "\n"), written.Answer, strings.Join(want, "\n"))
 	}
 
-	// A use in text an editor has not saved counts, and so does the rest.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "app/notes/note.go"})
 	owner.Call("documents.change", params{
 		"folder": dir, "path": "app/notes/note.go", "version": document.Next().Decode[int]("version"),
@@ -636,8 +603,6 @@ func TestAFileThatIsNotThereIsNotFoundWhereverAPathIsAsked(t *testing.T) {
 	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.Trusting(t)
 
-	// A server asked about a file that is not there answers as it does for an
-	// empty one, which would read as a complete answer with no rows.
 	for method, asked := range map[string]params{
 		"code.status":     {"folder": dir, "path": "lib/gone.ts"},
 		"code.symbols":    {"folder": dir, "path": "lib/gone.ts"},
@@ -650,7 +615,6 @@ func TestAFileThatIsNotThereIsNotFoundWhereverAPathIsAsked(t *testing.T) {
 		}
 	}
 
-	// A file an editor still has open is there, though it is gone from disk.
 	opened := owner.Watch("documents.open", params{"folder": dir, "path": "app/other.ts"})
 	opened.Next()
 	if err := os.Remove(filepath.Join(dir, "app", "other.ts")); err != nil {

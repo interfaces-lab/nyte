@@ -159,7 +159,6 @@ export function FileReviewBar({
 }: {
   readonly session: ReviewSession;
   readonly path: string;
-  /** Whether the source shows, which is where edits are marked. */
   readonly inSource: boolean;
 }): ReactElement | null {
   const state = useSyncExternalStore(session.subscribe, session.get);

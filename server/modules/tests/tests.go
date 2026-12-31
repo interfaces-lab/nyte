@@ -1,11 +1,4 @@
-// Package tests runs the tests of a folder for agents, the CLI and the editor
-// alike, and reads what their runners report: which tests failed, where and
-// with what, how many did not, and which lines no test ran. It profiles them
-// too: it runs the tests or the benchmarks of one package under the runner's
-// profiler, keeps the profile, and says from it which functions the time or
-// the memory went to. It has no code for any one runner. A runner is a row of
-// data, a Runner, and what it writes is read by the reader for its format.
-// Every answer ends by saying how much of what was asked ran and was read.
+// Package tests runs the tests of a folder and profiles them, and reads what their runners report.
 package tests
 
 import (
@@ -36,43 +29,29 @@ import (
 )
 
 const (
-	// runWithin is how long a call's commands may take together when it
-	// names no timeout: as long as go test gives one package.
-	runWithin = 10 * time.Minute
-	// messageLines and lineBytes bound what a failure says unless all of it
-	// is asked for, and wholeBytes what it says then.
+	runWithin    = 10 * time.Minute
 	messageLines = 12
 	lineBytes    = 400
 	wholeBytes   = 64 << 10
-	// outputLines is how much of the end of a command's output an answer
-	// has, for a run whose results it could not read.
-	outputLines = 20
-	// declaredIn is the file a folder declares its runners in.
-	declaredIn = ".nyte/code.json"
+	outputLines  = 20
+	declaredIn   = ".nyte/code.json"
 )
 
 var errTimedOut = errors.New("the tests timed out")
 
 type Tests struct {
-	files *workspace.Workspace
-	trees *tree.Ledger
-	env   agentenv.Env
-	after func(time.Duration) <-chan time.Time
-	// declares answers with what a folder declares for its tests.
+	files    *workspace.Workspace
+	trees    *tree.Ledger
+	env      agentenv.Env
+	after    func(time.Duration) <-chan time.Time
 	declares func(ctx context.Context, folder string) (Declared, error)
 
-	// profiles is the folder the profiles captured are saved in, kept what
-	// it may hold, and saving guards it.
 	profiles string
 	kept     kept
 	saving   sync.Mutex
 }
 
-// New makes the runner of tests. A command it starts is in trees, so that it
-// ends with the call and with the server, and gets env, as a chat's shell
-// command does. after is how it waits; time.After when nil. profiles is the
-// folder it keeps the profiles it captures in. declares answers with what a
-// folder declares for its tests, as its owner lets it.
+// New makes the runner of tests, whose commands start in trees and end with the call and the server.
 func New(files *workspace.Workspace, trees *tree.Ledger, env agentenv.Env, after func(time.Duration) <-chan time.Time, profiles string, declares func(ctx context.Context, folder string) (Declared, error)) *Tests {
 	if after == nil {
 		after = time.After
@@ -95,8 +74,7 @@ func (Outcome) JSONSchema() *jsonschema.Schema {
 type Kind string
 
 const (
-	// Test is a test that failed, Build a package whose tests did not
-	// compile, and Ran a suite that failed outside any test.
+	// Test is a test that failed, Build a package whose tests did not compile, and Ran a suite that failed outside any test.
 	Test  Kind = "test"
 	Build Kind = "build"
 	Ran   Kind = "run"
@@ -222,37 +200,25 @@ func (t *Tests) Methods() []api.Method {
 	)
 }
 
-// asking is one call: what was asked and what is answered so far.
 type asking struct {
-	tests  *Tests
-	folder string
-	p      runParams
-	gaps   []code.Unchecked
-	result runResult
-	// measured says the file whose missed lines were asked for was measured.
+	tests    *Tests
+	folder   string
+	p        runParams
+	gaps     []code.Unchecked
+	result   runResult
 	measured bool
-	// selected says a test that has a name to select it by ran.
 	selected bool
-	// told is where a run that is followed says how it goes.
-	told *telling
-	// rows are the rows tried, those the folder declares first, and
-	// untested the packages it says have no tests.
+	told     *telling
 	rows     []Runner
 	untested []string
 }
 
-// gap leaves something unchecked. paths are the ones what stands for, where
-// it does not name each of them.
 func (a *asking) gap(what, why string, paths ...string) {
 	a.gaps = append(a.gaps, code.Unchecked{What: what, Why: why, Files: paths})
 }
 
-// shown is a path as an answer gives it: relative to the folder, with
-// slashes, or absolute when it is outside.
 func (a *asking) shown(file string) string { return relative(a.folder, file) }
 
-// inFolder names what a reader of a unit's results read as the answer does: a
-// path relative to the folder asked about.
 func (a *asking) inFolder(u *unit, file string) string {
 	switch {
 	case file == "":
@@ -270,9 +236,6 @@ func count(n int, thing string) string {
 	return fmt.Sprintf("%d %ss", n, thing)
 }
 
-// environment is what a unit's command gets beyond the server's own: what a
-// chat's shell command gets, with its row's programs before the PATH of
-// that. installed says the program the row needs is among them.
 func (a *asking) environment(u *unit) (env []string, installed bool) {
 	env = a.tests.env.Vars(nil)
 	base := os.Getenv("PATH")
@@ -293,7 +256,6 @@ func (t *Tests) run(ctx context.Context, _ api.Owner, p runParams) (runResult, e
 	return t.answer(ctx, p, nil)
 }
 
-// answer runs what is asked. told, when it is not nil, is told how it goes.
 func (t *Tests) answer(ctx context.Context, p runParams, told *telling) (runResult, error) {
 	a := &asking{tests: t, folder: string(p.Folder), p: p, told: told}
 	a.p.Cover = p.Cover || p.Missed
@@ -355,8 +317,6 @@ func (t *Tests) answer(ctx context.Context, p runParams, told *telling) (runResu
 	}
 
 	r := &a.result
-	// A name no test has is most often one mistyped, and no test of it
-	// passed. Some runners say so, and others skip every test or run none.
 	if p.Run != "" && len(r.Runs) > 0 && len(r.Failures) == 0 && !a.selected {
 		for _, asked := range a.p.Paths {
 			a.gap(path.Clean(filepath.ToSlash(asked)), "no test that "+p.Run+" matches ran")
@@ -401,9 +361,6 @@ func (t *Tests) answer(ctx context.Context, p runParams, told *telling) (runResu
 	return *r, nil
 }
 
-// plan finds the runs the paths ask for, with the rows the folder declares
-// tried first. Where what it declares is not used, the built-in rows run as
-// they do without it, and each package a declaration is for is named.
 func (a *asking) plan(ctx context.Context) ([]*unit, error) {
 	declared, err := a.tests.declares(ctx, a.folder)
 	if err != nil {
@@ -431,7 +388,6 @@ func (a *asking) plan(ctx context.Context) ([]*unit, error) {
 			return denied
 		}), nil
 	case len(declared.Runners) == 0 && len(declared.Untested) == 0:
-		// A file that can't be read declares nothing that is known.
 		a.gap(declaredIn, "not used: "+declared.Unused)
 		return units, nil
 	}
@@ -454,12 +410,8 @@ func (a *asking) plan(ctx context.Context) ([]*unit, error) {
 	return units, err
 }
 
-// planned finds the runs the paths ask for, in the order they run: by
-// folder, then as the rows are tried.
 func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 	var units []*unit
-	// row is the first row for a marker that serves the package in dir, for
-	// all of it or for a file in it.
 	row := func(dir, marker string, what *asked) (*Runner, map[string]string) {
 		for i := range a.rows {
 			row := &a.rows[i]
@@ -472,7 +424,6 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 		}
 		return nil, nil
 	}
-	// serve adds the run of that row, and says whether there is one.
 	serve := func(dir, marker string, what *asked) bool {
 		if where := a.shown(dir); slices.Contains(a.untested, where) {
 			a.result.Untested = append(a.result.Untested, where)
@@ -493,18 +444,12 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 		}
 		return true
 	}
-	// marks are the files that mark a package for some row.
 	var marks []string
 	for i := range a.rows {
 		if !slices.Contains(marks, a.rows[i].Marker) {
 			marks = append(marks, a.rows[i].Marker)
 		}
 	}
-	// around runs the package a path is inside. For each marker, that is the
-	// nearest folder above the path that has one, and a folder that has the
-	// marker itself is in none above it. Of those a row serves, the nearest
-	// runs: a folder of a Go module inside a JavaScript package is the
-	// module's.
 	around := func(what asked, here map[string]bool) bool {
 		in, fits := map[string]string{}, map[string]int{}
 		for _, marker := range marks {
@@ -529,7 +474,6 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 				best = max(best, fits[marker])
 			}
 		}
-		// Of two runners of one package, a file is run by the one it is for.
 		for marker, dir := range in {
 			if dir == nearest && fits[marker] == best {
 				serve(dir, marker, &what)
@@ -562,8 +506,6 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 		if truncated {
 			a.gap(a.shown(at), fmt.Sprintf("it holds more than one listing reads, and no package was looked for past its first %d paths", len(listed)))
 		}
-		// A folder that holds a marker is the package for it, and one that
-		// no row serves for any marker it holds is named.
 		here, marked, served := map[string]bool{}, map[string]bool{}, map[string]bool{}
 		for _, rel := range listed {
 			marker := path.Base(rel)
@@ -575,7 +517,6 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 				served[dir] = serve(dir, marker, nil) || served[dir]
 			}
 		}
-		// The folder asked for is looked at itself, since git may ignore it.
 		for _, marker := range marks {
 			if _, err := os.Lstat(filepath.Join(at, marker)); err == nil {
 				here[marker], marked[at] = true, true
@@ -588,8 +529,6 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 				ran = true
 				continue
 			}
-			// A package that declares tests no row can run is not one
-			// without tests.
 			passed := ""
 			for i := range a.rows {
 				if _, err := os.Lstat(filepath.Join(dir, a.rows[i].Marker)); err == nil {
@@ -608,8 +547,6 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 		}
 	}
 
-	// A script that no row reads is run as it is written, and one in a folder
-	// above other packages is most often what runs theirs.
 	var ran []*unit
 	for _, u := range units {
 		under := 0
@@ -631,22 +568,16 @@ func (a *asking) planned(ctx context.Context) ([]*unit, error) {
 	return ran, nil
 }
 
-// done is a command that ended: its row for an answer, what its reader read
-// of its results and why it could not, and all it printed.
 type done struct {
 	run    Run
 	reads  bool
 	got    report
 	unread error
 	output string
-	// began is when it started, and tmp the folder made for it.
-	began time.Time
-	tmp   string
+	began  time.Time
+	tmp    string
 }
 
-// wrote says whether the command wrote a file: one outside its own folder
-// that was there before is another run's. A file system may keep the time of
-// a file to the second.
 func (d done) wrote(file string) bool {
 	info, err := os.Stat(file)
 	return err == nil && (strings.HasPrefix(file, d.tmp) || !info.ModTime().Before(d.began.Truncate(time.Second)))
@@ -659,8 +590,6 @@ func (d done) open(file string) (*os.File, error) {
 	return os.Open(file) //nolint:gosec // G304: a file the row names for its command to write.
 }
 
-// out is the path of what a row names for its command to write, which is
-// relative to the folder the command runs in.
 func (u *unit) out(named, tmp string) string {
 	named = strings.ReplaceAll(named, "{tmp}", tmp)
 	if filepath.IsAbs(named) {
@@ -669,8 +598,6 @@ func (u *unit) out(named, tmp string) string {
 	return filepath.Join(u.dir, named)
 }
 
-// command runs a unit's command, with tmp for the files it writes, and reads
-// its results.
 func (a *asking) command(ctx context.Context, u *unit, w written, env []string, tmp string) (done, error) {
 	d := done{tmp: tmp, run: Run{Runner: u.row.Name, Folder: a.shown(u.dir), Command: w.command, Paths: w.paths, Wider: w.wider, Reader: u.row.Reader}}
 	src := source{dir: u.dir, files: os.DirFS(u.dir), whole: a.p.Full}
@@ -680,8 +607,6 @@ func (a *asking) command(ctx context.Context, u *unit, w written, env []string, 
 		src.tell = a.told.began(d.run, u.row, func(suite string) string { return a.inFolder(u, suite) })
 	}
 
-	// A runner that prints its results is read while it runs, so that a run
-	// the timeout ends has what was printed until then.
 	var (
 		printed io.Writer
 		ended   = make(chan struct{})
@@ -718,11 +643,9 @@ func (a *asking) command(ctx context.Context, u *unit, w written, env []string, 
 		}
 	}
 	d.run.Exit, d.run.Stopped, d.run.Elapsed = exit.Code, exit.Killed, int(time.Since(d.began).Milliseconds())
-	// The folder made for the run has another name each time.
 	d.output = strings.ReplaceAll(exit.Output, tmp, "{tmp}")
 	for _, t := range d.got.tests {
 		if t.file && w.named {
-			// The name picked no test in the file.
 			continue
 		}
 		switch t.outcome {
@@ -737,7 +660,6 @@ func (a *asking) command(ctx context.Context, u *unit, w written, env []string, 
 	return d, nil
 }
 
-// execute runs one unit and adds what its reader read to the result.
 func (a *asking) execute(ctx context.Context, u *unit, env []string, within time.Duration) error {
 	tmp, err := os.MkdirTemp("", "nyte-test-")
 	if err != nil {
@@ -752,8 +674,6 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 	run, got, unread := d.run, d.got, d.unread
 	src := source{dir: u.dir, files: os.DirFS(u.dir), whole: a.p.Full}
 
-	// What is not checked is named by the run's folder, and why begins with
-	// the runner.
 	explained := false
 	switch {
 	case run.Stopped:
@@ -791,7 +711,6 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 	suites := map[string]*Suite{}
 	for _, t := range got.tests {
 		if t.file && a.p.Run != "" {
-			// The name picked no test in the file.
 			continue
 		}
 		a.selected = a.selected || t.outcome != Skipped
@@ -864,8 +783,6 @@ func (a *asking) execute(ctx context.Context, u *unit, env []string, within time
 	return nil
 }
 
-// bounded is a failure's message as an answer has it, and how many of its
-// lines were left out.
 func bounded(said []string, whole bool) (message string, cut int) {
 	if whole {
 		message = strings.Join(said, "\n")
@@ -893,7 +810,6 @@ func bounded(said []string, whole bool) (message string, cut int) {
 	return strings.Join(short, "\n"), cut
 }
 
-// brief is the first line of what went wrong, cut short.
 func brief(said string) string {
 	said, _, _ = strings.Cut(strings.TrimSpace(said), "\n")
 	if end := 160; len(said) > end {

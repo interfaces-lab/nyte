@@ -143,8 +143,6 @@ func (w *Workspace) checkPush(ctx context.Context, _ api.Owner, p checkPushParam
 	})
 }
 
-// target answers what a push would send and where, and whether the branch has
-// an upstream. For a pull request it refuses any branch but the one asked for.
 func (r *repository) target(ctx context.Context, pullRequest string) (Push, bool, error) {
 	r.stream.Flush()
 	st, _, err := r.current(ctx)
@@ -170,7 +168,6 @@ func (r *repository) target(ctx context.Context, pullRequest string) (Push, bool
 	return push, tracks, nil
 }
 
-// destination is where a branch is pushed to, and whether it has an upstream.
 func (r *repository) destination(ctx context.Context, head Repository) (Push, bool, error) {
 	push := Push{Root: r.root, Branch: head.Branch, New: head.Head, Remote: "origin", Ref: "refs/heads/" + head.Branch}
 	out, err := r.git(ctx, "for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)%00%(upstream)", push.Ref)
@@ -185,7 +182,6 @@ func (r *repository) destination(ctx context.Context, head Repository) (Push, bo
 			push.Old = strings.TrimSpace(string(old))
 		}
 	} else if remote, ref := r.setting(ctx, "branch."+head.Branch+".remote"), r.setting(ctx, "branch."+head.Branch+".merge"); remote != "" && remote != "." && ref != "" {
-		// Git names no upstream for an address, or for a branch that isn't fetched.
 		push.Remote, push.Ref, tracks = remote, ref, true
 	} else if remotes, err := r.remotes(ctx); err != nil {
 		return Push{}, false, err
@@ -195,14 +191,11 @@ func (r *repository) destination(ctx context.Context, head Repository) (Push, bo
 	return push, tracks, nil
 }
 
-// setting is a setting's last value, or nothing.
 func (r *repository) setting(ctx context.Context, name string) string {
 	out, _ := r.git(ctx, "config", "--get", name)
 	return strings.TrimSuffix(string(out), "\n")
 }
 
-// reaches refuses a push that would start a program of the folder's: a hook, the
-// repository's own way to connect, or, in a repository on this machine, its hooks.
 func (r *repository) reaches(ctx context.Context, remote string) error {
 	if err := r.allowed(ctx, "push"); err != nil {
 		return err
@@ -221,8 +214,6 @@ func (r *repository) reaches(ctx context.Context, remote string) error {
 	return nil
 }
 
-// near is the first address on this machine that a push to a remote goes to, or
-// nothing.
 func (r *repository) near(ctx context.Context, remote string) (string, error) {
 	addresses, err := r.addresses(ctx, remote)
 	if err != nil {
@@ -236,15 +227,11 @@ func (r *repository) near(ctx context.Context, remote string) (string, error) {
 	return "", nil
 }
 
-// onThisMachine tells a path from host:path as git does.
 func onThisMachine(address string) bool {
 	host, _, remote := strings.Cut(address, ":")
 	return strings.HasPrefix(address, "file://") || !remote || strings.Contains(host, "/")
 }
 
-// ownBranch refuses a push for a pull request to any branch but its own. It
-// asks the remote for its default branch, since the one a clone recorded can
-// be missing or old, and asks each address the push goes to.
 func (r *repository) ownBranch(ctx context.Context, push Push) error {
 	refused := func(format string, args ...any) error {
 		return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf(format, args...)}
@@ -280,8 +267,6 @@ func (r *repository) ownBranch(ctx context.Context, push Push) error {
 	return nil
 }
 
-// address is one place a remote's pushes go, as git prints it and as git is
-// asked about it. ask is empty when git would ask another repository.
 type address struct{ shown, ask string }
 
 func (r *repository) addresses(ctx context.Context, remote string) ([]address, error) {
@@ -295,7 +280,6 @@ func (r *repository) addresses(ctx context.Context, remote string) ([]address, e
 	}
 	to := strings.Split(strings.TrimSuffix(pushed.Output, "\n"), "\n")
 	if pushed.Code != 0 {
-		// A branch can track an address in place of a remote.
 		unnamed, err := r.pushedInstead(ctx, remote)
 		if err != nil {
 			return nil, err
@@ -306,7 +290,6 @@ func (r *repository) addresses(ctx context.Context, remote string) ([]address, e
 	for _, to := range to {
 		at := address{shown: withoutUser(to)}
 		if to == named {
-			// The remote's own settings, such as its uploadpack, go with its name.
 			at.ask = remote
 		} else if again, err := r.rewritten(ctx, to); err != nil {
 			return nil, err
@@ -318,15 +301,11 @@ func (r *repository) addresses(ctx context.Context, remote string) ([]address, e
 	return found, nil
 }
 
-// rewritten is the address git would ask for a remote or an address, after the
-// owner's insteadOf settings. Git applies them again to an address it printed.
 func (r *repository) rewritten(ctx context.Context, address string) (string, error) {
 	out, err := r.git(ctx, "ls-remote", "--get-url", "--", address)
 	return strings.TrimSuffix(string(out), "\n"), said("ls-remote", err)
 }
 
-// pushedInstead is where a push to an address goes by pushInsteadOf, which only
-// a push follows, or nothing.
 func (r *repository) pushedInstead(ctx context.Context, address string) (string, error) {
 	out, err := r.git(ctx, "config", "-z", "--get-regexp", `^url\..*\.pushinsteadof$`)
 	if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 {
@@ -345,8 +324,6 @@ func (r *repository) pushedInstead(ctx context.Context, address string) (string,
 	return instead, nil
 }
 
-// withoutUser takes the user and the password out of an address as git does
-// where it prints one.
 func withoutUser(address string) string {
 	user, rest, found := strings.Cut(address, "@")
 	if !found {
@@ -362,8 +339,6 @@ func withoutUser(address string) string {
 	return address
 }
 
-// pushed reads what git push --porcelain printed for ref. git prints a line for
-// each address, but none for one it can't reach, and then it stops.
 func pushed(exit supervisor.Exit, ref string, addresses []address) (Outcome, string) {
 	outcome, detail, to := Outcome(""), "", ""
 	took, refused := map[string]bool{}, map[string]string{}
@@ -420,8 +395,6 @@ func pushed(exit supervisor.Exit, ref string, addresses []address) (Outcome, str
 	return outcome, strings.Join(said, "\n")
 }
 
-// settlePush finds out what became of a push the server stopped during. It is
-// known only when every address the push went to holds the same.
 func (r *repository) settlePush(ctx context.Context, push *Push) error {
 	addresses, err := r.addresses(ctx, push.Remote)
 	if err != nil {

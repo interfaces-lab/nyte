@@ -25,7 +25,6 @@ runs:
     - uses: actions/setup-node@v7
       with:
         node-version: 26
-    # On Linux the registry is faster than restoring a 1.9 GB store. On the Mac runners it isn't.
     - id: store
       if: runner.os == 'macOS'
       shell: bash

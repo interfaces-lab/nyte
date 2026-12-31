@@ -18,10 +18,7 @@ export type DocumentHandle = ReturnType<typeof documentHandle>;
 
 export type MarkdownView = "document" | "source";
 
-/**
- * What the user asks of a document, and its auto save. Each says why when it fails, with a way to ask
- * again; auto save says it once until a save goes through.
- */
+/** What the user asks of a document, and its auto save. */
 export function documentRequests(input: {
   readonly connection: Pick<Connection, "state">;
   readonly path: string;

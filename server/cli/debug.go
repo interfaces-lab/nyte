@@ -21,12 +21,8 @@ import (
 )
 
 const (
-	// debugWithin is how long test and run wait for a stop when --timeout is
-	// not given, which for a Go program includes building it, and moveWithin
-	// how long the commands that move a kept program do.
 	debugWithin = 2 * time.Minute
 	moveWithin  = 30 * time.Second
-	// fetchWithin is a little more than the server gives a download.
 	fetchWithin = 6 * time.Minute
 
 	debugHelp = `The Nyte server runs the program under the debug adapter for its language,
@@ -91,9 +87,8 @@ such as an ID no program has.`
 )
 
 var (
-	debugPlace  = regexp.MustCompile(`^(.+):(\d+)$`)
-	debugLogged = regexp.MustCompile(`^(.+?):(\d+)=(.+)$`)
-	// debugFolders are the folders a type's packages are in.
+	debugPlace   = regexp.MustCompile(`^(.+):(\d+)$`)
+	debugLogged  = regexp.MustCompile(`^(.+?):(\d+)=(.+)$`)
 	debugFolders = regexp.MustCompile(`[\w.~-]+/`)
 )
 
@@ -157,7 +152,6 @@ type (
 		} `json:"logged"`
 		LoggedCut int `json:"logged_cut"`
 	}
-	// debugResult is what any method of the debugger answers.
 	debugResult struct {
 		Program   *debugProgram   `json:"session"`
 		Values    []debugVariable `json:"values"`
@@ -189,21 +183,15 @@ type (
 		} `json:"threads"`
 		Answer codeAnswer `json:"answer"`
 	}
-	// debugAsked is one call of the debugger and how its answer reads.
 	debugAsked struct {
 		method string
 		params map[string]any
 		within time.Duration
-		// seeks says the command asks for a stop, so that a program that
-		// ended instead is not taken for one that stopped.
-		seeks bool
-		// prints is what of the answer the rows are: the stop, with what
-		// goes with it, or one list.
+		seeks  bool
 		prints string
-		// id is the program the command is about, and frame the frame.
-		id    string
-		frame int
-		limit int
+		id     string
+		frame  int
+		limit  int
 	}
 )
 
@@ -217,21 +205,19 @@ func debugCommand(e *env) *cobra.Command {
 		}
 	}
 	var (
-		to       string
-		count    int
-		evals    []string
-		frame    int
-		length   int
-		when     string
-		hits     int
-		logs     string
-		remove   bool
-		moveWait time.Duration
-		thread   int
-		// install and uninstall name an adapter to fetch and one to remove.
+		to                 string
+		count              int
+		evals              []string
+		frame              int
+		length             int
+		when               string
+		hits               int
+		logs               string
+		remove             bool
+		moveWait           time.Duration
+		thread             int
 		install, uninstall string
 	)
-	// on adds the thread a command asks about or moves.
 	on := func(cmd *cobra.Command, does string) *cobra.Command {
 		cmd.Flags().IntVar(&thread, "thread", 0, does+" the thread with this `<ID>` (default the one at the stop)")
 		return cmd
@@ -242,8 +228,6 @@ func debugCommand(e *env) *cobra.Command {
 		}
 		return params
 	}
-	// moves is a command that sends a kept program on its way and prints
-	// where it stops.
 	moves := func(use, short, long, example, method string) *cobra.Command {
 		cmd := e.debugAction(use, short, long, example, id(), func(cmd *cobra.Command, args []string) (debugAsked, error) {
 			if moveWait < time.Second {
@@ -470,8 +454,6 @@ func debugCommand(e *env) *cobra.Command {
 	return debug
 }
 
-// debugBreak reads <PATH>:<LINE> as the command line gives it, relative to
-// the working directory, and writes it as the server takes it.
 func debugBreak(cmd *cobra.Command, arg string) (map[string]any, error) {
 	at := debugPlace.FindStringSubmatch(arg)
 	if at == nil {
@@ -491,7 +473,6 @@ func debugBreak(cmd *cobra.Command, arg string) (map[string]any, error) {
 	return map[string]any{"path": file, "line": line}, nil
 }
 
-// debugLaunch is a command that starts a program under the debugger.
 func (e *env) debugLaunch(use, short, long, example, kind string) *cobra.Command {
 	var (
 		folder, run, when, adapter string
@@ -609,7 +590,6 @@ func (e *env) debugLaunch(use, short, long, example, kind string) *cobra.Command
 	return cmd
 }
 
-// debugAction is a command about a kept program, or about none.
 func (e *env) debugAction(use, short, long, example string, takes cobra.PositionalArgs, ask func(*cobra.Command, []string) (debugAsked, error)) *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
@@ -635,8 +615,6 @@ func (e *env) debugAction(use, short, long, example string, takes cobra.Position
 	return cmd
 }
 
-// debugAsk calls the debugger for the chat the command runs in, prints its
-// answer, and ends the command by how the answer says the call ended.
 func (e *env) debugAsk(q debugAsked) error {
 	p, err := e.paths()
 	if err != nil {
@@ -648,7 +626,6 @@ func (e *env) debugAsk(q debugAsked) error {
 	}
 	switch q.method {
 	case "debug.adapters", "debug.install", "debug.uninstall":
-		// The adapters are the machine's, whoever asks.
 	default:
 		if chat := os.Getenv(agentenv.Chat); chat != "" {
 			q.params["chat"] = chat
@@ -664,7 +641,6 @@ func (e *env) debugAsk(q debugAsked) error {
 	case ctx.Err() != nil:
 		return stopped("Stopped waiting. The program is as it was: nyte debug list says how.")
 	case failed != nil && failed.refused != nil && q.id != "" && (failed.refused.Code == api.CodeNotFound || failed.refused.Code == api.CodeEnded || failed.refused.Code == api.CodeConflict):
-		// The server calls a kept program a debug session.
 		headline := "Can't find a kept program with the ID " + printable(q.id)
 		next := step{label: "See the programs there are", argv: []string{"nyte", "debug", "list"}}
 		switch failed.refused.Code {
@@ -699,8 +675,6 @@ func (e *env) debugAsk(q debugAsked) error {
 		return err
 	case r.Answer.State == "unavailable":
 		return unfinished(exitUnavailable)
-	// A program that ended where a stop was asked for is not one that
-	// stopped, however complete the answer.
 	case q.seeks && r.Program != nil && r.Program.Stop == nil && r.Program.End != nil && r.Program.End.Why == "exited":
 		return unfinished(exitFound)
 	case r.Answer.State != "complete":
@@ -709,9 +683,6 @@ func (e *env) debugAsk(q debugAsked) error {
 	return nil
 }
 
-// valued writes a variable or a value as a row has it. The type is left out
-// where the value begins with it, as a Go struct's does, written in full or
-// without the folders of its packages.
 func (v debugVariable) valued() string {
 	said := printable(v.Name + v.Expression)
 	if v.Type != "" && !strings.HasPrefix(v.Value, v.Type) && !strings.HasPrefix(v.Value, debugFolders.ReplaceAllString(v.Type, "")) {
@@ -724,8 +695,6 @@ func (v debugVariable) valued() string {
 	return said
 }
 
-// place is where a frame is, whose path is printed as shown. An adapter may
-// have no line for one.
 func (f debugFrame) place(shown string) string {
 	if f.Line == 0 {
 		return shown + " (no line)"
@@ -733,14 +702,10 @@ func (f debugFrame) place(shown string) string {
 	return fmt.Sprintf("%s:%d", shown, f.Line)
 }
 
-// text is an answer as a command prints it: its rows, up to the limit, then
-// the one line that says how the call ended.
 func (r debugResult) text(cwd string, q debugAsked) string {
 	if r.Answer.Declared != "" {
 		r.Answer.Declared = "; " + printable(r.Answer.Declared)
 	}
-	// A path is relative to the folder of the program it is of, and is
-	// printed relative to the working directory.
 	in := func(folder string) codeScope { return codeScope{folder: folder, cwd: cwd} }
 	s := in(r.Folder)
 	if r.Program != nil {
@@ -925,7 +890,6 @@ func (r debugResult) text(cwd string, q debugAsked) string {
 		return out.String()
 	}
 
-	// How the program is now, and what became of it.
 	if program != nil {
 		kept := "; kept as " + program.ID
 		if q.id != "" {

@@ -101,7 +101,6 @@ export interface ChatTranscriptProps {
   readonly readThrough?: StoreSequence;
   readonly steered?: readonly StoreItem[];
   readonly held?: boolean;
-  /** Messages the server is slow to take. */
   readonly unsent?: readonly StoreItem[];
   readonly cwd?: string;
   readonly files?: readonly MentionFile[];

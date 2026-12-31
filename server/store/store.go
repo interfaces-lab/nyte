@@ -42,9 +42,6 @@ const (
 	maxWriteBatch         = 64
 	sharedPragmas         = "_pragma=busy_timeout(5000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
 
-	// Every commit empties a reader's cache, so a big one barely speeds up reads, and the
-	// allocator SQLite runs on here rounds each 4 KB page it caches up to
-	// 8 KB: a pool of readers at 32 MB each held a gigabyte.
 	writerCache = "_pragma=cache_size(-32000)"
 	readerCache = "_pragma=cache_size(-2000)"
 
@@ -119,15 +116,13 @@ type writeReq struct {
 }
 
 type Tx struct {
-	write    *db.Queries
-	costs    *costs
-	outlines outlineReader
-	at       time.Time
-	now      string
-	latest   Sequence
-	sequence Sequence
-	// touched are the chats the write changed, marked those only read, which
-	// moves no chat up the list, and deleted those it removed.
+	write       *db.Queries
+	costs       *costs
+	outlines    outlineReader
+	at          time.Time
+	now         string
+	latest      Sequence
+	sequence    Sequence
 	touched     []touched
 	marked      []id.Chat
 	deleted     []id.Chat
@@ -139,11 +134,8 @@ type Tx struct {
 }
 
 type touched struct {
-	chat id.Chat
-	// stamped says the chat's row already carries the write's sequence.
-	stamped bool
-	// grew says an entry was added, and more that something beside its entries,
-	// its head and what its run used changed.
+	chat       id.Chat
+	stamped    bool
 	grew, more bool
 }
 
@@ -167,9 +159,7 @@ type waiting struct {
 
 type Reader interface {
 	queries() *db.Queries
-	// outlined says whether the reader sees writes not committed yet.
 	outlined() (from outlineReader, uncommitted bool)
-	// readBodies counts the bytes of entries' bodies the reader read.
 	readBodies(bytes int)
 }
 
@@ -301,11 +291,7 @@ func InUse(path string) bool {
 	return errors.Is(unix.Flock(int(file.Fd()), unix.LOCK_SH|unix.LOCK_NB), unix.EWOULDBLOCK)
 }
 
-// Holder reads which process has the database, from the lock it holds on it.
-// lock is nil when no process holds one: what the file names then is of a
-// process that is gone, and its ID may be another's by now. pid is 0 when the
-// lock names no process. The holder writes the name after it takes the lock, so
-// the process named has yet to be found with the lock open.
+// Holder reads which process has the database, from the lock it holds on it; pid is 0 when the lock names none.
 func Holder(path string) (pid int, lock fs.FileInfo, err error) {
 	file, err := os.Open(filepath.Clean(path) + ".lock")
 	if errors.Is(err, fs.ErrNotExist) {
@@ -746,8 +732,7 @@ func (s *Store) Wake(chat id.Chat) {
 	s.chatWatchers.wake(chat)
 }
 
-// Woken counts how often a chat's watchers were woken since the first of them
-// came. While it stands still they have nothing new to see.
+// Woken counts how often a chat's watchers were woken since the first of them came.
 func (s *Store) Woken(chat id.Chat) int {
 	s.chatWatchers.mu.Lock()
 	defer s.chatWatchers.mu.Unlock()
@@ -779,8 +764,7 @@ func (s *Store) wakeList(tx *Tx) {
 	s.followers.wake(rows)
 }
 
-// FollowList is WatchList for one who keeps the list: Changed says which chats
-// changed since it was last asked, and how.
+// FollowList is WatchList for one who keeps the list: Changed says which chats changed since it was last asked.
 func (s *Store) FollowList() (*Follower, func()) { return s.followers.add(map[id.Chat]Growth{}) }
 
 func (s *Store) WakeQueue() {
@@ -841,8 +825,7 @@ func ptrs[T any](values []T) []*T {
 	return out
 }
 
-// AfterCommit runs saved once the write is on disk, before Write returns and
-// before anyone is told.
+// AfterCommit runs saved once the write is on disk, before Write returns and before anyone is told.
 func (t *Tx) AfterCommit(saved func()) { t.afterCommit = append(t.afterCommit, saved) }
 
 func (t *Tx) Position() Sequence { return max(t.sequence, t.latest) }
@@ -891,7 +874,6 @@ func (t *Tx) touch(chat id.Chat) (sequence int64) {
 	return int64(t.bump())
 }
 
-// grow is touch for what an agent's step writes.
 func (t *Tx) grow(chat id.Chat) (sequence int64) {
 	t.touching(chat)
 	return int64(t.bump())
@@ -965,8 +947,6 @@ func (w *waiters[K]) wake(key K) {
 
 const maxCachedStmts = 128
 
-// statements prepares each query once on what it runs over: a connection, or
-// the pool, which prepares it again on each connection it uses.
 type statements struct {
 	over     db.DBTX
 	costs    *costs
@@ -1045,9 +1025,6 @@ func (c *statements) QueryRowContext(ctx context.Context, query string, args ...
 	return c.over.QueryRowContext(ctx, query, args...)
 }
 
-// writeDBTX runs the writer's statements unaffected by a write's context, which
-// would otherwise interrupt a statement of the transaction other writes share.
-// A write whose context ends fails before its next statement instead.
 type writeDBTX struct {
 	*stmtConn
 }

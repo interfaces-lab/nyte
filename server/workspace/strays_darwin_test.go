@@ -16,8 +16,6 @@ import (
 
 const private = "private\n"
 
-// strays put a private file that git ignores where git knows one, and answer
-// the path git knows and that of the private file.
 var strays = map[string]func(r *gittest.Repo) (known, stray string){
 	"where a file was deleted": func(r *gittest.Repo) (string, string) {
 		r.Git("rm", "-q", "local.env")
@@ -41,7 +39,6 @@ var strays = map[string]func(r *gittest.Repo) (known, stray string){
 	},
 }
 
-// recorded is whether a repository's objects, below dir, have the private text.
 func recorded(t *testing.T, r *gittest.Repo, dir string) bool {
 	t.Helper()
 	at := filepath.Join(r.Dir, ".git", "private")

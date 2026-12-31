@@ -395,7 +395,6 @@ func TestAServerThatStopsWaitsForTheSnapshotOfARunItStopped(t *testing.T) {
 	s.Owner().Call("chats.create", params{"id": s.chat, "folder": folder}).AssertOK()
 	s.say("go", "")
 	s.claims()
-	// While the engine holds the run, a stop can't finish.
 	s.held.Watch("runs.hold", params{}).Next()
 	s.held.Reply("looking")
 	s.Owner().Watch("runs.stop", params{"chat": s.chat, "run": s.held.ID})

@@ -163,8 +163,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   const lost = new ServerError("unavailable", "The connection to the server closed.");
   let next = 0;
   let closed = false;
-  // WARNING: A server from before December 16, 2026 closes the connection on a TagAck, so acks wait for its answer to TagAcks.
-  let serverTakesAcks = false;
+  let serverMayCloseOnAck = true;
 
   if (useBinary) socket.binaryType = "arraybuffer";
   opened.promise.catch(() => undefined);
@@ -223,7 +222,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
     const len = bytes.length;
     if (len < 2) return;
     if (bytes[0] === TAG.acks) {
-      serverTakesAcks = true;
+      serverMayCloseOnAck = false;
       return;
     }
     let id = 0;
@@ -350,7 +349,7 @@ export function connect(socket: ServerSocket, serving?: Serving): Server {
   };
 
   const sendAck = (id: number): void => {
-    if (!serverTakesAcks || closed || socket.readyState !== OPEN || !pending.has(id)) return;
+    if (serverMayCloseOnAck || closed || socket.readyState !== OPEN || !pending.has(id)) return;
     scratch[0] = TAG.ack;
     send(scratch.slice(0, writeVarint(scratch, 1, id)));
   };

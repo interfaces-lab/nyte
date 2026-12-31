@@ -33,10 +33,7 @@ export interface MarkdownProps {
   readonly onOpenFile?: (target: MarkdownFileTarget) => void;
   /** Opens an `http` or `https` link. Without it, a click on a link follows it as the browser does. */
   readonly onOpenUrl?: (url: string) => void;
-  /**
-   * A link to `agent:abc` with `schemes={{ agent: draw }}` renders `draw({ target: "abc", label })`
-   * in place.
-   */
+  /** Renders a link to `agent:abc` as `schemes.agent({ target: "abc", label })`. */
   readonly schemes?: Readonly<
     Record<string, (link: { readonly target: string; readonly label: string }) => ReactNode>
   >;
@@ -97,31 +94,37 @@ function fileCitations(initial: CiteFile, schemes: readonly string[]) {
   };
 }
 
+const styledElements = {
+  p: styled("p", props(proseStyles.paragraph, proseStyles.rag)),
+  h1: styled("h1", props(proseStyles.heading, proseStyles.h1)),
+  h2: styled("h2", props(proseStyles.heading, proseStyles.h2)),
+  h3: styled("h3", props(proseStyles.heading, proseStyles.h3)),
+  h4: styled("h4", props(proseStyles.heading, proseStyles.h4)),
+  h5: styled("h5", props(proseStyles.heading, proseStyles.h5)),
+  h6: styled("h6", props(proseStyles.heading, proseStyles.h6)),
+  strong: styled("strong", props(proseStyles.strong)),
+  ul: styled("ul", props(proseStyles.list, proseStyles.unorderedList)),
+  ol: styled("ol", props(proseStyles.list, proseStyles.orderedList)),
+  li: styled("li", props(proseStyles.listItem, proseStyles.rag)),
+  input: styled("input", props(proseStyles.taskCheckbox)),
+  blockquote: styled("blockquote", props(proseStyles.blockquote)),
+  hr: styled("hr", props(proseStyles.rule)),
+} satisfies Components;
+
 // WARNING: cite paths in the HTML Words writes. Words strips whatever is patched onto a streaming block.
 function proseComponents(cite: CiteFile, schemes: readonly string[]): Components {
-  return {
-    p: styled("p", props(proseStyles.paragraph, proseStyles.rag)),
-    h1: styled("h1", props(proseStyles.heading, proseStyles.h1)),
-    h2: styled("h2", props(proseStyles.heading, proseStyles.h2)),
-    h3: styled("h3", props(proseStyles.heading, proseStyles.h3)),
-    h4: styled("h4", props(proseStyles.heading, proseStyles.h4)),
-    h5: styled("h5", props(proseStyles.heading, proseStyles.h5)),
-    h6: styled("h6", props(proseStyles.heading, proseStyles.h6)),
-    strong: styled("strong", props(proseStyles.strong)),
-    // WARNING: keep `a` before `inlineCode`, so code inside a link is marked and stays uncited.
+  const linkBeforeItsCode = {
     a: (html: string) => linkHook(html, cite, schemes),
     inlineCode: (html: string) => codeHook(html, cite),
-    ul: styled("ul", props(proseStyles.list, proseStyles.unorderedList)),
-    ol: styled("ol", props(proseStyles.list, proseStyles.orderedList)),
-    li: styled("li", props(proseStyles.listItem, proseStyles.rag)),
-    input: styled("input", props(proseStyles.taskCheckbox)),
-    blockquote: styled("blockquote", props(proseStyles.blockquote)),
-    hr: styled("hr", props(proseStyles.rule)),
+  };
+  const tableCells = {
+    ...styledElements,
+    ...linkBeforeItsCode,
     div: codeBlockIsland,
     img: imageIsland,
-    // WARNING: keep `table` last. Words applies components in order, so its cells arrive styled.
-    table: tableIsland,
-  } satisfies Components;
+  };
+
+  return { ...tableCells, table: tableIsland };
 }
 
 function filePath(url: string): string {

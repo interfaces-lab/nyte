@@ -14,15 +14,14 @@ import (
 
 type (
 	acted struct {
-		Changes []code.Change `json:"changes"`
-		Applied bool          `json:"applied"`
-		ID      string        `json:"id"`
-		Actions []code.Action `json:"actions"`
-		Inputs  []code.Input  `json:"inputs"`
-		Leaves  string        `json:"leaves"`
-		// Unchanged is counted by the methods that take several files.
-		Unchanged int         `json:"unchanged"`
-		Answer    code.Answer `json:"answer"`
+		Changes   []code.Change `json:"changes"`
+		Applied   bool          `json:"applied"`
+		ID        string        `json:"id"`
+		Actions   []code.Action `json:"actions"`
+		Inputs    []code.Input  `json:"inputs"`
+		Leaves    string        `json:"leaves"`
+		Unchanged int           `json:"unchanged"`
+		Answer    code.Answer   `json:"answer"`
 	}
 	offered struct {
 		Actions []code.Action `json:"actions"`
@@ -30,9 +29,6 @@ type (
 	}
 )
 
-// shop is a module the fake server offers to change: a function with lines
-// to extract and calls to inline, a name used twice, and classes of one name
-// in two folders.
 var shop = map[string]string{
 	"go.mod":       "module example.com/fake\n",
 	"lib/price.go": "def total\nuse total\nuse total\ncall total\ncall stubborn\ndef stubborn\ndef disabled\nclass Rect\n",
@@ -42,12 +38,10 @@ var shop = map[string]string{
 	"app/main.go":  "import ../lib/price.go\ncall total\n",
 }
 
-// unavailable is what an operation that changes nothing answers.
 func unavailable(got acted, reason string) bool {
 	return !got.Applied && len(got.Changes) == 0 && got.ID == "" && same(got.Answer, code.Answer{State: code.Unavailable, Provider: "gopls", Reason: reason})
 }
 
-// asks says an answer asks for one input, as wanted.
 func asks(got acted, want code.Input) bool {
 	if len(got.Inputs) != 1 {
 		return false
@@ -77,7 +71,6 @@ func TestAnActionIsListedWithWhatItAsksAndTakenByItsKind(t *testing.T) {
 	before := files(t, dir)
 	needs := "gopls needs 1 input that the call does not give, or gives as it does not take it; inputs says which"
 
-	// What is offered at a place is listed with what each asks.
 	there := owner.Call("code.actions", params{"folder": dir, "path": "lib/price.go", "line": 8, "column": 7}).Decode[offered]("")
 	if len(there.Actions) != 1 || there.Actions[0].Kind != "refactor.rewrite.implementInterface" || len(there.Actions[0].Inputs) != 1 || there.Actions[0].Inputs[0].Name != "interface" || there.Actions[0].Inputs[0].Default != "error" || !same(there.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "1 action"}) {
 		t.Errorf("the actions at a class are %+v, want the one, with the interface it asks for", there)
@@ -91,9 +84,6 @@ func TestAnActionIsListedWithWhatItAsksAndTakenByItsKind(t *testing.T) {
 	owner.Call("code.actions", params{"folder": dir, "path": "lib/price.go", "line": 99, "column": 1}).AssertCode(api.CodeBadRequest)
 	owner.Call("code.act", params{"folder": dir, "path": "lib/price.go", "line": 1, "column": 1}).AssertCode(api.CodeBadRequest)
 
-	// An action the provider resolves to its edit is followed by what the
-	// row says follows its kind: the line the provider left spaces after is
-	// formatted. One it resolves to a command that fails is its no.
 	inline := call("code.act", params{"path": "lib/price.go", "line": 4, "column": 6, "kind": "refactor.inline", "plan": true})
 	if want := "@@ -1,7 +1,7 @@\n def total\n use total\n use total\n-call total\n+use total\n call stubborn\n"; !strings.Contains(diffs(inline), want) || inline.Answer.State != code.Complete {
 		t.Errorf("inlining a call plans %+v, want the line the provider wrote without the spaces it left:\n%s", inline, want)
@@ -108,7 +98,6 @@ func TestAnActionIsListedWithWhatItAsksAndTakenByItsKind(t *testing.T) {
 		t.Errorf("an input the provider did not ask for answers %+v, want it named and nothing done", spare)
 	}
 
-	// A name the provider looks up may be given short when one thing has it.
 	implement := params{"path": "lib/price.go", "line": 8, "column": 7, "kind": "refactor.rewrite.implementInterface", "plan": true}
 	implement["inputs"] = params{"interface": "Solid"}
 	if one := call("code.act", implement); !strings.Contains(diffs(one), "+is lib.Solid\n") {
@@ -126,7 +115,6 @@ func TestAnActionIsListedWithWhatItAsksAndTakenByItsKind(t *testing.T) {
 
 	sameFiles(t, "after what was planned and refused", files(t, dir), before)
 
-	// The edit a command sends is collected, planned and applied once.
 	move := params{"path": "lib/notes.go", "line": 1, "column": 5, "kind": "refactor.move", "inputs": params{"to": "lib/made.go"}, "plan": true}
 	plan := call("code.act", move)
 	if len(plan.Changes) != 2 || plan.Changes[0].Operation != "create" || plan.Leaves == "" {
@@ -139,8 +127,6 @@ func TestAnActionIsListedWithWhatItAsksAndTakenByItsKind(t *testing.T) {
 		t.Errorf("the move answers %+v and leaves %q", moved, files(t, dir))
 	}
 
-	// An edit the server sends for a command the editor runs is applied as
-	// it comes.
 	owner.Call("language.request", params{"folder": dir, "path": "lib/price.go", "method": "workspace/executeCommand", "params": params{
 		"command":     "gopls.move_declaration",
 		"arguments":   []params{{"Location": params{"uri": "file://" + filepath.Join(dir, "lib", "price.go"), "range": params{"start": params{"line": 5, "character": 0}, "end": params{"line": 5, "character": 0}}}}},

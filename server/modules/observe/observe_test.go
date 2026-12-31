@@ -21,13 +21,6 @@ import (
 
 type params = nytetest.Params
 
-// The language server of these tests is lsptest's, started as the
-// TypeScript server: a file's lines import a path, def a name or use one, and
-// a use of what nothing the file sees declares is an error. A file with the
-// line refuse is one it refuses to say what is wrong in. It reads a file
-// from the disk unless it is shown the file, and writes each request it gets
-// to the file a world has as asked. While the file a world has as hangs is
-// there, it never answers what is wrong in a file.
 func TestMain(m *testing.M) {
 	if lsptest.Served() {
 		return
@@ -89,8 +82,6 @@ func (o *observation) found() []string {
 	return lines
 }
 
-// world is a server, a folder with the language server in it, and a chat
-// there. asked is where the language server writes each request it gets.
 type world struct {
 	t      *testing.T
 	app    *nytetest.App
@@ -102,8 +93,6 @@ type world struct {
 	chat   string
 }
 
-// app is a package where main uses what lib declares, beside another
-// package that has an error nobody made today.
 var packages = map[string]string{
 	".gitignore":         "node_modules\n",
 	"package.json":       "{}\n",
@@ -129,9 +118,6 @@ func files(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// in starts a server with observing on and a chat in a folder that holds the
-// files, with the language server installed there. A folder made by repository
-// is one git tracks, committed.
 func in(t *testing.T, dir string, create params) *world {
 	t.Helper()
 	w := off(t, dir, create)
@@ -139,7 +125,6 @@ func in(t *testing.T, dir string, create params) *world {
 	return w
 }
 
-// off is in with observing as a new server has it: off.
 func off(t *testing.T, dir string, create params) *world {
 	t.Helper()
 	asked, hangs := filepath.Join(t.TempDir(), "asked"), filepath.Join(t.TempDir(), "hangs")
@@ -160,8 +145,6 @@ func repository(t *testing.T, with map[string]string) string {
 	return repo.Dir
 }
 
-// run sends a message, has the engine claim the run and do what work does in
-// it, and ends it. It answers with the run once runs.finish has.
 func (w *world) run(work func(run *enginetest.Run)) string {
 	w.t.Helper()
 	w.owner.Call("chats.send", params{"chat": w.chat, "id": nytetest.NewID("entry"), "text": "go"}).AssertOK()
@@ -179,7 +162,6 @@ func (w *world) claimed(work func(run *enginetest.Run)) string {
 	return run.ID
 }
 
-// tool has the server run one tool call of the run.
 func tool(run *enginetest.Run, name string, input params) {
 	call := nytetest.NewID("call")
 	run.Append(enginetest.ToolCall(call, name, input)).AssertOK()
@@ -194,7 +176,6 @@ func shell(command string) func(*enginetest.Run) {
 	return func(run *enginetest.Run) { tool(run, "shell", params{"command": command}) }
 }
 
-// idle waits until no run waits to be observed or is being.
 func (w *world) idle() {
 	w.t.Helper()
 	patience := time.After(nytetest.Patience)
@@ -211,7 +192,6 @@ func (w *world) idle() {
 	}
 }
 
-// observed reads what a run's view carries once the observer is idle.
 func (w *world) observed(run string) *observation {
 	w.t.Helper()
 	w.idle()
@@ -236,22 +216,16 @@ func TestARunsFolderIsObservedOnceItEnds(t *testing.T) {
 		return string(gittest.At(t, dir).Git("status", "--porcelain", "--ignored"))
 	}
 
-	// A run that changes nothing is not observed, and nothing is asked of a
-	// language server.
 	if got := w.observed(w.run(nil)); got != nil {
 		t.Errorf("a run that changed no file has the observation %+v, want none", got)
 	}
 	if asked := w.requests(); asked != "" {
 		t.Errorf("after a run that changed no file the language server was asked\n%s", asked)
 	}
-	// Nor is one that changed only what no checker reads.
 	if got := w.observed(w.run(shell("echo more >> docs/readme.md"))); got != nil {
 		t.Errorf("a run that changed only a file no language server serves has the observation %+v, want none", got)
 	}
 
-	// A run that leaves its package clean has a clean observation, which is
-	// read with the chat and is not sent to who watches it. The package is
-	// checked, not the file: main.ts is asked about though lib.ts changed.
 	following := w.owner.Watch("turns.watch", params{"chat": w.chat})
 	following.Next()
 	before := status()
@@ -262,13 +236,10 @@ func TestARunsFolderIsObservedOnceItEnds(t *testing.T) {
 	if asked := w.requests(); !strings.Contains(asked, "textDocument/diagnostic "+filepath.Join(dir, "app", "main.ts")) || strings.Contains(asked, "other/") {
 		t.Errorf("for a change to app/lib.ts the language server was asked\n%s\nwant it asked about app/main.ts and nothing of other", asked)
 	}
-	// The check wrote nothing into the folder.
 	if after := strings.ReplaceAll(status(), " M app/lib.ts\n", ""); after != strings.ReplaceAll(before, " M app/lib.ts\n", "") {
 		t.Errorf("the folder's status was\n%s\nbefore the check and is\n%s\nafter it", before, after)
 	}
 
-	// An edit that breaks a caller in the same package is one new error:
-	// the check before found app as this run started on it.
 	broke := w.run(edits("app/lib.ts", "def greet\n", "def hello\n"))
 	ended := false
 	seen := following.Until(func(j *nytetest.JSON) bool {
@@ -295,39 +266,31 @@ func TestARunsFolderIsObservedOnceItEnds(t *testing.T) {
 		t.Errorf("a run that changed nothing after the break has the observation %+v, want none", clean)
 	}
 
-	// A run that fixes it through the shell records it as fixed, and has
-	// nothing to show.
 	fixed := w.observed(w.run(shell("printf 'def greet\\ndef part\\n' > app/lib.ts")))
 	if fixed == nil || fixed.State != "clean" || fixed.Counts != (counts{Fixed: 1}) || fixed.Changed != 1 || fixed.Edited != 0 || !slices.Equal(fixed.Scopes, []scope{{"app", "start"}}) {
 		t.Fatalf("the run that fixed main.ts was observed as %+v, want it clean with 1 fixed, and no file its edit tool wrote", fixed)
 	}
 
-	// A command that breaks the caller is observed as an edit is.
 	again := w.observed(w.run(shell("printf 'def part\\n' > app/lib.ts")))
 	if want := []string{"app/main.ts:2:5 undefined: greet | new in app"}; again == nil || !slices.Equal(again.found(), want) || again.Counts != (counts{New: 1}) {
 		t.Fatalf("the command that broke main.ts was observed as %+v, want one new error in app", again)
 	}
 
-	// An error that was there before the chat first worked in a package is
-	// present, not new: nothing says when it came.
 	old := w.observed(w.run(edits("other/note.ts", "def note\n", "def note\ndef more\n")))
 	if want := []string{"other/old.ts:1:5 undefined: missing | present in other"}; old == nil || old.State != "findings" || !slices.Equal(old.found(), want) || old.Counts != (counts{Present: 1}) || !slices.Equal(old.Scopes, []scope{{"other", "none"}}) {
 		t.Fatalf("a first run in other was observed as %+v with %q, want its old error present and compared with nothing", old, old.found())
 	}
-	// Once seen, it is neither new nor shown again.
 	seenAgain := w.observed(w.run(edits("other/note.ts", "def more\n", "def most\n")))
 	if seenAgain == nil || seenAgain.State != "findings" || len(seenAgain.Findings) != 0 || seenAgain.Counts != (counts{Unchanged: 1}) {
 		t.Fatalf("a second run in other was observed as %+v, want its old error unchanged and not listed", seenAgain)
 	}
 
-	// An observation outlives the server.
 	following.Cancel()
 	w.app.Restart()
 	if kept := w.observed(broke); kept == nil || !slices.Equal(kept.found(), got.found()) {
 		t.Errorf("after a restart the run that broke main.ts has the observation %+v, want the one it had", kept)
 	}
 
-	// A fork's copy of the run has it too.
 	forked := nytetest.NewID("chat")
 	w.owner.Call("chats.fork", params{"chat": w.chat, "id": forked}).AssertOK()
 	copies := w.owner.Call("chats.read", params{"chat": forked}).Decode[[]runView]("runs")
@@ -336,7 +299,6 @@ func TestARunsFolderIsObservedOnceItEnds(t *testing.T) {
 	}
 }
 
-// engineSees is everything the engine's socket answered with, as text.
 type engineSees struct {
 	t    *testing.T
 	seen []string
@@ -366,13 +328,8 @@ func TestNothingOfAnObservationReachesTheAgent(t *testing.T) {
 	if got := w.observed(broke); got == nil || got.Counts.New != 1 {
 		t.Fatalf("the run that broke main.ts was observed as %+v, want one new error", got)
 	}
-	// What only the observation says: the file the error is in, which the
-	// run never read or named, the error, and how many there are.
 	secret := []string{"main.ts", "undefined", "observation", "findings", "new error"}
 
-	// Nyte's own loop: the next run's claim, with its history and its
-	// instructions, the tools it is offered, the result of a tool the server
-	// runs, the messages it takes between steps, and what ends it.
 	sees := &engineSees{t: t}
 	w.owner.Call("chats.send", params{"chat": w.chat, "id": nytetest.NewID("entry"), "text": "go on"}).AssertOK()
 	next := w.engine.Claim()
@@ -382,13 +339,9 @@ func TestNothingOfAnObservationReachesTheAgent(t *testing.T) {
 	sees.add("tools.call", next.Watch("tools.call", params{"call": "list"}).End().JSON().Raw(""))
 	sees.add("runs.take", next.Call("runs.take", params{"after": next.Reply("looked")}).JSON().Raw(""))
 	sees.add("runs.finish", next.Finish().Raw(""))
-	// The run that was observed, read again by the engine that held it.
 	sees.add("runs.finish again", w.engine.Call("runs.finish", params{"run": broke}).JSON().Raw(""))
 	sees.lacks(secret...)
 
-	// A harness, as Claude Code and Codex are run: the claim, the hold it
-	// works under, a run it continues by itself, and a subagent it delegates
-	// to inside itself.
 	held := &engineSees{t: t}
 	w.owner.Call("chats.send", params{"chat": w.chat, "id": nytetest.NewID("entry"), "text": "and on"}).AssertOK()
 	harness := w.engine.Claim()
@@ -409,7 +362,6 @@ func TestNothingOfAnObservationReachesTheAgent(t *testing.T) {
 	held.add("runs.finish continued", continued.Finish().Raw(""))
 	held.lacks(secret...)
 
-	// The owner's reads are not the engine's to make.
 	w.engine.Call("chats.read", params{"chat": w.chat}).AssertCode(api.CodeDenied)
 }
 
@@ -422,8 +374,6 @@ func TestObservingOffChecksNothing(t *testing.T) {
 	if asked := w.requests(); asked != "" {
 		t.Errorf("with observing off, the language server was started and asked\n%s", asked)
 	}
-	// On again, the next run is observed, and has nothing earlier to compare
-	// with.
 	w.owner.Call("settings.set", params{"id": "agents.observe", "value": true}).AssertOK()
 	got := w.observed(w.run(edits("app/lib.ts", "def hello\n", "def hallo\n")))
 	if want := []string{"app/main.ts:2:5 undefined: greet | present in app"}; got == nil || !slices.Equal(got.found(), want) {
@@ -454,20 +404,14 @@ func TestADeclaredCheckerRunsOnlyWhereTheRunMayRunCommands(t *testing.T) { //nol
 		}
 	}
 
-	// In a folder the owner has not trusted, the language server checks and
-	// the declared checker is named as not run.
 	untrusted := in(t, repository(t, declares()), nil)
 	untrusted.owner.Call("workspace.trust", params{"folder": untrusted.folder, "trusted": false}).AssertOK()
 	notRun(untrusted.observed(untrusted.run(breaks)), "the folder is not trusted")
 
-	// In a trusted folder, a run that may not run commands has none run for
-	// it: the checker is the repository's code, which the run may have
-	// edited.
 	trusted := repository(t, declares())
 	reads := in(t, trusted, params{"tools": []string{"read", "list", "search", "edit"}})
 	reads.owner.Call("workspace.trust", params{"folder": trusted, "trusted": true}).AssertOK()
 	notRun(reads.observed(reads.run(breaks)), "the run was not allowed to run commands")
-	// The owner's own check of the same folder runs it.
 	if found := reads.owner.Call("code.check", params{"folder": trusted, "paths": []string{"app"}}).Decode[[]struct {
 		Message string `json:"message"`
 	}]("diagnostics"); len(found) != 2 {
@@ -477,7 +421,6 @@ func TestADeclaredCheckerRunsOnlyWhereTheRunMayRunCommands(t *testing.T) { //nol
 		t.Fatal(err)
 	}
 
-	// A run that may run commands has it run.
 	open := in(t, trusted, nil)
 	open.owner.Call("workspace.trust", params{"folder": trusted, "trusted": true}).AssertOK()
 	got := open.observed(open.run(edits("app/lib.ts", "def hello\n", "def hallo\n")))
@@ -506,9 +449,6 @@ func TestADeclaredProviderStartsAsDeclaredOnlyWhereTheRunMayRunCommands(t *testi
 	const unused = ".nyte/code.json declares how typescript starts, not used: the run was not allowed to run commands"
 	want := []string{"app/main.ts:2:5 undefined: greet | present in app"}
 
-	// In a trusted folder, a run that may not run commands has the server
-	// started as its row has it: the script it is declared to start under
-	// is the repository's code, which the run may have edited.
 	reads := in(t, trusted, params{"tools": []string{"read", "list", "search", "edit"}})
 	reads.owner.Call("workspace.trust", params{"folder": trusted, "trusted": true}).AssertOK()
 	got := reads.observed(reads.run(edits("app/lib.ts", "def greet\n", "def hello\n")))
@@ -519,8 +459,6 @@ func TestADeclaredProviderStartsAsDeclaredOnlyWhereTheRunMayRunCommands(t *testi
 		t.Errorf("the script the server is declared to start under ran for a run that may not run commands: %q", started)
 	}
 
-	// The owner's own check of the same folder starts it as declared, and
-	// a later run that may not run commands is still not answered by it.
 	reads.owner.Call("code.check", params{"folder": trusted, "paths": []string{"app"}}).JSON().Equals("answer.state", "complete").Missing("answer.declared")
 	if started := starts(); started != "started\n" {
 		t.Errorf("the owner's code.check of the trusted folder left %q, want the server started once under the declared script", started)
@@ -530,7 +468,6 @@ func TestADeclaredProviderStartsAsDeclaredOnlyWhereTheRunMayRunCommands(t *testi
 		t.Errorf("with the declared server running, a run that may not run commands was observed as %+v (answer %+v) after the starts %q, want declared %q and no start more", again, again.Answer, starts(), unused)
 	}
 
-	// A run that may run commands has it started as declared.
 	open := in(t, trusted, nil)
 	open.owner.Call("workspace.trust", params{"folder": trusted, "trusted": true}).AssertOK()
 	got = open.observed(open.run(edits("app/lib.ts", "def hallo\n", "def hullo\n")))
@@ -547,12 +484,8 @@ func TestAnObservationIsBoundedAndOneAtATimeForAFolder(t *testing.T) {
 	dir := repository(t, packages)
 	w := in(t, dir, nil)
 
-	// A check that does not end is cut off, and the observation says so.
-	// The run ended meanwhile: runs.finish answered while the check hung.
 	files(t, filepath.Dir(w.hangs), map[string]string{"hangs": ""})
 	slow := w.run(edits("app/lib.ts", "def greet\n", "def greet\ndef part\n"))
-	// Two more runs end in the folder while that check hangs. The second
-	// takes the first one's place in the wait.
 	waited := w.run(edits("app/main.ts", "use greet\n", "use greet\nuse gone\n"))
 	last := w.run(edits("other/note.ts", "def note\n", "def note\ndef more\n"))
 	if waiting, _ := w.app.Server().Observing(); waiting != 3 {
@@ -568,8 +501,6 @@ func TestAnObservationIsBoundedAndOneAtATimeForAFolder(t *testing.T) {
 	if got := w.observed(waited); got == nil || got.State != "unfinished" || !strings.HasPrefix(got.Reason, "a later run ended in this folder before the check started") {
 		t.Errorf("the run that waited was observed as %+v, want it unfinished, its changes left to the later run's check", got)
 	}
-	// The last run's check covers what both changed. Neither scope has an
-	// earlier check, so nothing is new.
 	got := w.observed(last)
 	want := []string{"app/main.ts:3:5 undefined: gone | present in app", "other/old.ts:1:5 undefined: missing | present in other"}
 	if got == nil || !slices.Equal(got.found(), want) || got.Changed != 2 || !slices.Equal(got.Scopes, []scope{{"app", "none"}, {"other", "none"}}) {
@@ -613,9 +544,6 @@ func TestAFolderOutsideARepositoryIsObservedByWhenItsFilesWereWritten(t *testing
 	if clean == nil || clean.State != "clean" || !slices.Equal(clean.Scopes, []scope{{"app", "none"}}) || clean.Changed != 1 {
 		t.Fatalf("a run that left app clean was observed as %+v, want it clean with app checked", clean)
 	}
-	// With no snapshot to say the folder stood still, what is new is new
-	// since the check before, not since the run's start. A file removed is
-	// seen by its folder's time.
 	got := w.observed(w.run(shell("rm app/lib.ts")))
 	if want := []string{"app/main.ts:2:5 undefined: greet | new in app"}; got == nil || !slices.Equal(got.found(), want) || !slices.Equal(got.Scopes, []scope{{"app", "earlier"}}) {
 		t.Errorf("the run that removed lib.ts was observed as %+v with %q, want one new error in app, compared with the earlier check", got, got.found())
@@ -628,15 +556,10 @@ func TestWhatIsGoneCountsAsFixedOnlyWhereItsFileWasChecked(t *testing.T) {
 	with["app/odd.ts"] = "refuse\n"
 	w := in(t, repository(t, with), nil)
 
-	// The package has a file its server refuses, so every answer about the
-	// package is partial.
 	broke := w.observed(w.run(edits("app/lib.ts", "def greet\n", "def hello\n")))
 	if want := []string{"app/main.ts:2:5 undefined: greet | present in app"}; broke == nil || !slices.Equal(broke.found(), want) || broke.Answer.State != "partial" || !slices.Equal(broke.Answer.Unchecked, []unchecked{{What: "app/odd.ts", Why: "typescript: this file is not to be read"}}) {
 		t.Fatalf("the run that broke main.ts was observed as %+v (answer %+v), want its error present and odd.ts named as not checked", broke, broke.Answer)
 	}
-	// The error is gone after the next run. A partial answer does not say
-	// its file was checked, so the file is checked by name, and that says
-	// it is fixed.
 	fixed := w.observed(w.run(edits("app/lib.ts", "def hello\n", "def greet\n")))
 	if fixed == nil || fixed.State != "clean" || fixed.Counts != (counts{Fixed: 1}) || fixed.Answer.State != "partial" {
 		t.Fatalf("the run that fixed main.ts was observed as %+v, want it clean with 1 fixed, the answer still partial", fixed)
@@ -644,7 +567,6 @@ func TestWhatIsGoneCountsAsFixedOnlyWhereItsFileWasChecked(t *testing.T) {
 	if asked := strings.Count(w.requests(), "textDocument/diagnostic "+filepath.Join(w.folder, "app", "main.ts")); asked != 3 {
 		t.Errorf("the language server was asked about main.ts %d times, want 3: once for each run's package, and once by name for what was gone", asked)
 	}
-	// Broken again, the error is new again: it was not kept as still there.
 	again := w.observed(w.run(edits("app/lib.ts", "def greet\n", "def hallo\n")))
 	if want := []string{"app/main.ts:2:5 undefined: greet | new in app"}; again == nil || !slices.Equal(again.found(), want) {
 		t.Errorf("the run that broke main.ts again was observed as %+v, want the error new", again)
@@ -653,8 +575,6 @@ func TestWhatIsGoneCountsAsFixedOnlyWhereItsFileWasChecked(t *testing.T) {
 
 func TestAFindingIsNotFixedUntilWhatFoundItReadsItsFileAgainWithoutIt(t *testing.T) {
 	t.Parallel()
-	// The checker finds the same in app/lib.ts always, but not when it is
-	// asked about the folder and there is a file quiet.
 	declares := func(covers string) string {
 		return `{"version": 1, "checkers": [{"name": "lint", "files": ["` + covers + `"], "folder": "{path}", "file": "{path}", "reader": "lines", "command": "[ {paths} = app ] && [ -e quiet ] && exit 0; echo app/lib.ts:1:1: odd; exit 1"}]}`
 	}
@@ -681,9 +601,6 @@ func TestAFindingIsNotFixedUntilWhatFoundItReadsItsFileAgainWithoutIt(t *testing
 	}
 }
 
-// A change to a function's parameters leaves the edited file clean and
-// breaks its caller in another package of the module, which gopls finds
-// when the module is checked.
 func TestGoplsFindsTheCallerARunBroke(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("gopls"); err != nil {

@@ -67,7 +67,6 @@ export type ComposerSuggestionCatalog = ComposerSource<{
   readonly commands: readonly ExtensionsListed[];
   readonly skills: readonly ResourcesSkill[];
 }> & {
-  /** Reads the commands again, which an extension can add to at any time. */
   readonly load?: () => void;
 };
 

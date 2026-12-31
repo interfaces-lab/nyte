@@ -11,9 +11,6 @@ import (
 
 var update = flag.Bool("update", false, "rewrite code.schema.json")
 
-// The schema is kept beside the package for editors, which a file names as
-// its $schema. It is formatted as the repository formats JSON, so what is
-// compared is what the two say.
 func TestTheSchemaFileIsTheOneTheTypesMake(t *testing.T) {
 	t.Parallel()
 	schema, err := Schema()
@@ -46,7 +43,6 @@ func TestTheSchemaFileIsTheOneTheTypesMake(t *testing.T) {
 	}
 }
 
-// The repository's own file is one this server reads.
 func TestTheRepositorysOwnFileIsRead(t *testing.T) {
 	t.Parallel()
 	text, err := os.ReadFile("../../../.nyte/code.json")

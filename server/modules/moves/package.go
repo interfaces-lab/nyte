@@ -23,8 +23,6 @@ import (
 )
 
 const (
-	// format is the version of what is in a package. A server refuses one it
-	// doesn't know.
 	format    = 1
 	sizeLimit = attachments.UploadLimit
 
@@ -36,8 +34,7 @@ const (
 	tarBlock = 512
 
 	packageExt = ".tar"
-	// notesExt is of the list of repositories that have refs of a package.
-	notesExt = ".json"
+	notesExt   = ".json"
 )
 
 var objectName = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
@@ -60,14 +57,12 @@ func (m *Moves) scratch() (string, error) {
 	return os.MkdirTemp(partial, "move-")
 }
 
-// parcel is what goes in a package.
 type parcel struct {
 	Manifest manifest
 	bundle   string
 	said     *chats.Exported
 }
 
-// write makes the package whole beside where it goes, then moves it there.
 func (p *parcel) write(tmp, to string) (int64, error) {
 	bundle, err := os.Open(p.bundle)
 	if err != nil {
@@ -141,10 +136,8 @@ func (p *parcel) write(tmp, to string) (int64, error) {
 	return whole.Size(), os.Rename(tmp, to)
 }
 
-// inTar is what an entry of a size takes in a tar.
 func inTar(size int64) int64 { return tarBlock + (size+tarBlock-1)/tarBlock*tarBlock }
 
-// contents is a package that is open to read.
 type contents struct {
 	manifest
 	file *os.File
@@ -194,7 +187,6 @@ func (c *contents) about() error {
 	return nil
 }
 
-// entry finds an entry by its name.
 func (c *contents) entry(name string) (io.Reader, error) {
 	if _, err := c.file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -241,7 +233,6 @@ func (c *contents) extract(name, to string) error {
 	return errors.Join(err, file.Close())
 }
 
-// note saves that a repository has refs of a package, before it has them.
 func (m *Moves) note(name, repository string) error {
 	noted, err := m.noted(name)
 	if err != nil || slices.Contains(noted, repository) {
@@ -266,8 +257,7 @@ func (m *Moves) noted(name string) ([]string, error) {
 	return noted, err
 }
 
-// Expire removes the packages last written before cutoff, and the refs the
-// repositories they went to have of them.
+// Expire removes the packages last written before cutoff, and the refs the repositories they went to have of them.
 func (m *Moves) Expire(ctx context.Context, cutoff time.Time) error {
 	entries, err := os.ReadDir(m.opts.Dir)
 	if errors.Is(err, fs.ErrNotExist) {

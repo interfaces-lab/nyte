@@ -6,10 +6,7 @@ import (
 	"strings"
 )
 
-// Changed lists the files that differ between two snapshots of a folder's
-// repository, as Snapshot takes them: each file under folder that one has and
-// the other doesn't, or that they hold different content of, as an absolute
-// path, in path order.
+// Changed lists, as absolute paths in path order, the files under folder that differ between two snapshots.
 func (w *Workspace) Changed(ctx context.Context, folder, before, after string) ([]string, error) {
 	return withRepo(ctx, w, folder, func(r *repository) ([]string, error) {
 		out, err := r.git(ctx, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--end-of-options", before, after)

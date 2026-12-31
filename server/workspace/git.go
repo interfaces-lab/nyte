@@ -61,9 +61,8 @@ var gits struct {
 }
 
 type knownGit struct {
-	git   Git
-	marks []gitMark
-	// filled is whether git was seen to have checked files out in the folder.
+	git    Git
+	marks  []gitMark
 	filled bool
 }
 
@@ -84,8 +83,6 @@ func markOf(path string) gitMark {
 }
 
 func GitOf(ctx context.Context, folder string) (Git, error) {
-	// The marks are those of the folders the folder is really in: a link can
-	// lead past the .git that decides.
 	if resolved, err := filepath.EvalSymlinks(folder); err == nil {
 		folder = resolved
 	}
@@ -125,8 +122,6 @@ func GitOf(ctx context.Context, folder string) (Git, error) {
 		}
 	}
 
-	// A .git or HEAD git doesn't take for a repository may be one that git
-	// init is still making, so git is asked again until it does.
 	if g.Dir == "" && marked {
 		return g, nil
 	}
@@ -165,11 +160,9 @@ func MainFolder(ctx context.Context, folder string) (string, error) {
 
 // Checkout is the checkout a folder is in, as far as that can be told for sure.
 type Checkout struct {
-	// Top is the folder that holds it: the folder asked about or one above it,
-	// or nothing when no repository is there.
+	// Top is the folder that holds it, or nothing when no repository is there.
 	Top string
-	// Main is, for a linked worktree, the top of its repository's main checkout,
-	// or the repository itself when it is bare.
+	// Main is, for a linked worktree, the top of its repository's main checkout.
 	Main string
 	// Unsure is whether Top may be a worktree of a repository that can't be told.
 	Unsure bool
@@ -196,7 +189,6 @@ func CheckoutOf(ctx context.Context, folder string) (Checkout, error) {
 			case err == nil && at != folder:
 				return CheckoutOf(ctx, at)
 			case err == nil:
-				// The .git of a linked worktree is a file, which can be a link.
 				return Checkout{Top: at, Unsure: !info.IsDir()}, nil
 			case at == filepath.Dir(at):
 				return Checkout{}, nil
@@ -210,8 +202,6 @@ func CheckoutOf(ctx context.Context, folder string) (Checkout, error) {
 	return Checkout{Top: top, Main: main, Unsure: main == ""}, err
 }
 
-// mainOf is the main checkout of a linked worktree, or the repository when it is
-// bare, or nothing when the repository doesn't say so itself.
 func mainOf(ctx context.Context, g Git) (string, error) {
 	if !sameFolder(filepath.Dir(g.Dir), filepath.Join(g.Common, "worktrees")) {
 		return "", nil
@@ -224,9 +214,6 @@ func mainOf(ctx context.Context, g Git) (string, error) {
 	if !filepath.IsAbs(link) {
 		link = filepath.Join(g.Dir, link)
 	}
-	// The folders are compared and not the .git files, which can be links. A
-	// folder made again where a worktree was, with its .git, is that worktree to
-	// git too: nothing the repository keeps tells the two apart.
 	if !sameFolder(filepath.Dir(link), g.Top) {
 		return "", nil
 	}
@@ -250,11 +237,6 @@ func mainOf(ctx context.Context, g Git) (string, error) {
 	return main, nil
 }
 
-// filled says whether git checked files out in a folder: whether one is there
-// that the index has, by its inode and the time it was changed. Git takes the
-// folder a .git is in for its checkout, and nothing in the .git says when the
-// checkout is elsewhere, as git clone --separate-git-dir has it. A checkout that
-// was copied is not filled until a git status of its owner's reads it again.
 func filled(ctx context.Context, top string) (bool, error) {
 	gits.mu.Lock()
 	seen := gits.known[top].filled
@@ -296,8 +278,7 @@ func filled(ctx context.Context, top string) (bool, error) {
 	return false, nil
 }
 
-// Above is the folder itself or the one above it that is top, by the folder's
-// own path, or nothing when the folder isn't in top.
+// Above is the folder itself or the one above it that is top, or nothing when the folder isn't in top.
 func Above(folder, top string) string {
 	want, err := os.Stat(top)
 	if err != nil {
@@ -356,8 +337,6 @@ func ask(ctx context.Context, dir string, env []string, input []byte, args ...st
 	return out, exitError(ctx, err, stderr)
 }
 
-// look is ask for a command that starts nothing a repository's config names and
-// puts no file through a filter. It is what trust itself is found out with.
 func look(ctx context.Context, dir string, env []string, input []byte, args ...string) ([]byte, error) {
 	cmd, stderr, err := plainGit(ctx, dir, env, input, args)
 	if err != nil {
@@ -396,9 +375,6 @@ func atMost(ctx context.Context, cmd *exec.Cmd, stderr *bytes.Buffer, stop func(
 
 var gitConfig = []string{"-c", "core.quotePath=off", "-c", "color.ui=false", "-c", "core.fsmonitor=false"}
 
-// gitCommand is a git command that Nyte runs by itself. How much of what the
-// repository's config names it may start is for guardFor to say. No hook file is
-// run and nothing is fetched here, in any folder.
 func gitCommand(ctx context.Context, dir string, env []string, input []byte, args []string) (*exec.Cmd, *bytes.Buffer, error) {
 	g, err := guardFor(ctx, dir, env, args)
 	if err != nil {

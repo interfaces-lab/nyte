@@ -12,7 +12,6 @@ func (w *Workspace) MainFolder(ctx context.Context, folder string) (string, erro
 	return MainFolder(ctx, folder)
 }
 
-// worktreeRoot is where the work tree of a repository that has a name goes.
 func (w *Workspace) worktreeRoot(source *repository, name string) string {
 	return filepath.Join(w.dir, "worktrees", name, filepath.Base(source.root))
 }

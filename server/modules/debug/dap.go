@@ -14,9 +14,6 @@ import (
 	"sync"
 )
 
-// conn speaks the Debug Adapter Protocol to one adapter. A message is framed
-// as a language server's is, with a Content-Length header, and is a request,
-// a response or an event, numbered by seq.
 type conn struct {
 	adapter string
 	to      io.WriteCloser
@@ -25,8 +22,7 @@ type conn struct {
 	mu      sync.Mutex
 	seq     int
 	waiting map[int]chan message
-	// done is closed when the adapter can't be read any more.
-	done chan struct{}
+	done    chan struct{}
 }
 
 type message struct {
@@ -41,8 +37,6 @@ type message struct {
 	Body       jsontext.Value `json:"body,omitzero"`
 }
 
-// refusedError is a request the adapter answered with a failure, in its
-// words.
 type refusedError struct{ adapter, command, said string }
 
 func (r *refusedError) Error() string { return r.adapter + " refused " + r.command + ": " + r.said }
@@ -55,8 +49,6 @@ func connect(adapter string, to io.WriteCloser) *conn {
 	return &conn{adapter: adapter, to: to, waiting: map[int]chan message{}, done: make(chan struct{})}
 }
 
-// read reads the adapter's messages. A response goes to what asked, and an
-// event or a request of the adapter's to receive, in the order they came.
 func (c *conn) read(from io.Reader, receive func(message)) {
 	go func() {
 		defer close(c.done)
@@ -113,7 +105,6 @@ func frame(r *bufio.Reader) ([]byte, error) {
 	return body, err
 }
 
-// send writes a message, and has the response to it arrive on answer.
 func (c *conn) send(m message, answer chan message) error {
 	c.mu.Lock()
 	c.seq++
@@ -134,7 +125,6 @@ func (c *conn) send(m message, answer chan message) error {
 	return nil
 }
 
-// ask sends a request, and has the response to it arrive on answer.
 func (c *conn) ask(command string, arguments any) (answer chan message, err error) {
 	m := message{Type: "request", Command: command}
 	if arguments != nil {
@@ -146,7 +136,6 @@ func (c *conn) ask(command string, arguments any) (answer chan message, err erro
 	return answer, c.send(m, answer)
 }
 
-// request sends a request and reads the body of its response into result.
 func (c *conn) request(ctx context.Context, command string, arguments, result any) error {
 	answer, err := c.ask(command, arguments)
 	if err != nil {
@@ -175,8 +164,6 @@ func (c *conn) answered(m message, result any) error {
 	return nil
 }
 
-// refusal is what a failed response says: its error's text, with the
-// variables the adapter gave written in, or its short message.
 func refusal(m message) string {
 	var body struct {
 		Error struct {

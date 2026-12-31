@@ -18,15 +18,9 @@ import (
 )
 
 const (
-	// bundledRefs name what a package's bundle holds. They are in no
-	// repository of the owner's.
 	bundledRefs = "refs/nyte/move/"
-	// keptRefs hold what came in a package, by the package's ID, in the
-	// repository it came to.
-	keptRefs = "refs/nyte/moves/"
-	// arrivedRef is, in a work tree a package was opened in, the state it
-	// arrived with. git removes it with the work tree.
-	arrivedRef = "refs/worktree/nyte/arrived"
+	keptRefs    = "refs/nyte/moves/"
+	arrivedRef  = "refs/worktree/nyte/arrived"
 
 	stillTries = 3
 	matching   = 8
@@ -37,9 +31,8 @@ var (
 	moveNames = []string{"GIT_AUTHOR_NAME=Nyte", "GIT_AUTHOR_EMAIL=nyte@localhost", "GIT_COMMITTER_NAME=Nyte", "GIT_COMMITTER_EMAIL=nyte@localhost"}
 	// A file whose content Git LFS can't fetch stays the pointer it is in the
 	// repository, where git would otherwise give up on the whole checkout.
-	lfsPointers = "GIT_LFS_SKIP_DOWNLOAD_ERRORS=1"
-	// The owner asked for these commands, so a partial clone may fetch what it lacks.
-	lazyFetch = "GIT_NO_LAZY_FETCH=0"
+	lfsPointers         = "GIT_LFS_SKIP_DOWNLOAD_ERRORS=1"
+	ownerAskedLazyFetch = "GIT_NO_LAZY_FETCH=0"
 )
 
 // Left is a path that stays behind when its folder's work is packed.
@@ -50,16 +43,14 @@ type Left struct {
 
 // Work is what a bundle holds of a folder's work.
 type Work struct {
-	// Tip is the commit HEAD was on. Snapshot is a commit of the work tree as
-	// it was, on Tip and on a commit of the index.
+	// Tip is the commit HEAD was on.
 	Tip      string `json:"tip"`
 	Snapshot string `json:"snapshot"`
 	Branch   string `json:"branch,omitzero"`
 	Remote   string `json:"remote,omitzero"`
 	// Inside is the folder, relative to the top of its checkout.
 	Inside string `json:"inside"`
-	// Arrived is the snapshot the folder's checkout was opened with, when a
-	// package was opened in it. Base is otherwise the last commit the remote has.
+	// Arrived is the snapshot the folder's checkout was opened with, when a package was opened in it.
 	Arrived string `json:"arrived,omitzero"`
 	Base    string `json:"base,omitzero"`
 	// Intended are the paths git add --intent-to-add marked.
@@ -73,13 +64,11 @@ func conflictf(format string, args ...any) error {
 	return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf(format, args...)}
 }
 
-// plumb runs git in dir without hooks, and gives what git refuses as a conflict.
 func plumb(ctx context.Context, dir string, env []string, input []byte, args ...string) (string, error) {
-	out, err := ask(ctx, dir, append(slices.Clone(env), lazyFetch), input, slices.Concat(quietGit, args)...)
+	out, err := ask(ctx, dir, append(slices.Clone(env), ownerAskedLazyFetch), input, slices.Concat(quietGit, args)...)
 	return strings.TrimSuffix(string(out), "\n"), said(args[0], err)
 }
 
-// resolve reads the object a revision names, or nothing when it names none.
 func resolve(ctx context.Context, dir string, env []string, rev string) (string, error) {
 	out, err := ask(ctx, dir, env, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev)
 	if _, ok := errors.AsType[*gitError](err); ok {
@@ -92,9 +81,7 @@ func listed(out string) []string {
 	return strings.FieldsFunc(out, func(r rune) bool { return r == 0 })
 }
 
-// Pack writes a folder's work to bundle: HEAD, the commits the remote lacks and
-// what isn't committed. It changes nothing in the repository. A bundle of more
-// than limit bytes is refused.
+// Pack writes a folder's work to bundle, and refuses a bundle of more than limit bytes.
 func (w *Workspace) Pack(ctx context.Context, folder, bundle string, limit int64) (Work, error) {
 	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, folder, func(r *repository) (Work, error) {
@@ -112,7 +99,6 @@ func (w *Workspace) Pack(ctx context.Context, folder, bundle string, limit int64
 		}
 		defer os.RemoveAll(scratch)
 
-		// What goes along is written as the filters leave it.
 		if _, err := r.whole(ctx); err != nil {
 			return Work{}, err
 		}
@@ -143,8 +129,6 @@ type packing struct {
 	boundary     []string
 }
 
-// read takes the index and the work tree of one moment. Another git command can
-// run in between, and then they are read again.
 func (p *packing) read(ctx context.Context) error {
 	for range stillTries {
 		p.stream.Flush()
@@ -180,7 +164,6 @@ func (p *packing) read(ctx context.Context) error {
 	return conflictf("%s keeps changing; try again once nothing else works in it", p.root)
 }
 
-// index writes the tree of the index from a copy of it.
 func (p *packing) index(ctx context.Context) (string, error) {
 	copied := filepath.Join(p.scratch, "index")
 	if err := copyIndex(filepath.Join(p.gitDir, "index"), copied); err != nil {
@@ -189,8 +172,6 @@ func (p *packing) index(ctx context.Context) (string, error) {
 	return plumb(ctx, p.root, append(slices.Clone(p.env), "GIT_INDEX_FILE="+copied), nil, slices.Concat(snapshotConfig, []string{"write-tree"})...)
 }
 
-// amend writes the tree with entries, as git update-index --index-info reads
-// them, in place of its own, and with files as they are on disk.
 func (p *packing) amend(ctx context.Context, tree string, entries, files []string) (string, error) {
 	if len(entries) == 0 && len(files) == 0 {
 		return tree, nil
@@ -295,9 +276,6 @@ func (p *packing) work(ctx context.Context) (Work, error) {
 	return work, nil
 }
 
-// submodules lists the submodules with changes and puts them back in the tree
-// as the index has them. Their commits are in repositories of their own, so a
-// checkout elsewhere has no use for the one a submodule is on here.
 func (p *packing) submodules(ctx context.Context) error {
 	out, err := plumb(ctx, p.root, p.env, nil, "diff-index", "--raw", "-z", "--no-renames", "--ignore-submodules=none", "HEAD")
 	if err != nil {
@@ -325,10 +303,6 @@ func (p *packing) submodules(ctx context.Context) error {
 	return err
 }
 
-// stillThere keeps files the tree lacks but the work tree has from passing for
-// deleted. What arrived untracked can be ignored here, or have grown past what
-// a snapshot takes. What arrived in the index and isn't in this one was taken
-// out of it, and what is there now is a stray.
 func (p *packing) stillThere(ctx context.Context, arrived string) error {
 	out, err := plumb(ctx, p.root, p.env, nil, "diff-tree", "-r", "-z", "--no-renames", "--diff-filter=D", "--name-only", arrived, p.tree)
 	if err != nil {
@@ -369,8 +343,6 @@ func (p *packing) stillThere(ctx context.Context, arrived string) error {
 	return err
 }
 
-// pointers lists the changed files that Git LFS keeps: the repository has only
-// pointers to their content.
 func (p *packing) pointers(ctx context.Context, work Work) error {
 	base := cmp.Or(work.Base, work.Arrived)
 	list := []string{"diff-tree", "-r", "-z", "--no-renames", "--diff-filter=d", "--name-only", base, p.tree}
@@ -394,8 +366,6 @@ func (p *packing) pointers(ctx context.Context, work Work) error {
 	return nil
 }
 
-// origin is the remote other machines share the repository through: origin,
-// else the branch's own, else the only one. address has no credentials in it.
 func (r *repository) origin(ctx context.Context, branch string) (name, address string, err error) {
 	remotes, err := r.remotes(ctx)
 	if err != nil {
@@ -436,8 +406,6 @@ func (w *Workspace) Remote(ctx context.Context, folder string) (string, error) {
 	})
 }
 
-// bundle writes what the remote lacks from a repository made for it, so that
-// the owner's gets no refs.
 func (p *packing) bundle(ctx context.Context, work Work, to string, limit int64) error {
 	bare := filepath.Join(p.scratch, "git")
 	format := "sha1"
@@ -497,8 +465,6 @@ func (p *packing) bundle(ctx context.Context, work Work, to string, limit int64)
 // ErrTooLarge refuses work that is too much for a package.
 var ErrTooLarge = &api.Error{Code: api.CodeConflict, Message: "This work takes more than 100 MB. Push the branch first, so that only what the remote lacks has to go along."}
 
-// receive brings what a bundle holds into the repository, under refs named
-// after its package. The remotes are asked once for commits it builds on.
 func (r *repository) receive(ctx context.Context, bundle, id string, work Work) error {
 	verify := func() error {
 		_, err := ask(ctx, r.root, nil, nil, slices.Concat(quietGit, []string{"bundle", "verify", bundle})...)
@@ -551,14 +517,11 @@ func (r *repository) receive(ctx context.Context, bundle, id string, work Work) 
 // Unpacked is a work tree a package was opened in.
 type Unpacked struct {
 	Folder string
-	// Undo removes the work tree and its branch. It does nothing for one an
-	// earlier call made.
+	// Undo removes the work tree and its branch.
 	Undo func()
 }
 
-// Unpack puts a package's work in a new work tree of the repository a folder is
-// in, on a new branch at the commit the work was on, with the index and the
-// files as they were. name is what the work tree is for, as Worktree takes it.
+// Unpack puts a package's work in a new work tree on a new branch, with the index and the files as they were.
 func (w *Workspace) Unpack(ctx context.Context, folder, bundle, id string, work Work, name, branch string) (Unpacked, error) {
 	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, folder, func(r *repository) (Unpacked, error) {
@@ -583,7 +546,6 @@ func (w *Workspace) Unpack(ctx context.Context, folder, bundle, id string, work 
 			_, _ = plumb(ends, r.root, nil, nil, "worktree", "remove", "--force", "--force", root)
 			_ = os.RemoveAll(root)
 			_ = os.Remove(filepath.Dir(root))
-			// Only while it is where this call made it.
 			_, _ = plumb(ends, r.root, nil, nil, "update-ref", "-d", "refs/heads/"+branch, work.Tip)
 			_ = dropRefs(ends, r.root, id)
 		}
@@ -591,7 +553,6 @@ func (w *Workspace) Unpack(ctx context.Context, folder, bundle, id string, work 
 			opened.Undo()
 			return Unpacked{}, err
 		}
-		// A ref that stays goes with its package.
 		_ = dropRefs(ends, r.root, id)
 		return opened, nil
 	})
@@ -608,8 +569,6 @@ func (r *repository) fill(ctx context.Context, bundle, id string, work Work, roo
 	if _, err := plumb(ctx, root, env, nil, "read-tree", "-u", "--reset", work.Snapshot); err != nil {
 		return err
 	}
-	// The files are written. -i has the index alone go to what was staged, and
-	// -m keep what it knows of each file that is the same there.
 	if _, err := plumb(ctx, root, env, nil, "read-tree", "-i", "-m", work.Snapshot+"^2"); err != nil {
 		return err
 	}
@@ -631,7 +590,6 @@ func (r *repository) fill(ctx context.Context, bundle, id string, work Work, roo
 	return err
 }
 
-// unused refuses a name that makes no branch or that a branch has.
 func (r *repository) unused(ctx context.Context, branch string) error {
 	if _, err := plumb(ctx, r.root, nil, nil, "check-ref-format", "--branch", branch); err != nil {
 		return conflictf("%q can't be the name of a branch", branch)
@@ -643,16 +601,12 @@ func (r *repository) unused(ctx context.Context, branch string) error {
 	return err
 }
 
-// change is what a package brings back: what differs between two trees.
 type change struct {
 	base, now string
-	// before is what base builds on: the commit under a snapshot, or base.
-	before string
-	files  []string
+	before    string
+	files     []string
 }
 
-// arrived reads what a package brings back, from the refs an earlier call made
-// or else from its bundle.
 func (r *repository) arrived(ctx context.Context, bundle, id string, work Work) (change, error) {
 	kept := keptRefs + id + "/"
 	base, err := resolve(ctx, r.root, nil, kept+"arrived")
@@ -689,10 +643,8 @@ func (r *repository) arrived(ctx context.Context, bundle, id string, work Work) 
 	return found, err
 }
 
-// merge merges two trees that come from base. Files both changed in the same
-// place are conflicts, and the tree then has git's markers in them.
 func (r *repository) merge(ctx context.Context, env []string, base, ours, theirs string) (tree string, conflicts []string, err error) {
-	out, err := ask(ctx, r.root, append(slices.Clone(env), lazyFetch), nil, slices.Concat(quietGit, []string{"merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", "--merge-base=" + base, ours, theirs})...)
+	out, err := ask(ctx, r.root, append(slices.Clone(env), ownerAskedLazyFetch), nil, slices.Concat(quietGit, []string{"merge-tree", "--write-tree", "--no-messages", "--name-only", "-z", "--merge-base=" + base, ours, theirs})...)
 	fields := listed(string(out))
 	if exit, ok := errors.AsType[*gitError](err); ok && exit.code == 1 && len(fields) > 1 {
 		slices.Sort(fields[1:])
@@ -708,13 +660,11 @@ func (r *repository) merge(ctx context.Context, env []string, base, ours, theirs
 type Landed struct {
 	Branch string
 	Files  int
-	// Mixed is whether the branch has what went along too, because the change
-	// builds on it.
+	// Mixed is whether the branch has what went along too.
 	Mixed bool
 }
 
-// Land makes a branch with what a package brings back, on the commits made
-// where it comes from. It touches no work tree and no index.
+// Land makes a branch with what a package brings back, touching no work tree and no index.
 func (w *Workspace) Land(ctx context.Context, folder, bundle, id string, work Work, branch, message string) (Landed, error) {
 	ctx = w.guarded(ctx)
 	return withRepo(ctx, w, folder, func(r *repository) (Landed, error) {
@@ -764,14 +714,12 @@ func (w *Workspace) Land(ctx context.Context, folder, bundle, id string, work Wo
 
 // Applied is what became of a change put into a work tree.
 type Applied struct {
-	// Files are the files the change is in, or with Conflicts those that are in
-	// its way, and then nothing was changed.
+	// Files are the files the change is in, or with Conflicts those that are in its way.
 	Files     []string
 	Conflicts bool
 }
 
-// Apply puts what a package brings back into a work tree, on top of what is
-// there, and leaves the index as it is. It changes every file or none.
+// Apply puts what a package brings back into a work tree, changing every file or none.
 func (w *Workspace) Apply(ctx context.Context, folder, bundle, id string, work Work) (Applied, error) {
 	ctx = w.guarded(ctx)
 	var applied Applied
@@ -807,20 +755,16 @@ func (w *Workspace) Apply(ctx context.Context, folder, bundle, id string, work W
 		if err != nil || len(patch) == 0 {
 			return written{}, said("diff-tree", err)
 		}
-		// git apply writes one file after another once all of them fit, so it isn't cut off.
-		ends := context.WithoutCancel(ctx)
-		if _, err := plumb(ends, r.root, []string{lfsPointers}, patch, "apply", "--whitespace=nowarn", "--no-ignore-whitespace", "-"); err != nil {
+		allOrNone := context.WithoutCancel(ctx)
+		if _, err := plumb(allOrNone, r.root, []string{lfsPointers}, patch, "apply", "--whitespace=nowarn", "--no-ignore-whitespace", "-"); err != nil {
 			return written{}, err
 		}
-		cursor, err := r.settle(ends)
+		cursor, err := r.settle(allOrNone)
 		return written{Cursor: cursor}, err
 	})
 	return applied, err
 }
 
-// inTheWay lists the files a change from one tree to another would make where
-// something is that the first tree doesn't have, as a snapshot leaves out what
-// git ignores and large untracked files.
 func (r *repository) inTheWay(ctx context.Context, from, to string) ([]string, error) {
 	out, err := plumb(ctx, r.root, r.ownObjects(), nil, "diff-tree", "-r", "-z", "--no-renames", "--name-status", "--diff-filter=AD", "--ignore-submodules=all", from, to)
 	if err != nil {
@@ -848,8 +792,7 @@ func (r *repository) inTheWay(ctx context.Context, from, to string) ([]string, e
 	return blocked, nil
 }
 
-// DropMove removes the refs a package has in a repository, given by the folder
-// git keeps it in. A repository that is gone has none.
+// DropMove removes the refs a package has in a repository.
 func (w *Workspace) DropMove(ctx context.Context, repository, id string) error {
 	ctx = w.guarded(ctx)
 	if _, err := os.Stat(repository); errors.Is(err, fs.ErrNotExist) {
@@ -867,9 +810,7 @@ func dropRefs(ctx context.Context, dir, id string) error {
 	return err
 }
 
-// MatchRemote answers with the folders whose repository has a remote that is
-// the same repository as remote. Those whose origin it is come first, and of
-// them those that are the top of their checkout.
+// MatchRemote answers with the folders whose repository has a remote that is the same repository as remote.
 func MatchRemote(ctx context.Context, folders []string, remote string) ([]string, error) {
 	wanted := repositoryName(remote)
 	ranks := make([]int, len(folders))
@@ -921,8 +862,6 @@ func matchRank(ctx context.Context, folder, wanted string) int {
 	return rank
 }
 
-// publicAddress takes the credentials out of a remote's address. The user of
-// an ssh address stays: ssh needs it, and it is no secret.
 func publicAddress(address string) string {
 	scheme, rest, isURL := strings.Cut(address, "://")
 	authority, path, _ := strings.Cut(rest, "/")
@@ -938,8 +877,6 @@ func publicAddress(address string) string {
 	return scheme + "://" + host + "/" + path
 }
 
-// repositoryName is the same for every address of one repository: over ssh, in
-// either way of writing it, over https, and with or without a user and .git.
 func repositoryName(address string) string {
 	address = strings.TrimSpace(address)
 	scheme, rest, isURL := strings.Cut(address, "://")

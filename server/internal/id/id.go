@@ -74,7 +74,6 @@ func (i *ID[K]) UnmarshalText(text []byte) error {
 	return i.parse(string(text))
 }
 
-// parse makes no copy of text: every ID a query reads goes through it.
 func (i *ID[K]) parse(text string) error {
 	prefix, _ := specOf[K]()
 	body, ok := strings.CutPrefix(text, prefix)

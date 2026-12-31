@@ -66,7 +66,6 @@ func (w *Workspace) list(ctx context.Context, _ api.Owner, p listParams) (Entrie
 // written with ./ before it, so that git reads one that begins with a colon
 // as a path and not as pathspec magic: git check-ignore takes no
 // GIT_LITERAL_PATHSPECS, which would say so of them all, and fails with it.
-// options go to git check-ignore after the ones it always takes.
 func ignoredAmong(ctx context.Context, root string, names []string, options ...string) (map[string]bool, error) {
 	out, err := look(ctx, root, nil, []byte("./"+strings.Join(names, "\x00./")), append([]string{"check-ignore", "-z", "--stdin"}, options...)...)
 	if _, ok := errors.AsType[*gitError](err); err != nil && !ok {
@@ -82,8 +81,7 @@ func ignoredAmong(ctx context.Context, root string, names []string, options ...s
 	return ignored, nil
 }
 
-// Ignores says whether git ignores a path under a folder, by a rule for it or
-// as part of a folder git ignores. Nothing is ignored outside a repository.
+// Ignores says whether git ignores a path under a folder, or a folder above it.
 func Ignores(ctx context.Context, folder, path string) (bool, error) {
 	ignored, err := ignoredAmong(ctx, folder, []string{path})
 	return ignored[path], err

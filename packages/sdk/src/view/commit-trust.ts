@@ -32,10 +32,7 @@ function listRuns({ commit, push }: Result<"git.check_commit">): readonly string
   return [...new Set([...commit, ...push])];
 }
 
-/**
- * The answer to a refused commit, with the trust it waits for. As it was when it was refused for something
- * else, or would run what the server can't check: then the folder is trusted by itself.
- */
+/** The answer to a refused commit, with the trust it waits for, or as it was when the refusal needs none. */
 export async function offerTrust(
   connection: Pick<Connection, "call" | "supports">,
   commit: CheckedCommit,
@@ -69,10 +66,7 @@ const CHANGED: GitActionResult = {
   detail: "The files, the branch or what Git would run changed since.",
 };
 
-/**
- * Trusts the folder a commit was refused for, unless the commit wouldn't be the same any more, and takes
- * the trust back when it changed while it was given. Answers why there is no commit to make.
- */
+/** Trusts the folder a commit was refused for, unless the commit changed, and answers why there is no commit to make. */
 export async function trustForCommit(
   connection: Pick<Connection, "call">,
   commit: CheckedCommit,

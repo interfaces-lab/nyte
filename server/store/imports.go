@@ -28,10 +28,7 @@ func Blobs(ctx context.Context, from Reader, prefix string) (map[string]string, 
 	return blobs, nil
 }
 
-// InsertTranscript writes the path of a chat that has none: each run, completed and
-// answered by model, with its entries in order. The run's input is its first entry.
-// The chat's head moves to the last entry, and the chat reads as updated when that
-// entry was written. It answers with the last entry.
+// InsertTranscript writes the path of a chat that has none, as completed runs answered by model, and answers with the last entry.
 func InsertTranscript[T any](ctx context.Context, tx *Tx, chat id.Chat, model Model, runs [][]Timed[T]) (id.Entry, error) {
 	sequence := tx.touch(chat)
 	tx.outlines.from.wrote(chat, 1)

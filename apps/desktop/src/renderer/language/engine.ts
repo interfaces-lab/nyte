@@ -9,11 +9,7 @@ import {
 import type { LspPositionRequest } from "./lsp.ts";
 import type { LocationPreviewItem } from "./popups.tsx";
 
-/**
- * How much of a question the server's code engine (`code.*`) checked. The editor asks a file's
- * language server itself, which is quicker, and the engine only what that server can't answer
- * alone: every use of a symbol, a rename of them all, and the problems of many files.
- */
+/** How much of a question the server's code engine (`code.*`) checked. */
 export type Answer = CodeAnswer;
 
 export type Renamed =
@@ -22,13 +18,10 @@ export type Renamed =
   | { readonly kind: "unavailable"; readonly reason: string }
   | {
       readonly kind: "partial";
-      /** Names the edit, so that it is applied only if it is still this one. */
       readonly id: string;
       readonly places: number;
       readonly files: number;
-      /** The files the rename may miss a use in, or leave wrong. */
       readonly doubtful: readonly string[];
-      /** Those files and what else it may not be right for, with why, in a line. */
       readonly note: string;
     };
 
@@ -89,11 +82,7 @@ function cursor(input: LspPositionRequest) {
   };
 }
 
-/**
- * Every use of the symbol under the cursor, in every package, as `code.references` finds them: its
- * language server may have to be shown the files first. `note` is what a partial answer left
- * unchecked, and `unavailable` why an answer has nothing.
- */
+/** Every use of the symbol under the cursor, in every package, as `code.references` finds them. */
 export async function findEveryUse(
   input: LspPositionRequest & { readonly includeDeclaration: boolean },
 ): Promise<{
@@ -117,12 +106,7 @@ export async function findEveryUse(
   };
 }
 
-/**
- * Renames the symbol under the cursor everywhere it is used. The server applies a complete
- * rename, to the open documents in place and to the other files on disk. It leaves a partial one
- * unapplied and answers what it could not reach: asked again with `expect`, the id of that
- * answer, it applies the edit if it is still the same one.
- */
+/** Renames the symbol under the cursor everywhere it is used; a partial rename is applied only when asked again with `expect`. */
 export async function renameSymbol(
   input: LspPositionRequest & { readonly newName: string; readonly expect?: string },
 ): Promise<Renamed> {

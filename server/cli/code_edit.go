@@ -40,14 +40,11 @@ then, and a retry answers the same. Code that is as asked already is complete:
 nothing to change. Exit codes: 0 complete, 4 partial, 5 unavailable.`
 )
 
-// codeEdit is a command that edits, and how it was asked: to plan the edit
-// and change nothing, or to make it.
 type codeEdit struct {
 	cmd  *cobra.Command
 	plan bool
 }
 
-// codeInput is something a provider asks before it does an action.
 type codeInput struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
@@ -58,10 +55,8 @@ type codeInput struct {
 	Error       string   `json:"error"`
 }
 
-// answersInput annotates an option with the input of another name it answers.
 const answersInput = "nyte_input"
 
-// chosenAction names one action among several a provider offers.
 type chosenAction struct{ kind, title string }
 
 var rangeArgument = regexp.MustCompile(`^(.+?):(\d+)(?::(\d+))?(?:-(\d+)(?::(\d+))?)?$`)
@@ -71,7 +66,6 @@ func (c *chosenAction) options(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&c.title, "title", "", "take the action with `<TITLE>`, where several have the kind")
 }
 
-// value is what answers an input, as a usage line writes it.
 func (in codeInput) value() string {
 	switch {
 	case in.Kind == "file":
@@ -82,9 +76,6 @@ func (in codeInput) value() string {
 	return "<VALUE>"
 }
 
-// asked is an input as a row or a last line names it: the option that
-// answers it, and the provider's words for what it is. A file's are left
-// out: a provider asks for a URI, and the option takes a path.
 func (in codeInput) asked(option string) string {
 	var said []string
 	if in.Description != "" && in.Kind != "file" {
@@ -99,8 +90,6 @@ func (in codeInput) asked(option string) string {
 	return option + " (" + strings.Join(said, ", ") + ")"
 }
 
-// actionLine is an action a provider offers, as actions prints one and as
-// act takes one: its kind, then its title.
 func actionLine(r codeRow) string {
 	kind := r.Kind
 	if kind == "" {
@@ -120,8 +109,6 @@ func actionLine(r codeRow) string {
 	return strings.Join(said, "; ")
 }
 
-// answered is what a provider's command answered in place of an edit, as one
-// line: a string as it is, anything else as JSON.
 func answered(result jsontext.Value) string {
 	var text string
 	if json.Unmarshal(result, &text) == nil {
@@ -130,16 +117,10 @@ func answered(result jsontext.Value) string {
 	return printable(string(result))
 }
 
-// option is how the command takes what a provider asks for: the option, and
-// how its usage is written. That is the command's own option of the input's
-// name, or --input where the command takes any. Another command has no way
-// to answer it, and act has.
 func (edit *codeEdit) option(in codeInput) (name, usage string) {
 	if edit.cmd.Flags().Lookup("input") != nil {
 		return "--input " + printable(in.Name), "--input " + printable(in.Name) + "=" + in.value()
 	}
-	// An option answers the input of its own name, or the one it is
-	// annotated with where an option for a list is named for one of them.
 	var option, value string
 	edit.cmd.Flags().VisitAll(func(flag *pflag.Flag) {
 		if flag.Name == in.Name || slices.Contains(flag.Annotations[answersInput], in.Name) {
@@ -153,13 +134,7 @@ func (edit *codeEdit) option(in codeInput) (name, usage string) {
 	return option, option + " " + value
 }
 
-// declined is the answer of an edit that was neither planned nor made: the
-// actions there were, when the provider had not one to take, then the one
-// line that says why, by the options that would change the answer.
 func (edit *codeEdit) declined(r codeResult, declared string) string {
-	// A fix is named with what it fixes where the fixes there are for
-	// different findings. Actions are told apart by kind, or by title where
-	// several have a kind.
 	var (
 		out    strings.Builder
 		kinds  = map[string]bool{}
@@ -177,7 +152,6 @@ func (edit *codeEdit) declined(r codeResult, declared string) string {
 		}
 		out.WriteString(row + "\n")
 	}
-	// A reason names what a caller does next by its method.
 	why := strings.NewReplacer("; code.check lists", "; nyte code check lists", "; code.move moves", "; nyte code move moves").Replace(printable(r.Answer.Reason))
 	switch {
 	case len(r.Inputs) > 0:
@@ -193,7 +167,6 @@ func (edit *codeEdit) declined(r codeResult, declared string) string {
 		}
 		why = strings.Join(lacks, "; ")
 	case len(r.Actions) > 0:
-		// The reason ends in what a caller of the method does next.
 		if at := strings.LastIndex(why, "; "); at >= 0 {
 			why = why[:at]
 		}
@@ -209,12 +182,8 @@ func (edit *codeEdit) declined(r codeResult, declared string) string {
 	return out.String() + "unavailable: " + why + "; nothing changed" + declared + "\n"
 }
 
-// span reads a range argument: whole lines, a range between two places, or
-// a place alone.
 func (s codeScope) span(arg string) (map[string]any, error) {
 	malformed := usage(printable(arg)+" is no range, as price.go:8-14, price.go:8:2-14:3 or price.go:8:2 is", "nyte", "code", "--help")
-	// A place has a column and no end. An end has a column when the start
-	// has one.
 	at := rangeArgument.FindStringSubmatch(arg)
 	if len(at) == 0 || at[4] == "" && at[3] == "" || at[4] != "" && (at[3] == "") != (at[5] == "") {
 		return nil, malformed
@@ -242,8 +211,6 @@ func (s codeScope) span(arg string) (map[string]any, error) {
 		return map[string]any{"path": path, "line": line, "column": column, "end_line": endLine, "end_column": endColumn}, nil
 	}
 
-	// Whole lines end just after the last character of the last one, which
-	// only the file says.
 	text, err := os.ReadFile(filepath.Join(s.folder, filepath.FromSlash(path)))
 	if err != nil {
 		return nil, usage("Can't read "+printable(at[1])+" to find where line "+at[4]+" ends", "nyte", "code", "--help")
@@ -256,8 +223,6 @@ func (s codeScope) span(arg string) (map[string]any, error) {
 	return map[string]any{"path": path, "line": line, "column": 1, "end_line": endLine, "end_column": len(utf16.Encode([]rune(last))) + 1}, nil
 }
 
-// editAction is a command that asks for an edit and makes it, or with --plan
-// prints it and changes nothing.
 func (e *env) editAction(use, short, long, example string, takes cobra.PositionalArgs, ask func(codeScope, []string) (codeQuestion, error)) *cobra.Command {
 	var (
 		edit    codeEdit
@@ -302,7 +267,6 @@ func (e *env) editAction(use, short, long, example string, takes cobra.Positiona
 			case moves > 0:
 				what = counted(moves, "move") + " and " + what
 			}
-			// An edit of several files says how many it leaves alone.
 			rest := ""
 			if r.Unchanged > 0 {
 				rest = ", " + counted(r.Unchanged, "file") + " left as they are"
@@ -326,7 +290,6 @@ func (e *env) editAction(use, short, long, example string, takes cobra.Positiona
 			if r.Leaves != "" {
 				what += "; " + printable(r.Leaves)
 			}
-			// A move says what the language servers said of it, which no row does.
 			if moves > 0 && r.Answer.Checked != "" {
 				what += "; " + printable(r.Answer.Checked)
 			}
@@ -455,8 +418,6 @@ func (e *env) signatureCommand() *cobra.Command {
 			if err != nil {
 				return codeQuestion{}, err
 			}
-			// An empty list is not an absent one: an order with nothing in
-			// it leaves every parameter out.
 			for name, given := range map[string][]string{"remove": remove, "order": order, "add": add, "results": results} {
 				if len(given) > 0 {
 					params[name] = given
@@ -520,9 +481,6 @@ func (e *env) actCommand() *cobra.Command {
 				}
 				answers[name] = value
 			}
-			// A file is given like every path, from the working directory,
-			// and the server takes it from the folder. Which inputs are
-			// files only the action says.
 			if s.cwd != s.folder && len(answers) > 0 {
 				offered, err := e.ask(cmd.Context(), cmd, s, codeQuestion{method: "code.actions", params: params, rows: "actions"})
 				if err != nil {

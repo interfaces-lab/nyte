@@ -45,10 +45,7 @@ export async function retireLegacyHost(run: Launchctl, uid: number): Promise<Leg
   return "retired";
 }
 
-/**
- * Turns off what earlier versions left to start a server without the app. Resolves to true when
- * that was a host, which held the server's socket until now.
- */
+/** Turns off what earlier versions left to start a server without the app, resolving to true when that was a host. */
 export async function retireOldInstalls(command: Promise<ServerCommand>): Promise<boolean> {
   const { uid, homedir } = userInfo();
 

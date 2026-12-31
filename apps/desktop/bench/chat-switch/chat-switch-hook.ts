@@ -23,7 +23,6 @@ export interface DevtoolsHook {
   readonly supportsFiber: true;
   readonly isDisabled: false;
   readonly renderers: Map<number, unknown>;
-  /** Whether `react-dom` has registered with the hook, which it does only if the hook loads first. */
   injected: boolean;
   unmounted: number;
   listener: CommitListener | undefined;

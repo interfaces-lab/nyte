@@ -41,11 +41,7 @@ export function findExecutable(
     .find((candidate) => canExecuteFile(candidate));
 }
 
-/**
- * What to run to start a program in a folder that mustn't choose it. A version manager's shim runs
- * what the folder it is started in names, so the server is asked for the program behind it, and for
- * the interpreter of a script.
- */
+/** What to run to start a program in a folder that mustn't choose it: the program behind a version manager's shim, and a script's interpreter. */
 export async function findCommand(
   name: string,
   env: NodeJS.ProcessEnv,
@@ -66,14 +62,7 @@ export async function findCommand(
   return command;
 }
 
-/**
- * The environment of an agent the engine starts. It keeps what the server started the engine with:
- * `NYTE_HOME`, the server's home, and the server's link to its own `nyte` first on the `PATH`
- * (`server/internal/agentenv`), so a `nyte` command the agent runs reaches that server on its build.
- * The directories where agents are usually installed come after the `PATH`'s own.
- * `ELECTRON_RUN_AS_NODE` is removed, so an Electron app the agent starts runs as itself and not as
- * Node.
- */
+/** The environment of an agent the engine starts: the server's `NYTE_HOME` and its own `nyte` first on the `PATH`, without `ELECTRON_RUN_AS_NODE`. */
 export function agentEnv(
   env: NodeJS.ProcessEnv,
   extra: Readonly<Record<string, string | undefined>> = {},

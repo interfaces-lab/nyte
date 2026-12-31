@@ -78,11 +78,7 @@ function answerLost(cause: unknown): boolean {
   return cause instanceof ServerError && cause.code === "unknown";
 }
 
-/**
- * Commits what is staged. With stage, those paths are staged first, `.` for the whole repository, and
- * unstaged again when the commit is refused. With expect, nothing is committed once git.check_commit
- * would answer another state.
- */
+/** Commits what is staged, after staging `stage` when given, and not at all once git.check_commit answers another state than `expect`. */
 export async function commitChanges(
   connection: Pick<Connection, "call">,
   folder: string,
@@ -120,11 +116,7 @@ export async function commitChanges(
   }
 }
 
-/**
- * Why the branch HEAD is on can't be pushed for a pull request, which may go to no branch but its own.
- * `remote` is the one the pull request goes into. `git.refs` names the default branch of one remote only,
- * so git.push asks the remote itself when it is given `pull_request`.
- */
+/** Why the branch HEAD is on can't be pushed for a pull request into `remote`, which may go to no branch but its own. */
 export function pullRequestPushBlocker(
   refs: Result<"git.refs">,
   remote: string | undefined,

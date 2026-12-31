@@ -8,9 +8,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
-// The language server of these tests is lsptest's: a line that starts with
-// bad is an error, in the text it is shown or, for a file it is not shown, on
-// disk.
 func TestMain(m *testing.M) {
 	if lsptest.Served() {
 		return
@@ -18,7 +15,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// tree makes a folder with files in it, by their paths.
 func tree(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir, err := filepath.EvalSymlinks(t.TempDir())
@@ -42,7 +38,6 @@ func write(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// testdata is a file of this package's testdata.
 func testdata(t *testing.T, name string) string {
 	t.Helper()
 	text, err := os.ReadFile(filepath.Join("testdata", name))

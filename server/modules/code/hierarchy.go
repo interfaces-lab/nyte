@@ -150,11 +150,8 @@ func (q *query) parseHierarchyItem(raw jsontext.Value) (item, bool, error) {
 	return each, true, nil
 }
 
-// An Answer in place of items says the server has none at the place; callers
-// decide whether that ends the call or is a gap.
-func (q *query) prepared(server *language.Server, op operation, at place) ([]item, *Answer, error) {
-	var found []item
-	err := q.askShowingOnRefusal(server, at.file, func() (err error) {
+func (q *query) prepared(server *language.Server, op operation, at place) (found []item, none *Answer, err error) {
+	err = q.askShowingOnRefusal(server, at.file, func() (err error) {
 		found, err = q.items(server, op.method, textDocPos(at))
 		return err
 	})
@@ -314,7 +311,6 @@ func (q *query) loadForHierarchy(t *target) ([]place, string, error) {
 		q.gap("files "+server.Name()+" has not loaded", fmt.Sprintf("%s has no %s to ask with", server.Name(), defines.capability), files...)
 		return []place{t.place}, count(len(files), "file"), nil
 	}
-	// A file shown by an editor may load under another build view, so its answer does not prove the startup load has it.
 	status := make([]loadStatus, len(files))
 	err = each(len(files), func(i int) error {
 		if server.Loaded(files[i]) {
@@ -507,7 +503,6 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 		return callersResult{}, err
 	}
 	var made []callSite
-	// Twins are the same function in another build; query their callers too.
 	for _, from := range append([]place{t.place}, found.twins...) {
 		functions, because, err := q.prepared(server, opCallers, from)
 		switch {
@@ -564,8 +559,6 @@ func (c *Code) callers(ctx context.Context, _ api.Owner, p restingParams) (calle
 	return result, nil
 }
 
-// callsFromOtherViews checks uses from build views other than the symbol's
-// by asking what the enclosing function calls.
 func (q *query) callsFromOtherViews(server *language.Server, found used, known []callSite) (added []callSite, unknown []string, err error) {
 	apart := slices.DeleteFunc(slices.Clone(found.apart), func(use place) bool {
 		return slices.ContainsFunc(known, func(c callSite) bool { return c.place == use })
@@ -642,7 +635,6 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 		if err != nil {
 			return calleesResult{}, err
 		}
-		// A provider may list one call twice, and two that begin at one place.
 		for _, callee := range callees {
 			slices.SortFunc(callee.sites, func(a, b position) int { return comparePlaces(place{at: a}, place{at: b}) })
 			made += len(slices.Compact(callee.sites))
@@ -651,7 +643,6 @@ func (c *Code) callees(ctx context.Context, _ api.Owner, p symbolParams) (callee
 	}
 	checked := fmt.Sprintf("%s in %s that %s names a function for", count(made, "call"), t.name, server.Name())
 
-	// Providers omit calls through values, so probe an empty result with signatureHelp.
 	if len(found) == 0 {
 		var triggers []string
 		_ = json.Unmarshal(server.Capability("signatureHelpProvider.triggerCharacters"), &triggers)

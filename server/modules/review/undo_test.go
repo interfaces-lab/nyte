@@ -19,7 +19,6 @@ func undoIn(app *nytetest.App, folder string, f file, more params) *nytetest.Res
 	return app.Owner().Call("review.undo", at)
 }
 
-// ownTrash makes a trash command, and answers with the PATH that has it first.
 func ownTrash(t *testing.T) string {
 	t.Helper()
 	bin, trash := t.TempDir(), t.TempDir()

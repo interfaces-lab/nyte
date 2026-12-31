@@ -29,7 +29,6 @@ type checked struct {
 	Answer      code.Answer       `json:"answer"`
 }
 
-// rows writes each finding on a line, with who found it.
 func (c checked) rows() []string {
 	lines := make([]string, len(c.Diagnostics))
 	for i, d := range c.Diagnostics {
@@ -38,7 +37,6 @@ func (c checked) rows() []string {
 	return lines
 }
 
-// ran writes each checker with how many files it checked.
 func (c checked) ran() []string {
 	lines := make([]string, len(c.Checkers))
 	for i, checker := range c.Checkers {
@@ -77,9 +75,7 @@ func TestADeclaredCheckersFindingsAreListedBesideALanguageServers(t *testing.T) 
 		"package.json":          "{}\n",
 		"src/b.ts":              "// 😀 an astral character before the finding moves its column\nconst s = \"😀\"; debugger;\nexport function f(a: number) { return eval(\"a\") + s; }\nbad type\n",
 		".reports/oxlint.sarif": testdata(t, "oxlint.sarif"),
-		// oxlint exits 1 when a finding is an error, and its SARIF counts
-		// columns in bytes.
-		".nyte/code.json": `{"version": 1, "checkers": [{"name": "oxlint", "files": ["*.ts"], "command": "cat .reports/oxlint.sarif; exit 1", "reader": "sarif", "columns": "bytes"}]}`,
+		".nyte/code.json":       `{"version": 1, "checkers": [{"name": "oxlint", "files": ["*.ts"], "command": "cat .reports/oxlint.sarif; exit 1", "reader": "sarif", "columns": "bytes"}]}`,
 	})
 	lsptest.Install(t, dir, "typescript-language-server")
 	owner := nytetest.New(t).Owner()
@@ -105,7 +101,6 @@ func TestADeclaredCheckersFindingsAreListedBesideALanguageServers(t *testing.T) 
 		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
 	}
 
-	// With only errors listed, the counts still cover every checker.
 	errors := owner.Call("code.check", params{"folder": dir}).Decode[checked]("")
 	if len(errors.Diagnostics) != 2 || errors.Counts != got.Counts {
 		t.Errorf("down to errors there are %q and %+v, want the two errors and the same counts", errors.rows(), errors.Counts)
@@ -133,7 +128,6 @@ func TestNothingAFolderDeclaresIsStartedUntilItsOwnerTrustsIt(t *testing.T) { //
 		t.Errorf("the checker ran: %v, and the answer is %+v; want it not started and the answer partial", ran(), got.Answer)
 	}
 
-	// The file can't trust its own folder: a field for that is no field.
 	write(t, dir, map[string]string{".nyte/code.json": `{"version": 1, "trusted": true, "checkers": [{"name": "lint", "files": ["*.ts"], "command": "touch ran", "reader": "lines"}]}`})
 	got = check(t, owner, dir)
 	differ(t, "what was not checked with a file that says it is trusted", unchecked(got.Answer), []string{".nyte/code.json (not used: unknown field /trusted)"})
@@ -152,7 +146,6 @@ func TestNothingAFolderDeclaresIsStartedUntilItsOwnerTrustsIt(t *testing.T) { //
 		t.Errorf("the checker ran: %v, and the answer is %+v; want it run and the answer complete", ran(), got.Answer)
 	}
 
-	// The file is read by each call, as it is then, and trust can be taken back.
 	write(t, dir, map[string]string{".nyte/code.json": `{"version": 1, "checkers": [{"name": "lint", "files": ["*.ts"], "command": "echo 'src/a.ts:1:7: lint changed its mind'", "reader": "lines", "severity": "warning"}]}`})
 	differ(t, "the findings once the file changed", check(t, owner, dir).rows(), []string{
 		"src/a.ts:1:1 error by typescript: fake bad: type",
@@ -199,7 +192,6 @@ func TestEachFormatOfFindingsIsReadByItsReader(t *testing.T) {
 		t.Errorf("the answer is %+v, want complete over 6 files", got.Answer)
 	}
 
-	// A checker is asked only when it covers a path asked.
 	one := check(t, owner, dir, "notes.md")
 	differ(t, "the checkers for one file", one.ran(), []string{"spell 1"})
 	if one.Answer.State != code.Complete || one.Answer.Provider != "spell" {
@@ -303,7 +295,6 @@ func TestACheckerThatDoesNotRunToItsEndIsNamedAndNothingIsListedForIt(t *testing
 	got := check(t, owner, dir)
 	gaps := unchecked(got.Answer)
 	for i, gap := range gaps {
-		// What a JSON reader says of text that is no JSON is its own.
 		if before, _, ok := strings.Cut(gap, "as sarif: "); ok {
 			gaps[i] = before + "as sarif: ...; it exited 0)"
 		}
@@ -323,8 +314,6 @@ func TestACheckerThatDoesNotRunToItsEndIsNamedAndNothingIsListedForIt(t *testing
 	}
 }
 
-// slow is a folder whose checker starts a process, writes that process's ID
-// and its own to a FIFO, and waits.
 func slow(t *testing.T) (dir, fifo string) {
 	t.Helper()
 	fifo = filepath.Join(t.TempDir(), "started")
@@ -339,8 +328,6 @@ func slow(t *testing.T) (dir, fifo string) {
 
 func started(t *testing.T, fifo string) []int {
 	t.Helper()
-	// Opened to write as well, it does not wait for the end of what was
-	// written, which macOS may never tell of.
 	from, err := os.OpenFile(fifo, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -361,8 +348,6 @@ func started(t *testing.T, fifo string) []int {
 	return pids
 }
 
-// reaped waits until processes that were killed are gone, which they are once
-// the system has taken their exits.
 func reaped(t *testing.T, pids []int) {
 	t.Helper()
 	deadline := time.Now().Add(nytetest.Patience)
@@ -421,7 +406,6 @@ func TestUnsavedTextIsCheckedByADeclaredServerAndNamedAsNotCheckedByACommand(t *
 			{"name": "live", "files": ["*.txt"], "server": {"command": ["fake-lint"], "languages": {".txt": "plaintext"}, "ready": "refresh"}}
 		]}`,
 	})
-	// It finds nothing until it has loaded, and then asks to be asked again.
 	lsptest.Install(t, dir, "fake-lint", "NYTE_TEST_CONFIGURES=1")
 	owner := nytetest.New(t).Owner()
 	trust(owner, dir)
@@ -449,7 +433,6 @@ func TestUnsavedTextIsCheckedByADeclaredServerAndNamedAsNotCheckedByACommand(t *
 		t.Errorf("the answer is %+v and the finding's line %q, want partial and the unsaved line", got.Answer, got.Diagnostics[0].Text)
 	}
 
-	// No editor's request reaches a server declared for what it finds.
 	owner.Call("language.request", params{"folder": dir, "path": "notes.txt", "method": "textDocument/hover", "params": params{}}).AssertCode(api.CodeNotFound)
 	if servers := owner.Call("language.status", params{"folder": dir, "path": "notes.txt"}).Decode[[]any]("servers"); len(servers) != 0 {
 		t.Errorf("language.status lists %v for a file only a declared server is shown", servers)
@@ -469,8 +452,6 @@ func TestTwoCheckersThatSayTheSameOfAPlaceMakeOneFindingThatNamesBoth(t *testing
 	owner := nytetest.New(t).Owner()
 	trust(owner, dir)
 
-	// The server's finding has the code bad, so it is another finding than
-	// the command's until the command gives the same code.
 	got := check(t, owner, dir)
 	differ(t, "the findings where the codes differ", got.rows(), []string{
 		"a.txt:1:1 error by first:  : only first",
@@ -546,7 +527,6 @@ type ran struct {
 	Answer   code.Answer  `json:"answer"`
 }
 
-// runs writes each run as its runner, its folder and its command.
 func (r ran) runs() []string {
 	lines := make([]string, len(r.Runs))
 	for i, run := range r.Runs {
@@ -568,7 +548,6 @@ func TestADeclaredRunnerIsTriedBeforeTheBuiltInRowsAndAPackageCanBeSaidToHaveNoT
 	})
 	owner := nytetest.New(t).Owner()
 
-	// In a folder nobody trusted the built-in rows run, as without the file.
 	got := owner.Call("tests.run", params{"folder": dir}).Decode[ran]("")
 	differ(t, "the runs in a folder nobody trusted", got.runs(), []string{"script in docs: echo 'no tests here' >&2; exit 1", "script in lib: echo lib ran"})
 	for _, want := range []string{
@@ -587,13 +566,11 @@ func TestADeclaredRunnerIsTriedBeforeTheBuiltInRowsAndAPackageCanBeSaidToHaveNoT
 	got = owner.Call("tests.run", params{"folder": dir}).Decode[ran]("")
 	differ(t, "the runs once the owner trusts the folder", got.runs(), []string{"mine in .: sh run.sh everything", "script in lib: echo lib ran"})
 	differ(t, "the packages said to have no tests", got.Untested, []string{"docs"})
-	// lib's script has no reader, which is the one thing left unchecked.
 	differ(t, "what was not checked", unchecked(got.Answer), []string{"lib (no reader for what script prints; it exited 0)"})
 	if got.Counts != (tests.Counts{Passed: 1}) || got.Unserved != nil {
 		t.Errorf("the counts are %+v and unserved %q, want the declared runner's one test and no package unserved", got.Counts, got.Unserved)
 	}
 
-	// A package said to have no tests is not run when it is asked for itself.
 	alone := owner.Call("tests.run", params{"folder": dir, "paths": []string{"docs"}}).Decode[ran]("")
 	if alone.Answer.State != code.Unavailable || alone.Answer.Reason != "docs: .nyte/code.json says it has no tests" || len(alone.Runs) != 0 {
 		t.Errorf("a run of the package alone answers %+v with %q, want nothing run, for that reason", alone.Answer, alone.runs())
@@ -655,15 +632,12 @@ func TestAProviderIsStartedAsTheFolderDeclaresAndNotSharedWithAFolderThatDoesNot
 	check(t, owner, dir)
 	differ(t, "the servers started after a second call", starts(), []string{plain, fmt.Sprintf(wrapped, dir)})
 
-	// A call that names the package as its folder has the same root and no
-	// declaration: it gets one of its own, which runs in the trusted folder.
 	inside := check(t, owner, filepath.Join(dir, "pkg"))
 	differ(t, "the servers started for a folder that declares nothing", starts(), []string{plain, fmt.Sprintf(wrapped, dir), plain})
 	if inside.Answer.Declared != "" || len(inside.Diagnostics) != 1 {
 		t.Errorf("the answer for the package's own folder is %+v with %q", inside.Answer, inside.rows())
 	}
 
-	// Another declaration is another server.
 	write(t, dir, map[string]string{".nyte/code.json": `{"version": 1, "providers": {"typescript": {"env": {"FLAG": "other"}}}}`})
 	check(t, owner, dir)
 	differ(t, "the servers started once the file declares something else", starts(), []string{plain, fmt.Sprintf(wrapped, dir), plain, "tsgo wrapped= flag=other, with the row's options"})
@@ -690,18 +664,14 @@ func TestAnUnavailableAnswerSaysWhatTheFolderDeclaresThatWasNotUsed(t *testing.T
 	}
 	const untrusted = ", not used: the folder is not trusted"
 
-	// A provider that lacks the operation was started, without what the
-	// folder declares for it.
 	lacks := defined("src/a.ts")
 	if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript has no definitionProvider", Declared: ".nyte/code.json declares how typescript starts" + untrusted}); !slices.Equal([]string{string(lacks.State), lacks.Provider, lacks.Reason, lacks.Declared}, []string{string(want.State), want.Provider, want.Reason, want.Declared}) {
 		t.Errorf("the answer of a provider that lacks the operation is %+v, want %+v", lacks, want)
 	}
-	// So was one that failed to start.
 	failed := defined("main.go")
 	if want := ".nyte/code.json declares how gopls starts" + untrusted; failed.State != code.Unavailable || failed.Provider != "gopls" || !strings.Contains(failed.Reason, "no toolchain here") || failed.Declared != want {
 		t.Errorf("the answer of a provider that failed to start is %+v, want unavailable, with what it said, and declared %q", failed, want)
 	}
-	// An answer several providers were asked for names each.
 	both := check(t, owner, dir)
 	if want := ".nyte/code.json declares how gopls and typescript start" + untrusted; both.Answer.State != code.Partial || both.Answer.Declared != want {
 		t.Errorf("the answer of a check of both is %+v, want partial and declared %q", both.Answer, want)
@@ -740,8 +710,6 @@ func TestStatusListsTheCheckersAFolderDeclaresForTheFilesAsked(t *testing.T) {
 		return lines
 	}
 
-	// A checker is listed where it covers a file: by its globs, and for a
-	// row with a marker under a folder that holds it.
 	differ(t, "the checkers of the folder, not trusted", declares(""), []string{"built 2 the folder is not trusted", "lint 3 the folder is not trusted"})
 	differ(t, "the checkers of a folder in it", declares("other"), []string{"lint 1 the folder is not trusted"})
 	differ(t, "the checkers of a file", declares("src/a.ts"), []string{"built 1 the folder is not trusted", "lint 1 the folder is not trusted"})

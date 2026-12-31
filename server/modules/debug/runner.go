@@ -10,20 +10,11 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/tests"
 )
 
-// ran is how a package's own test runner runs a target: the folder it runs
-// in, its command, the files the package's script names when the whole
-// package runs or else the path in it, the words that select tests by name,
-// and the folders of programs its command is looked for in.
 type ran struct {
 	dir, command, files string
 	paths, run, bins    []string
 }
 
-// runner finds the runner of the package a file or a folder is in, and how
-// it runs it, or says why the row can't debug its tests. What marks a
-// package, which runner is its own, and how a path and a name are written
-// are the runner's row's to say, in tests.Runners. The row here adds only
-// how the runner's command goes under a debugger.
 func (a *Adapter) runner(folder, at, pattern string) (r ran, why string) {
 	info, err := os.Stat(at)
 	isDir := err == nil && info.IsDir()
@@ -89,7 +80,6 @@ func (a *Adapter) runner(folder, at, pattern string) (r ran, why string) {
 		r.files, r.paths = "", []string{strings.ReplaceAll(form, "{path}", filepath.ToSlash(rel))}
 	}
 	if pattern != "" {
-		// The pattern is one word, whatever is in it.
 		for word := range strings.SplitSeq(own.Run, " ") {
 			r.run = append(r.run, strings.ReplaceAll(word, "{pattern}", pattern))
 		}

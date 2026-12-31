@@ -9,9 +9,7 @@ import { barePath } from "../workbench/tree-paths.ts";
 import { unsavedUnder } from "./unsaved-under.ts";
 
 export interface DeleteTarget {
-  /** What to delete, a folder with a slash at its end. */
   readonly paths: readonly string[];
-  /** The files among them with unsaved text, which the Trash doesn't get. */
   readonly unsaved?: readonly string[];
 }
 

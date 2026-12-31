@@ -177,11 +177,16 @@ jobs:
     if: ${{ !inputs.skip_verify }}
     runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 75
-    # No NYTE_RELEASE_VERSION: a server with a version refuses the engine the tests run from source.
     defaults:
       run:
         shell: bash
     steps:
+      - name: Check that NYTE_RELEASE_VERSION is unset
+        run: |
+          if [ -n "${NYTE_RELEASE_VERSION+set}" ]; then
+            echo "::error::NYTE_RELEASE_VERSION is set. A server with a version refuses the engine the tests run from source."
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.version.outputs.sha }}

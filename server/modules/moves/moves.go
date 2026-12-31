@@ -1,5 +1,4 @@
-// Package moves carries the work in a folder, and a chat's transcript, from one
-// server to another in one file, which a client connected to both relays.
+// Package moves carries the work in a folder, and a chat's transcript, from one server to another in one file.
 package moves
 
 import (
@@ -202,8 +201,6 @@ func (m *Moves) pack(ctx context.Context, _ api.Owner, p packParams) (packResult
 	return packResult{Bytes: size, Tip: work.Tip, Branch: work.Branch, Remote: work.Remote, Files: work.Files, Commits: work.Commits, Left: work.Left}, nil
 }
 
-// titleIn is the title of the chat a work tree was made for, which names a
-// folder the work tree is in, or nothing for any other folder.
 func (m *Moves) titleIn(ctx context.Context, folder string) (string, error) {
 	for name := range strings.SplitSeq(folder, string(filepath.Separator)) {
 		var chat id.Chat
@@ -234,15 +231,12 @@ func (m *Moves) match(ctx context.Context, _ api.Owner, p matchParams) (matchRes
 	return matchResult{Folders: folders}, err
 }
 
-// opened is a package taken apart for one call.
 type opened struct {
 	*contents
 	bundle string
 	close  func()
 }
 
-// unpack takes a package's turn and its bundle out of it, and saves that the
-// repository has refs of it, which Expire then removes.
 func (m *Moves) unpack(ctx context.Context, name, folder string) (opened, error) {
 	done, err := m.take(ctx, name)
 	if err != nil {

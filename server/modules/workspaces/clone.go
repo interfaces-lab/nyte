@@ -54,7 +54,6 @@ func (w *Workspaces) cloneWorkspace(ctx context.Context, owner api.Owner, params
 	if err != nil {
 		return workspaceResult{}, err
 	}
-	// workspaces.add answers for an ID or a path a workspace has.
 	if len(records) >= workspaceLimit || slices.ContainsFunc(records, func(r workspaceRecord) bool { return r.ID == params.ID || r.Path == path }) {
 		return w.addWorkspace(ctx, owner, add)
 	}
@@ -76,7 +75,6 @@ func (w *Workspaces) cloneWorkspace(ctx context.Context, owner api.Owner, params
 	if err != nil {
 		return workspaceResult{}, err
 	}
-	// The clone is whole, so a call canceled from here on still adds it.
 	added, err := w.addWorkspace(context.WithoutCancel(ctx), owner, add)
 	if err != nil {
 		undo()

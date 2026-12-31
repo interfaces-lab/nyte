@@ -12,11 +12,8 @@ import { bring, changesHere, clone, land, moveChat } from "./moves.ts";
 
 export interface HostVerbsOptions {
   readonly hosts: Hosts;
-  /** This machine's server, once the app follows it. */
   readonly here: () => ServerRoute;
-  /** Loads the server at an origin in the window. */
   readonly show: (window: BrowserWindow, origin: string, chat?: string) => void;
-  /** Takes the windows off an origin that is gone. */
   readonly removed: (origin: string) => Promise<void>;
 }
 

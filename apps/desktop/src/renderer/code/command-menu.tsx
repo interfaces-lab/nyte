@@ -43,14 +43,10 @@ interface CommandMenuProps {
   readonly query: string | undefined;
   readonly files: readonly string[];
   readonly filesLoading: boolean;
-  /** Why the folder's files could not be listed. */
   readonly filesFailure?: string | undefined;
-  /** The server left files out of the listing. */
   readonly filesTruncated?: boolean;
-  /** Files to offer first while nothing is typed, the last used one first. */
   readonly recent?: readonly string[];
   readonly commands: readonly MenuCommand[];
-  /** Undefined until the file in front has answered with its symbols. */
   readonly symbols?: readonly CommandSymbol[] | undefined;
   readonly symbolsUnavailable?: string | undefined;
   readonly workspaceSymbols?: WorkspaceSymbolResults;
@@ -58,7 +54,6 @@ interface CommandMenuProps {
   readonly activePath?: string;
   readonly onQueryChange: (query: string) => void;
   readonly onClose: () => void;
-  /** What takes the keyboard focus when the menu closes with nothing chosen, as `finalFocus`. */
   readonly returnFocus?: () => HTMLElement | boolean;
   readonly onOpenFile: (path: string, inSplit: boolean) => void;
   readonly onGoToLine?: (line: number, column?: number) => void;

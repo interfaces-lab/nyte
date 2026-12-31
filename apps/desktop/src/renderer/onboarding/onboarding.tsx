@@ -29,12 +29,7 @@ type Step = "providers" | "chats" | "look";
 
 const PROVIDERS_MS = 15_000;
 
-/**
- * First run, in Nyte's own window frame: a provider to connect when none is ready, then the look. Each
- * page is made of the rows Settings uses for the same thing, so what is set here is set there. The
- * server lists no provider until its engine has started, so the pages wait for the first one. When
- * none comes, as on a first run offline, the providers page is left out and never shown empty.
- */
+/** First run, in Nyte's own window frame: a provider to connect when none is ready, then the look. */
 export function Onboarding({
   connection,
   opening,

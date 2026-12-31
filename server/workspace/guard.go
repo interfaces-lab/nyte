@@ -18,16 +18,9 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/programs"
 )
 
-// Trust says whether the owner trusts a folder, and whether they trust the whole
-// of it: they denied nothing below it.
+// Trust says whether the owner trusts a folder, and whether they trust the whole of it.
 type Trust func(ctx context.Context, folder string) (trusted, whole bool, err error)
 
-// A repository's own config names programs that git starts: filters, hooks and
-// more. In a folder that isn't trusted git doesn't read that config. It reads one
-// Nyte writes, which has the settings below and no other, so what a setting of
-// some later git starts isn't started either, and a config that changes while
-// git runs changes nothing. GIT_COMMON_DIR names the folder that config is in,
-// and everything else in there is a link to what the repository has.
 var (
 	copied = map[string][]string{
 		"core":      {"repositoryformatversion", "filemode", "ignorecase", "precomposeunicode", "symlinks", "autocrlf", "eol", "safecrlf", "trustctime", "checkstat", "bare", "sparsecheckout", "sparsecheckoutcone", "excludesfile", "attributesfile", "abbrev", "bigfilethreshold", "logallrefupdates", "sharedrepository"},
@@ -53,11 +46,9 @@ var (
 	// can't be left out.
 	extensions = []string{"noop", "noop-v1", "objectformat", "compatobjectformat", "refstorage", "partialclone", "preciousobjects", "relativeworktrees", "submodulepathconfig"}
 	linked     = []string{"info", "logs", "refs", "reftable", "packed-refs", "shallow", "worktrees", "modules", "rr-cache"}
-	// filtered are the commands that put files through filters.
-	filtered = []string{"add", "update-index", "restore", "switch", "read-tree", "apply", "worktree"}
-	reaching = []string{"push", "fetch", "ls-remote"}
-	// hooked are the hooks of each command an owner's call runs.
-	hooked = map[string][]string{
+	filtered   = []string{"add", "update-index", "restore", "switch", "read-tree", "apply", "worktree"}
+	reaching   = []string{"push", "fetch", "ls-remote"}
+	hooked     = map[string][]string{
 		"add":      {"post-index-change"},
 		"apply":    {"post-index-change"},
 		"reset":    {"post-index-change"},
@@ -75,10 +66,6 @@ const (
 	settingsWithin = 10 * time.Second
 )
 
-// settings is what Nyte took from the config of a repository nobody trusts, and
-// what it left out. named are the hooks the config names, and files those that
-// are files. signs are the settings that name a program commits are signed with,
-// when they are signed. near are the remotes on this machine.
 type settings struct {
 	mu                          sync.Mutex
 	dir, text                   string
@@ -91,23 +78,16 @@ type settings struct {
 
 type guardKey struct{}
 
-// guarded lets the git commands of a context run, each as far as the owner trusts
-// the folder it is for. Without it gitCommand refuses.
 func (w *Workspace) guarded(ctx context.Context) context.Context {
 	return context.WithValue(ctx, guardKey{}, w)
 }
 
-// guard is how a git command is run in a repository: its environment, and its
-// arguments.
 type guard struct {
 	env, args []string
-	// whole is whether git may look into the submodules.
-	whole bool
-	// from is what was taken from the config, unless git may read it itself.
-	from *settings
+	whole     bool
+	from      *settings
 }
 
-// commandAt is where the command is among git's arguments, after its options.
 func commandAt(args []string) int {
 	at := 0
 	for args[at] == "-c" {
@@ -124,7 +104,7 @@ func guardFor(ctx context.Context, dir string, env, args []string) (guard, error
 		return guard{}, fmt.Errorf("git %s was asked for without saying whose trust counts", commandOf(args))
 	}
 	if commandOf(args) == "init" || slices.ContainsFunc(env, func(v string) bool { return strings.HasPrefix(v, "GIT_DIR=") }) {
-		return guard{args: args, whole: true}, nil // A repository Nyte makes for itself.
+		return guard{args: args, whole: true}, nil
 	}
 	g, err := GitOf(ctx, dir)
 	if err != nil {
@@ -134,7 +114,6 @@ func guardFor(ctx context.Context, dir string, env, args []string) (guard, error
 		return guard{}, &gitError{code: 128, said: "fatal: not a git repository: " + dir}
 	}
 	top := cmp.Or(g.Top, dir)
-	// The folder's config can name a checkout that is another repository's.
 	own, err := GitOf(ctx, top)
 	if err != nil {
 		return guard{}, err
@@ -170,7 +149,6 @@ func guardFor(ctx context.Context, dir string, env, args []string) (guard, error
 		made.env = append(made.env, "GIT_WORK_TREE="+g.Top)
 	}
 	if commandOf(args) == "worktree" {
-		// Git makes the folder when it needs it, but not through a link.
 		if err := os.MkdirAll(filepath.Join(g.Common, "worktrees"), 0o755); err != nil { //nolint:gosec // G301: as git makes it.
 			return guard{}, err
 		}
@@ -178,8 +156,6 @@ func guardFor(ctx context.Context, dir string, env, args []string) (guard, error
 	return made, nil
 }
 
-// outsideSubmodules keeps a command from asking for a submodule's status, which
-// git does by running git there, with the submodule's own config.
 func outsideSubmodules(args []string) []string {
 	if !slices.Contains([]string{"status", "diff", "diff-index", "diff-files"}, commandOf(args)) || slices.Contains(args, "--ignore-submodules=all") {
 		return args
@@ -188,8 +164,6 @@ func outsideSubmodules(args []string) []string {
 	return slices.Insert(args, commandAt(args)+1, "--ignore-submodules=dirty")
 }
 
-// refuseFilters refuses a command that would write files, or the owner's index,
-// without a filter that is off.
 func (g guard) refuseFilters(env []string) error {
 	command := commandOf(g.args)
 	switch {
@@ -202,8 +176,6 @@ func (g guard) refuseFilters(env []string) error {
 	return waitsForTrust("the filter " + strings.Join(g.from.filters, ", "))
 }
 
-// refuseOwners refuses what the owner asked for when it would go without a hook
-// or a way to connect that is off.
 func (g guard) refuseOwners() error {
 	if g.from == nil {
 		return nil
@@ -231,13 +203,10 @@ func waitsForTrust(what string) error {
 	return &api.Error{Code: api.CodeConflict, Message: "Trust this folder first. Git would use " + what + " here, which the repository sets up, and Nyte leaves that off until the folder is trusted."}
 }
 
-// whole says whether git may look into everything in the repository, and refuses
-// where a file would be taken in without a filter that is off.
 func (r *repository) whole(ctx context.Context) (guard, error) {
 	return guardFor(r.w.guarded(ctx), r.root, nil, []string{"add"})
 }
 
-// allowed refuses a command of the owner's before anything is done for it.
 func (r *repository) allowed(ctx context.Context, command string) error {
 	g, err := guardFor(r.w.guarded(ctx), r.root, nil, []string{command})
 	if err != nil {
@@ -246,7 +215,6 @@ func (r *repository) allowed(ctx context.Context, command string) error {
 	return g.refuseOwners()
 }
 
-// withheld lists what is off in the repository because its folder isn't trusted.
 func (r *repository) withheld(ctx context.Context) ([]string, error) {
 	g, err := guardFor(r.w.guarded(ctx), r.root, nil, []string{"status"})
 	if err != nil || g.from == nil {
@@ -271,8 +239,6 @@ func (r *repository) withheld(ctx context.Context) ([]string, error) {
 	return off, nil
 }
 
-// settings answers from what was read a moment ago, but for a command that a
-// filter or a hook could be missing from.
 func (w *Workspace) settings(ctx context.Context, g Git, command string) (*settings, error) {
 	lasts := settingsLast
 	if _, ok := hooked[command]; ok || slices.Contains(filtered, command) || slices.Contains(reaching, command) {
@@ -303,7 +269,6 @@ func (w *Workspace) settings(ctx context.Context, g Git, command string) (*setti
 	return &settings{dir: s.dir, text: s.text, filters: s.filters, named: s.named, files: s.files, signs: s.signs, near: s.near, connects: s.connects}, nil
 }
 
-// env has git take the repository as it was found.
 func (g Git) env() []string {
 	env := []string{"GIT_DIR=" + g.Dir}
 	if g.Top != "" {
@@ -312,7 +277,6 @@ func (g Git) env() []string {
 	return env
 }
 
-// take reads the repository's config and writes the one git gets instead.
 func (s *settings) take(ctx context.Context, g Git) error {
 	at := cmp.Or(g.Top, g.Dir)
 	env := g.env()
@@ -380,13 +344,9 @@ func (s *settings) take(ctx context.Context, g Git) error {
 		}
 	}
 	setting(&text, "lfs", "", "storage", storage, true)
-	// Git runs itself in a submodule, whose config is another, and cleans up in
-	// the background, where the links would be in its way.
 	setting(&text, "submodule", "", "recurse", "false", true)
 	setting(&text, "gc", "", "auto", "0", true)
 	setting(&text, "maintenance", "", "auto", "false", true)
-	// A repository on this machine runs its own hooks when it is pushed to, and
-	// the remote can be the repository itself.
 	setting(&text, "protocol", "file", "allow", "never", true)
 	setting(&text, "protocol", "ext", "allow", "never", true)
 
@@ -395,7 +355,6 @@ func (s *settings) take(ctx context.Context, g Git) error {
 	if !signed {
 		s.signs = nil
 	}
-	// A filter the owner has too, by the same command, isn't missing: theirs runs.
 	s.filters, s.files = nil, nil
 	for _, program := range slices.Sorted(maps.Keys(filters)) {
 		name, _, _ := strings.CutLast(program, ".")
@@ -415,7 +374,6 @@ func (s *settings) take(ctx context.Context, g Git) error {
 	return s.write(g)
 }
 
-// connecting is whether a setting has a say in how git reaches a remote.
 func connecting(section, variable string) bool {
 	switch section {
 	case "credential", "http":
@@ -428,11 +386,8 @@ func connecting(section, variable string) bool {
 	return false
 }
 
-// tracking are the commands that write to the config what a branch tracks.
 var tracking = []string{"branch", "switch", "worktree"}
 
-// tracked gives a command a config of its own to write to. kept puts what it
-// wrote about branches into the repository's config, which git doesn't get.
 func (r *repository) tracked(ctx context.Context, made guard) (_ guard, kept func(context.Context) error, err error) {
 	g, err := GitOf(ctx, r.root)
 	if err != nil {
@@ -492,7 +447,6 @@ func branchSettings(ctx context.Context, at, config string) (map[string][]string
 	return found, nil
 }
 
-// empty refuses a config that has settings, for when git listed none of them.
 func empty(ctx context.Context, at, config string) error {
 	if _, err := os.Stat(config); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -507,8 +461,6 @@ func empty(ctx context.Context, at, config string) error {
 	return nil
 }
 
-// nearRemotes are the remotes on this machine, with the paths that branches
-// track in place of a remote.
 func nearRemotes(ctx context.Context, at string, env, tracked []string) ([]string, error) {
 	out, err := look(ctx, at, env, nil, "remote", "-v")
 	if err != nil {
@@ -567,8 +519,6 @@ func setting(text *strings.Builder, section, within, variable, value string, val
 	text.WriteString("\n")
 }
 
-// write puts the config in its folder in one step, since git may be reading the
-// one before it.
 func (s *settings) write(g Git) error {
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
@@ -605,8 +555,7 @@ func (w *Workspace) Recheck() {
 	}
 }
 
-// Describe names the commit a folder is at, as git describe --dirty does, which
-// would ask a submodule for its status by itself.
+// Describe names the commit a folder is at, as git describe --dirty does.
 func (w *Workspace) Describe(ctx context.Context, folder string) (string, error) {
 	ctx = w.guarded(ctx)
 	at, err := ask(ctx, folder, nil, nil, "describe", "--always", "--abbrev=10", "--exclude=*")

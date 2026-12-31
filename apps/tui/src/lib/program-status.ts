@@ -3,8 +3,6 @@ import type { ActivityKind } from "@nyte-ai/sdk/server";
 /**
  * The program side of the Program Status Protocol, OSC 7501, revision 0.4:
  * https://www.superlogical.com/rex/docs/build/program-status
- *
- * A report replaces its record whole, so every report repeats `app` and `title`.
  */
 
 export type ProgramState =
@@ -68,10 +66,7 @@ export function blockedKind(kind: ActivityKind | undefined): BlockedKind {
   return kind === "secret" ? "auth" : (kind ?? "question");
 }
 
-/**
- * A terminal discards a whole report whose text holds a control character or passes
- * a limit, so `title` and `msg` are folded to one line and cut to fit first.
- */
+/** A terminal discards a whole report with a control character or past a limit, so `title` and `msg` are folded to one line and cut to fit. */
 export function encode(status: ProgramStatus): string {
   const title = status.title === null ? undefined : base64Within(status.title, TITLE_MAX_BYTES);
   const msg = base64Within(status.msg, MSG_MAX_BYTES);

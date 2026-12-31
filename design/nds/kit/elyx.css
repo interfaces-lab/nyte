@@ -1,6 +1,3 @@
-/* Loaded only inside Elyx, from root.tsx. These rules draw what its renderer leaves out. None is a design change. */
-
-/* The selected tab's and toggle's pill is placed by measuring the button under it. */
 [data-slot="tabs-indicator"] {
   display: none !important;
 }
@@ -19,7 +16,6 @@
   background-color: var(--nyte-fill-secondary);
 }
 
-/* A spinner's first frame is a new moon, with nothing lit. This is the frame it stands on under reduced motion. */
 [data-slot="spinner"] > span {
   transform: translateX(-37.5%) !important;
 }

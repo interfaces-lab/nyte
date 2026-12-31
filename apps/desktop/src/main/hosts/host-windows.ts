@@ -12,32 +12,25 @@ import { startHosts } from "./hosts.ts";
 import type { Hosts, ServerRoute } from "./hosts.ts";
 
 export interface HostWindowsPorts {
-  /** The address of this machine's pages, once its proxy listens. */
   readonly here: () => string | undefined;
   readonly openExternalLink: (url: string) => void;
   readonly customSession: () => Session | undefined;
-  /** The windows that show Nyte, without Nyte Code's and Settings. */
   readonly appWindows: () => readonly BrowserWindow[];
   readonly front: (windows: readonly BrowserWindow[]) => BrowserWindow | undefined;
   readonly reveal: (window: BrowserWindow) => void;
   readonly create: (url: string) => void;
-  /** The window goes to another server's page, and isn't ready until that page says so. */
   readonly leaving: (window: BrowserWindow) => void;
 }
 
 export interface HostWindows {
   proxy(origin: string): ServerRoute["proxy"] | undefined;
-  /** The origin of the server a window shows, and this machine's without a window. */
   readonly findOrigin: (window?: BrowserWindow) => string | undefined;
   readonly showsHere: (window: BrowserWindow) => boolean;
-  /** Gives a new window its server: the one its URL names, or its parent's. */
   assign(window: BrowserWindow, origin: string | undefined): void;
-  /** The server a URL is of, or else the one the parent window shows. */
   originIn(url: string | undefined, parent: BrowserWindow | undefined): string | undefined;
   loadPage(window: BrowserWindow, page: string, query: Readonly<Record<string, string>>): void;
   load(window: BrowserWindow, url: string | undefined): void;
   settingsOrigin(): string | undefined;
-  /** Turns Settings to the server the asking window shows. Says whether that changed the page. */
   turnSettings(from: BrowserWindow | undefined, settings: BrowserWindow | undefined): boolean;
   openNyte(from: BrowserWindow, chat?: string): void;
   start(options: {

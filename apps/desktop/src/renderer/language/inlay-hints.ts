@@ -8,7 +8,6 @@ import type { LspRange } from "./lsp.ts";
 interface InlayHintsSource {
   readonly request: (range: LspRange, signal: AbortSignal) => Promise<readonly InlayHintItem[]>;
   readonly editor: () => Editor<"file"> | undefined;
-  /** The times to ask again that the server tells of, or undefined for a server that tells of none. */
   readonly refreshes: ((signal: AbortSignal) => AsyncIterable<unknown>) | undefined;
 }
 
@@ -50,7 +49,6 @@ export class InlayHints {
     this.source = source;
   }
 
-  /** Turns the hints on, which asks the server for them and follows when to ask again, or off, which takes them out of the editor. */
   show(on: boolean): void {
     this.stop();
     this.following = on ? new AbortController() : undefined;
@@ -63,14 +61,12 @@ export class InlayHints {
     this.refresh();
   }
 
-  /** Draws the hints in an editor that took over the file, and asks for them again. */
   attach(): void {
     if (this.source.editor() === this.drawn) return;
     this.draw();
     this.refresh();
   }
 
-  /** Asks the server for the file's hints a moment from now, in place of a question not yet answered. Until the answer, the editor moves the hints with the text. */
   refresh(): void {
     if (this.following === undefined) return;
     clearTimeout(this.timer);
@@ -78,7 +74,6 @@ export class InlayHints {
     this.timer = setTimeout(() => void this.load().catch(() => undefined), REFRESH_MS);
   }
 
-  /** Stops asking. */
   stop(): void {
     clearTimeout(this.timer);
     this.request?.abort();

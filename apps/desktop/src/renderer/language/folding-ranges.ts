@@ -16,13 +16,7 @@ export async function requestFoldingRanges(
 
 const BRACKETS_ONLY = /^[)\]}]+$/u;
 
-/**
- * Folds from a `textDocument/foldingRange` answer, which arrives from a language server. Servers
- * end a range differently: tsgo on the line of the closing brace, gopls on the line before. A
- * range that ends on a line of only closing brackets, indented no deeper than its first line, or on
- * the `*` `/` of a block comment, ends a line earlier, so the closing line stays in view. The
- * longest range that starts on a line wins.
- */
+/** Folds from a `textDocument/foldingRange` answer, with the closing line of each range left in view. */
 export function foldRanges(
   raw: unknown,
   lineText: (line: number) => string | undefined,

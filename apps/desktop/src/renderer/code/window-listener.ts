@@ -4,7 +4,6 @@ interface WindowKeys {
   readonly mac: boolean;
   readonly hasHost: boolean;
   readonly hasWindows: boolean;
-  /** Whether the file in front has edits to keep or undo. */
   readonly reviewing: () => boolean;
   readonly run: (command: string) => void;
 }
@@ -12,6 +11,7 @@ interface WindowKeys {
 const REVIEWS: ReadonlySet<string> = new Set(["review-keep", "review-undo"]);
 const PLACES: ReadonlySet<string> = new Set(["go-back", "go-forward"]);
 
+/** Runs the window's shortcut commands, taking the ones the code editor also binds before it can. */
 export function listenForWindowKeys(keys: WindowKeys): () => void {
   const listeners = new AbortController();
   const read = (event: KeyboardEvent): string | null => {
@@ -24,32 +24,25 @@ export function listenForWindowKeys(keys: WindowKeys): () => void {
 
     return typing && command?.startsWith("review-") === true ? null : command;
   };
+  const takeBeforeEditor = (event: KeyboardEvent): void => {
+    const command = read(event);
 
-  // WARNING: the code editor has these keys too and prevents them, so the window takes them first.
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      const command = read(event);
+    if (command === null) return;
+    if (!PLACES.has(command) && !(REVIEWS.has(command) && keys.reviewing())) return;
+    event.preventDefault();
+    event.stopPropagation();
+    keys.run(command);
+  };
+  const takeRest = (event: KeyboardEvent): void => {
+    const command = read(event);
 
-      if (command === null) return;
-      if (!PLACES.has(command) && !(REVIEWS.has(command) && keys.reviewing())) return;
-      event.preventDefault();
-      event.stopPropagation();
-      keys.run(command);
-    },
-    { capture: true, signal: listeners.signal },
-  );
-  window.addEventListener(
-    "keydown",
-    (event) => {
-      const command = read(event);
+    if (command === null) return;
+    event.preventDefault();
+    keys.run(command);
+  };
 
-      if (command === null) return;
-      event.preventDefault();
-      keys.run(command);
-    },
-    { signal: listeners.signal },
-  );
+  window.addEventListener("keydown", takeBeforeEditor, { capture: true, signal: listeners.signal });
+  window.addEventListener("keydown", takeRest, { signal: listeners.signal });
 
   return () => listeners.abort();
 }

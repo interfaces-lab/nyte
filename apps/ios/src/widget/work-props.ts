@@ -1,11 +1,6 @@
 import type { DynamicLiveActivityProps } from "@use-voltra/ios";
 
-// WARNING: the Live Activity's entry imports this, so it must stay free of React Native and app modules.
-
-/**
- * The Dynamic Live Activity the app drives. Its id names the ActivityKit attributes type, so
- * renaming it strands every build.
- */
+/** The Dynamic Live Activity the app drives. Its id names the ActivityKit attributes type, so renaming it strands every build. */
 export const WORK_ACTIVITY = "nyte_work";
 
 export function workActivityName(server: string): string {

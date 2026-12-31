@@ -1,7 +1,4 @@
-// Renders the SF Symbols the Home, Folder, Archived chats, Sidebar and notice
-// boards add to icons/sf/home-*.png at 3x. Same rules as sf-symbols.swift: the
-// PNGs stay out of git. Run from design/mobile/ios:
-//   swift scripts/home-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
 struct Symbol {
@@ -20,17 +17,14 @@ let success = "116D3E"
 let warning = "955A14"
 let white = "FFFFFF"
 
-/// A menu item's image.
 func menu(_ file: String, _ name: String) -> Symbol {
     Symbol(file: "menu-\(file)", name: name, points: 16, weight: .regular, color: label)
 }
 
-/// The image above an empty state's title, as `ContentUnavailableView` draws it.
 func empty(_ file: String, _ name: String) -> Symbol {
     Symbol(file: "empty-\(file)", name: name, points: 44, weight: .regular, color: secondary)
 }
 
-/// A row's status glyph (`StatusGlyph`): semibold, in the state's ink.
 func status(_ file: String, _ name: String, _ color: String, _ points: CGFloat = 18) -> Symbol {
     Symbol(file: "status-\(file)", name: name, points: points, weight: .semibold, color: color)
 }

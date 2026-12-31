@@ -57,9 +57,7 @@ export function CloneDialog({
 }: {
   readonly title?: string;
   readonly description?: string;
-  /** The repository to clone. The dialog asks for it when left out. */
   readonly url?: string;
-  /** The folder a clone goes in when its path isn't given. */
   readonly into?: string | undefined;
   readonly path?: string;
   readonly confirmLabel?: string;

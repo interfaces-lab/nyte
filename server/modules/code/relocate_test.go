@@ -16,7 +16,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// imported is a project where a.ts imports from lib and app imports a.ts.
 var imported = map[string]string{
 	"package.json": "{}\n",
 	"a.ts":         "import lib/b.ts\ndef a\nuse b\n",
@@ -51,7 +50,6 @@ func TestRelocatingAFileUpdatesWhatRefersToIt(t *testing.T) {
 	}
 	sameFiles(t, "after a plan", files(t, dir), before)
 
-	// A file that changed since the plan makes another move of it.
 	edited := before["app/main.ts"] + "use a\n"
 	if err := os.WriteFile(filepath.Join(dir, "app", "main.ts"), []byte(edited), 0o644); err != nil {
 		t.Fatal(err)
@@ -164,8 +162,7 @@ func TestAPlannedRelocateIsAskedAgainOnceAFileThatCouldReferToItChanged(t *testi
 func TestARelocateThatCannotAskAServerChangesNothingUnlessAsked(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name string
-		// serve installs the server in the folder, and answers with its owner.
+		name         string
 		serve        func(t *testing.T, dir string) *nytetest.Client
 		a            string
 		why, because string
@@ -274,7 +271,6 @@ func TestARelocateThatNothingRefersToMovesAndSaysSo(t *testing.T) {
 
 func TestARelocateDoesNotWaitForAServerThatIsNotInstalled(t *testing.T) {
 	dir := tree(t, map[string]string{"use.py": "def use\n"})
-	// A move asks git about the folder, so git alone is on the PATH.
 	git, err := exec.LookPath("git")
 	if err != nil {
 		t.Fatal(err)
@@ -324,7 +320,6 @@ func TestRelocatingAFolderUpdatesWhatRefersToItWhereItsServerTakesFolders(t *tes
 }
 
 func TestRelocatingAFolderWatchesNoFolderButTheOneItIsIn(t *testing.T) {
-	// A watch keeps its cookies in a folder of its own in TMPDIR.
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
 	watches := func() int {
@@ -469,7 +464,6 @@ func TestARelocateTellsAServerOfItByWhereTheFileWas(t *testing.T) {
 	}
 	uri := func(path string) string { return (&url.URL{Scheme: "file", Path: filepath.Join(dir, path)}).String() }
 
-	// Its filter takes notes.ts where it was, and draft.ts only where it goes.
 	owner.Call("code.relocate", params{"folder": dir, "path": "notes.ts", "to": "notes.txt"}).AssertOK()
 	want := []string{uri("notes.ts") + " " + uri("notes.txt")}
 	if moves := told(); !slices.Equal(moves, want) {
@@ -481,7 +475,6 @@ func TestARelocateTellsAServerOfItByWhereTheFileWas(t *testing.T) {
 	}
 }
 
-// bare is the rows of a plan without their diffs.
 func bare(changes []code.Change) []code.Change {
 	rows := slices.Clone(changes)
 	for i := range rows {

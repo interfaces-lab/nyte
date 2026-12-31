@@ -22,7 +22,6 @@ import (
 
 type params = nytetest.Params
 
-// outcome is what the calls that start or move a session answer.
 type outcome struct {
 	Session *debug.Session `json:"session"`
 	Values  []debug.Value  `json:"values"`
@@ -43,7 +42,6 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
-	// A row is data: these are all the engine is told of the fake adapter.
 	debug.Adapters = append(debug.Adapters, fakeRows(self)...)
 	builds, served := fetchedRows(self)
 	debug.Adapters = append(debug.Adapters, builds...)
@@ -70,8 +68,6 @@ func tree(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// cart is a program of the fake's: it adds up three prices in a function,
-// and prints the total.
 const cart = `set total 0
 enter add
 set price 450
@@ -93,7 +89,6 @@ func differ[T any](t *testing.T, what string, got, want T) {
 	}
 }
 
-// gone says the processes are gone.
 func gone(t *testing.T, pids ...string) {
 	t.Helper()
 	for _, text := range pids {
@@ -101,8 +96,6 @@ func gone(t *testing.T, pids ...string) {
 		if err != nil || pid <= 1 {
 			t.Fatalf("%q is not a PID", text)
 		}
-		// One that has ended is there until its parent, or the system in its
-		// place, has asked how.
 		state, _ := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", text).Output()
 		if err := syscall.Kill(pid, 0); err != syscall.ESRCH && !strings.HasPrefix(string(state), "Z") && len(state) > 0 {
 			t.Errorf("process %d is still there (%v, %s)", pid, err, state)
@@ -134,8 +127,6 @@ func unchecked(a code.Answer) []string {
 	return gaps
 }
 
-// started follows the one session there is, once a call that has not
-// answered yet has started it.
 func started(t *testing.T, owner *nytetest.Client) *nytetest.Stream {
 	t.Helper()
 	var running []string
@@ -147,13 +138,10 @@ func started(t *testing.T, owner *nytetest.Client) *nytetest.Stream {
 	return owner.Watch("debug.watch", params{"session": running[0]})
 }
 
-// until waits for an event of a session that passes.
 func until(following *nytetest.Stream, passes func(debug.Session) bool) debug.Session {
 	return following.Until(func(event *nytetest.JSON) bool { return passes(event.Decode[debug.Session]("")) }).Decode[debug.Session]("")
 }
 
-// stops waits for a program that runs to stop by itself. A call that
-// continues it would take it past a stop it is at already.
 func stops(owner *nytetest.Client, id string) *debug.Stop {
 	return until(owner.Watch("debug.watch", params{"session": id}), func(s debug.Session) bool { return s.Status == debug.Stopped }).Stop
 }
@@ -254,20 +242,17 @@ func TestAProgramThatEndsBeforeAnyBreakpointAnswersWithItsExitCodeAndABreakpoint
 		t.Errorf("the answer is %+v, want complete: that the program ended is an answer", never.Answer)
 	}
 
-	// The comment has no code, and nothing else was asked for: nothing runs.
 	none := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "breakpoints": []params{{"path": "cart.fake", "line": 7}}}).Decode[outcome]("")
 	if none.Answer.State != code.Unavailable || none.Session.Output != "" {
 		t.Errorf("the answer is %+v with the output %q, want unavailable and the program not run", none.Answer, none.Session.Output)
 	}
 	differ(t, "why", none.Answer.Reason, "cart.fake:7 did not bind (no code at line 7); the program was not run")
 
-	// Beside one that binds, it is named and the program runs.
 	some := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "breakpoints": []params{{"path": "cart.fake", "line": 7}, {"path": "cart.fake", "line": 9}}}).Decode[outcome]("")
 	differ(t, "the stop", place(some.Session.Stop), "cart.fake:9 in add on breakpoint")
 	differ(t, "what is not in the answer", unchecked(some.Answer), []string{"cart.fake:7 (did not bind: no code at line 7)"})
 	differ(t, "its breakpoints", some.Session.Breakpoints, []debug.Breakpoint{{Path: "cart.fake", Line: 7, Message: "no code at line 7"}, {Path: "cart.fake", Line: 9, Bound: true}})
 
-	// A later answer does not say it again.
 	kept := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 7}, {"path": "cart.fake", "line": 9}}}).Decode[outcome]("")
 	differ(t, "what is not in the first answer", unchecked(kept.Answer), []string{"cart.fake:7 (did not bind: no code at line 7)"})
 	after := owner.Call("debug.next", params{"session": kept.Session.ID}).Decode[outcome]("")
@@ -276,7 +261,6 @@ func TestAProgramThatEndsBeforeAnyBreakpointAnswersWithItsExitCodeAndABreakpoint
 	}
 	owner.Call("debug.stop", params{"session": kept.Session.ID}).AssertOK()
 
-	// An empty line is moved to the code under it.
 	moved := owner.Call("debug.launch", params{"folder": tree(t, map[string]string{"gap.fake": "set a 1\n\nset a 2\n"}), "kind": "program", "path": "gap.fake", "breakpoints": []params{{"path": "gap.fake", "line": 2}}}).Decode[outcome]("")
 	differ(t, "the stop", place(moved.Session.Stop), "gap.fake:3 in main on breakpoint")
 	differ(t, "its breakpoint", moved.Session.Breakpoints, []debug.Breakpoint{{Path: "gap.fake", Line: 2, Bound: true, Moved: 3}})
@@ -351,7 +335,6 @@ func TestLogpointsAnswerWithEveryHitOverTheWholeRunAndNeverStopIt(t *testing.T) 
 		t.Errorf("the session ended %+v at %s with the answer %+v, want it run to its end, complete", s.End, place(s.Stop), got.Answer)
 	}
 
-	// More hits than are kept are counted.
 	var many strings.Builder
 	for range 250 {
 		many.WriteString("set n 1\n")
@@ -383,7 +366,6 @@ func TestASessionThatIsKeptIsMovedAskedListedAndStopped(t *testing.T) {
 	differ(t, "the sessions there are", sessions(t, owner, nil), []string{id})
 
 	differ(t, "after next", place(call("debug.next", params{"session": id}).Session.Stop), "cart.fake:2 in main on step")
-	// Stepping over the call runs all of add.
 	over := call("debug.next", params{"session": id, "evaluate": []string{"total"}})
 	differ(t, "after next over the call", place(over.Session.Stop), "cart.fake:11 in main on step")
 	differ(t, "total after it", over.Values[0].Value, "1950")
@@ -406,7 +388,6 @@ func TestASessionThatIsKeptIsMovedAskedListedAndStopped(t *testing.T) {
 	listed := owner.Call("debug.variables", params{"session": id, "frame": one}).Decode[[]debug.Variable]("variables")
 	differ(t, "the variables of a frame", listed[len(listed)-2:], []debug.Variable{{Name: "total", Type: "int", Value: "450"}, {Name: "price", Type: "int", Value: "1200"}})
 
-	// Evaluating runs code in the program: this one assigns.
 	set := call("debug.evaluate", params{"session": id, "expressions": []string{"tags=hot,new", "total"}})
 	differ(t, "what was evaluated", set.Values, []debug.Value{{Expression: "tags=hot,new", Type: "string", Value: "hot,new"}, {Expression: "total", Type: "string", Value: "450"}})
 	tags := slices.IndexFunc(owner.Call("debug.variables", params{"session": id}).Decode[[]debug.Variable]("variables"), func(v debug.Variable) bool { return v.Name == "tags" })
@@ -416,7 +397,6 @@ func TestASessionThatIsKeptIsMovedAskedListedAndStopped(t *testing.T) {
 	differ(t, "after stepping out", place(call("debug.step_out", params{"session": id}).Session.Stop), "cart.fake:11 in main on step")
 	owner.Call("debug.stop", params{"session": id}).AssertOK()
 
-	// A place to run to is a breakpoint that is gone once the program stops.
 	third := call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "keep": true, "breakpoints": []params{{"path": "cart.fake", "line": 2}}})
 	id = third.Session.ID
 	nowhere := call("debug.continue", params{"session": id, "to": params{"path": "cart.fake", "line": 7}})
@@ -458,7 +438,6 @@ func TestTheStreamOfASessionSendsTheStopsItsCallsAnswerWith(t *testing.T) {
 	dir := tree(t, map[string]string{"cart.fake": cart})
 	owner := nytetest.New(t).Owner()
 
-	// An editor starts the session without waiting, and follows it.
 	zero := 0
 	started := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.fake", "wait": zero, "breakpoints": []params{{"path": "cart.fake", "line": 6}}}).Decode[outcome]("")
 	id := started.Session.ID
@@ -473,8 +452,6 @@ func TestTheStreamOfASessionSendsTheStopsItsCallsAnswerWith(t *testing.T) {
 	differ(t, "total in it", local(t, first.Stop, "total"), "450")
 
 	stepped := owner.Call("debug.next", params{"session": id}).Decode[outcome]("")
-	// An event is the session as it is then, so one that follows slowly may
-	// not see it run between two stops.
 	next := until(watched, func(s debug.Session) bool { return s.Stop != nil && s.Stop.Number != first.Stop.Number })
 	differ(t, "the stop the stream sends next", next.Stop, stepped.Session.Stop)
 
@@ -496,7 +473,6 @@ func TestASessionNothingAsksAnythingOfEndsAndSoDoesAllItStarted(t *testing.T) {
 	kept := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "fork.fake", "keep": true, "breakpoints": []params{{"path": "fork.fake", "line": 2}}}).Decode[outcome]("")
 	adapter, child := local(t, kept.Session.Stop, "adapter"), local(t, kept.Session.Stop, "child")
 	differ(t, "the sessions there are", sessions(t, owner, nil), []string{kept.Session.ID})
-	// A stop of the server would end it, and server.work says so.
 	debugging := owner.Call("server.work", nil).JSON().Count("debugging", 1)
 	debugging.Equals("debugging.0.session", kept.Session.ID).Equals("debugging.0.target", "fork.fake").Equals("debugging.0.folder", dir)
 
@@ -563,7 +539,6 @@ func TestCancelingTheCallAndStoppingTheServerEndEverythingASessionStarted(t *tes
 	app := nytetest.New(t)
 	owner := app.Owner()
 
-	// The call has no answer yet, so its session is found in the list.
 	canceled := owner.Watch("debug.launch", params{"folder": dir, "kind": "program", "path": "waits.fake"})
 	following := started(t, owner)
 	printed := until(following, func(s debug.Session) bool { return strings.Contains(s.Output, "child=") }).Output
@@ -589,7 +564,6 @@ func TestASessionThatIsStoppedWhileItStartsLeavesNothingRunning(t *testing.T) {
 		id := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "cart.marks", "wait": zero}).Decode[outcome]("").Session.ID
 		owner.Call("debug.stop", params{"session": id}).AssertOK()
 	}
-	// The server lists each process it has started and not seen the end of.
 	left, err := os.ReadDir(filepath.Join(app.Home(), "trees"))
 	if err != nil || len(left) > 0 {
 		t.Errorf("%d of 10 adapters outlasted the stop of their session (%v)", len(left), err)
@@ -606,7 +580,6 @@ func TestAnAdapterThatReadsNothingMoreIsEndedByAStop(t *testing.T) {
 	until(owner.Watch("debug.watch", params{"session": id}), func(s debug.Session) bool { return s.Output == "held\n" })
 	owner.Watch("debug.breakpoint", params{"session": id, "path": "cart.marks", "line": 2})
 	awaits(filepath.Join(dir, "never.asked"))
-	// More than the socket holds, so that the engine is still writing it.
 	owner.Watch("debug.exceptions", params{"session": id, "stops": slices.Repeat([]string{"all"}, 2_500)})
 	for set := false; !set; {
 		set = slices.ContainsFunc(owner.Call("debug.exceptions", params{"session": id}).Decode[[]debug.Exceptions]("exceptions"), func(e debug.Exceptions) bool { return e.Filter == "all" && e.Stops })
@@ -656,7 +629,6 @@ func TestAChatHasItsOwnSessionsUpToFourAndTheyEndWhenItsRunDoes(t *testing.T) {
 	owner.Call("debug.next", params{"session": theirs, "chat": chat}).AssertCode(api.CodeNotFound)
 	owner.Call("debug.next", params{"session": theirs, "chat": other}).AssertOK()
 
-	// A call waits on one of them for a stop that does not come.
 	owner.Call("debug.stop", params{"session": own[1]}).AssertOK()
 	waits := owner.Call("debug.launch", params{"folder": dir, "kind": "program", "path": "waits.fake", "keep": true, "chat": chat, "breakpoints": []params{{"path": "waits.fake", "line": 1}}}).Decode[outcome]("").Session.ID
 	following := owner.Watch("debug.watch", params{"session": waits})
@@ -741,7 +713,6 @@ func TestARowIsReachedOverASocketItDialsAndAPortItListensOnAndBindsLate(t *testi
 		}
 	}
 
-	// A test is launched with the words its row has for selecting by name.
 	only := owner.Call("debug.launch", params{"folder": dir, "kind": "test", "path": "cart.fake", "run": "Total", "args": []string{"-v"}, "breakpoints": []params{{"path": "cart.fake", "line": 2}}}).Decode[outcome]("")
 	differ(t, "the arguments of a test", local(t, only.Session.Stop, "args"), "--only Total -v")
 }

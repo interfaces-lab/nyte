@@ -29,15 +29,12 @@ export type UpdateImports = "ask" | "always" | "never";
 
 interface Held {
   readonly row: TreeMove;
-  /** Names the move the server planned, so that it is made only if it is still this one. */
   readonly id: string;
   readonly answer: CodeAnswer;
-  /** Every file the move changes: the moved ones, from and to, and the others. */
   readonly changes: readonly CodeChange[];
 }
 
 interface Question {
-  /** `imports` asks whether to update what refers to the rows, `unchecked` whether to move what the server could not check. */
   readonly kind: "imports" | "unchecked";
   readonly gesture: Gesture["kind"];
   readonly held: readonly Held[];
@@ -51,9 +48,7 @@ type Answer =
 export interface RelocateQuestion {
   readonly handle: ConfirmHandle<Question>;
   readonly ask: (question: Question) => Promise<Answer>;
-  /** Keeps the next answer as the setting, so the question is not asked again. */
   readonly remember: () => void;
-  /** Settles the question, and closes the dialog for an answer other than cancel. */
   readonly answer: (kind: Answer["kind"]) => void;
 }
 
@@ -111,7 +106,6 @@ function updateImports(settings: readonly SettingsSetting[]): UpdateImports {
 interface Place {
   readonly connection: Connection;
   readonly folder: string;
-  /** The setting when the gesture was made. */
   readonly imports: UpdateImports;
 }
 
@@ -121,15 +115,7 @@ interface Moving {
   readonly changedPaths: Set<string>;
 }
 
-/**
- * Moves the rows of one gesture as the setting says. `always` moves them with `code.relocate`,
- * which updates what refers to them; `never` with `files.move` alone; `ask` plans each move first
- * and asks once whether to update the files the plans change besides the moved ones. A move the
- * server could not check is asked about too, unless the setting is `never`. The answer holds for
- * the whole gesture: a planned move that an earlier one has made stale is planned again as it is
- * made. An error is shown and ends the gesture. Every row not moved goes back to where it is on
- * disk, and the moves made are returned.
- */
+/** Moves the rows of one gesture as the setting says, and returns the moves made. */
 export async function relocateRows(
   model: FileTree,
   question: RelocateQuestion,

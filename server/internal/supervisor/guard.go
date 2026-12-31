@@ -16,9 +16,6 @@ import (
 
 const guardFlag = "__guard-commands"
 
-// guard is a process that ends the commands still running when the pipe to it
-// closes, which it does however the server dies. commands are the tags of those
-// running, each with its session once it has started.
 type guard struct {
 	mu       sync.Mutex
 	process  *exec.Cmd
@@ -28,8 +25,6 @@ type guard struct {
 
 var guarding = guard{commands: map[string]int{}}
 
-// set tells the guard of a command, and starts another when there is none or
-// the last one is gone.
 func (g *guard) set(tag string, session int) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()

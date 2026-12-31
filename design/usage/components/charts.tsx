@@ -1,7 +1,5 @@
-// Charts drawn from a seed or from figures typed into `values`. Titles, legends and tables around them are layers.
 import type { CSSProperties } from "react";
 
-/** Numbers from 0 to 1 that look random, and are the same for the same seed. */
 function randomFrom(seed: number) {
   let state = Math.imul(Math.round(seed) + 1, 0x9e3779b1);
   return () => {
@@ -46,7 +44,6 @@ function parse(values: string): number[] {
     .filter((value) => Number.isFinite(value));
 }
 
-/** Days of use: quiet weekends, a few spikes, and for a light user mostly nothing. */
 function makeDays(seed: number, count: number, level: Level, peak: number): number[] {
   const random = randomFrom(seed);
   const days = Array.from({ length: count }, (_, index) => {
@@ -74,32 +71,19 @@ function formatValue(value: number, unit: Unit): string {
 }
 
 type ColumnsProps = {
-  /** Any whole number: each gives another stretch of days. */
   seed?: number;
-  /** How many days or weeks. */
   bars?: number;
-  /** Real figures, oldest first and separated by commas. They replace the seed, bars and peak. */
   values?: string;
-  /** Light is a few cents on a couple of days. Heavy grows over the range and spikes. */
   level?: Level;
-  /** The tallest bar, in the unit. */
   peak?: number;
   unit?: Unit;
-  /** Total is one bar a day. Stacked splits it by model, largest at the bottom. Focus lights one model against the rest. */
   mode?: "total" | "stacked" | "focus";
-  /** Layers in a stacked bar. The last one is every other model. */
   series?: number;
-  /** The largest model's share of a day, from 0 to 100. */
   dominance?: number;
-  /** A dashed line at the daily average, named above the bars unless they carry figures. */
   average?: boolean;
-  /** The figure above each bar. Leave off past 14 bars. */
   valueLabels?: boolean;
-  /** The last bar is today and still filling. */
   partial?: boolean;
-  /** Labels under the bars, separated by commas: one per bar, or a few spread evenly. */
   axis?: string;
-  /** The widest a bar gets, in px. */
   barWidth?: number;
 };
 
@@ -233,14 +217,10 @@ export function Columns({
 }
 
 type SparkProps = {
-  /** Any whole number: each gives another model's days. */
   seed?: number;
-  /** How many days. */
   bars?: number;
-  /** Real figures, oldest first and separated by commas. */
   values?: string;
   level?: Level;
-  /** How tall the tallest bar stands against the layer, from 0 to 100. Under 100 keeps a small model small beside a large one. */
   height?: number;
   kind?: "bars" | "line";
 };

@@ -29,10 +29,7 @@ function createRandom(seed: number) {
 
 type Random = ReturnType<typeof createRandom>;
 
-/**
- * Runs `check` with random texts. When a round fails, the error names the seed, the round and what
- * the round noted.
- */
+/** Runs `check` with random texts; a failing round's error names the seed, the round and what it noted. */
 export async function checkRandomly(
   { seed, rounds }: { readonly seed: number; readonly rounds: number },
   check: (random: Random, note: (texts: object) => void) => void | Promise<void>,

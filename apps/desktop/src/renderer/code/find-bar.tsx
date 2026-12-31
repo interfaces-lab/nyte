@@ -20,7 +20,6 @@ interface FindBarProps {
   readonly showReplace: boolean;
   readonly onClose: () => void;
   readonly onToggleReplace: () => void;
-  /** What the bar looks for as it changes, and undefined once it closes. */
   readonly onSearch: (search: SearchParams | undefined) => void;
 }
 

@@ -14,8 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// linesNamed is how many of the lines with a test that can't be listed an
-// answer names for one reason.
 const linesNamed = 5
 
 type Declares struct {
@@ -61,8 +59,6 @@ func (t *Tests) list(ctx context.Context, _ api.Owner, p listParams) (listResult
 		}
 		return unavailable("", a.gaps[0].Why)
 	}
-	// Packages of two markers may hold the file: the one whose tests are
-	// written as the file is named has it.
 	at := max(0, slices.IndexFunc(units, func(u *unit) bool { return u.row.finds() != nil && u.row.finds().holds(p.Path) }))
 	u := units[at]
 	finds := u.row.finds()
@@ -116,7 +112,6 @@ func (t *Tests) list(ctx context.Context, _ api.Owner, p listParams) (listResult
 	return r, nil
 }
 
-// where names lines of a file.
 func where(file string, on []int) string {
 	if len(on) == 1 {
 		return fmt.Sprintf("%s:%d", file, on[0])

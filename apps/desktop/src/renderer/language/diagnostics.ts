@@ -8,7 +8,6 @@ export interface DocumentDiagnostics {
   readonly errors: number;
   readonly warnings: number;
   readonly items: readonly DiagnosticItem[];
-  /** Why no language server is started for the file, while its folder isn't trusted. */
   readonly off?: LanguageOff;
 }
 

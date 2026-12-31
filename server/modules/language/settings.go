@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// moveDeclaration has gopls offer to move a declaration to another file.
 const goplsSettings = `{
 	"moveDeclaration": true,
 	"semanticTokens": true,
@@ -23,14 +22,6 @@ const goplsSettings = `{
 	}
 }`
 
-// Neither TypeScript server is let fetch types for the packages a project
-// has none for: tsserver, and tsc --lsp after it, would run npm install into
-// a cache of its own by itself. typescript-language-server is started with
-// that off, and tsc --lsp and tsgo read it from the js/ts settings.
-//
-// Asked to rename, they are to keep the other name where one word names two
-// things, as in { width }, and where a file imports or exports a name: without
-// that they rename both, in an installed package too.
 const typescriptOptions = `{
 	"disableAutomaticTypingAcquisition": true,
 	"preferences": {
@@ -66,8 +57,6 @@ const typescriptOptions = `{
 	}
 }`
 
-// tsc --lsp asks for js/ts, typescript, javascript and editor.
-// typescript-language-server reads completions from the settings pushed to it.
 const typescriptSettings = `{
 	"completions": {"completeFunctionCalls": true},
 	"js/ts": {

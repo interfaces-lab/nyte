@@ -50,7 +50,6 @@ final class SidebarBackdropView: ExpoView {
       return
     }
     if effectAnimator == nil {
-      // Keep the view and its ancestors at alpha 1; scrub the UIKit effect itself.
       let animator = UIViewPropertyAnimator(duration: 1, curve: .linear) { [weak self] in
         self?.backdrop.effect = UIBlurEffect(style: .systemMaterial)
       }

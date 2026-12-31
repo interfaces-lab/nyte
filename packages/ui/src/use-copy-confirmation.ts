@@ -2,12 +2,7 @@ import { useRef, useState } from "react";
 
 const CONFIRM_MS = 2000;
 
-/**
- * Copies text to the clipboard and reports how it went: `copied` for two
- * seconds after a copy, `failed` until the next try. A promise of text goes
- * to the clipboard as it is, so text that loads on demand still copies
- * within the click, as Safari requires.
- */
+/** Copies text, or a promise of text, to the clipboard and reports `copied` for two seconds or `failed` until the next try. */
 export function useCopyConfirmation(): {
   readonly status: "idle" | "copied" | "failed";
   readonly copy: (text: string | Promise<string>) => void;

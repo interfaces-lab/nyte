@@ -16,8 +16,7 @@ type Named struct {
 	Name  string `json:"name"`
 }
 
-// Progress is what a run says while it goes: that a command started, or
-// which tests began and ended since the last event.
+// Progress is what a run says while it goes.
 type Progress struct {
 	api.Object
 	Runner string   `json:"runner" jsonschema:"the name of the row that runs"`
@@ -27,16 +26,12 @@ type Progress struct {
 	Ended  []Listed `json:"ended,omitzero" jsonschema:"the tests that ended, in order, and how"`
 }
 
-// telling carries what a run says to the one who follows it. A run never
-// waits for them: what it says while an event is being sent goes in the next.
 type telling struct {
 	mu     sync.Mutex
 	events []Progress
 	more   chan struct{}
 }
 
-// began says that a command started, and answers with what its reader tells
-// of its tests.
 func (t *telling) began(run Run, row *Runner, inFolder func(string) string) func(suite, name string, outcome Outcome) {
 	start := Progress{Runner: run.Runner, Folder: run.Folder, Each: row.Report == "" && slices.Contains(tells, row.Reader)}
 	t.add(start)
@@ -106,9 +101,6 @@ func (t *Tests) follow(ctx context.Context, _ api.Owner, p runParams, emit func(
 	return result, nil
 }
 
-// versions names the text on disk of each file an answer has something about.
-// One written since the run began is left out, since nothing says which text
-// of it ran.
 func (t *Tests) versions(folder string, p runParams, result runResult, began time.Time) map[string]string {
 	named := map[string]string{}
 	add := func(file string) {

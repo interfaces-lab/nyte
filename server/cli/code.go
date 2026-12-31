@@ -26,15 +26,10 @@ import (
 )
 
 const (
-	// exitFound is how nyte code check ends when it found an error, however
-	// much it checked.
 	exitFound       = 3
 	exitPartial     = 4
 	exitUnavailable = 5
 
-	// codeWithin is how long a code command waits for its answer. A language
-	// server that starts cold loads its workspace before it answers, which on
-	// a large one outlasts the deadline of the other commands.
 	codeWithin = 5 * time.Minute
 	rowLimit   = 100
 
@@ -86,7 +81,6 @@ from 1, a tab as one column. An argument that ends in two numbers is a place.`
 A name path several symbols share is refused with the list of them: add the
 path, or give a place.`
 
-	// usesHelp is for the commands that answer for each symbol a name can mean.
 	usesHelp = addressHelp + `
 A name path several symbols share, up to 12, is answered for each of them,
 under a line with the name and its place. An interface's method and those
@@ -100,11 +94,8 @@ last line says when rows were left out. --all also names every file that was
 not checked, one to a line above the last.`
 )
 
-// codeScope is where a code command looks: the folder its answers cover, and
-// the working directory the paths it takes and prints are relative to.
 type codeScope struct{ folder, cwd string }
 
-// codeAnswer ends every result of the engine.
 type codeAnswer struct {
 	State     string          `json:"state"`
 	Provider  string          `json:"provider"`
@@ -121,9 +112,6 @@ type codeUnchecked struct {
 	Files []string `json:"files"`
 }
 
-// left is a line for each thing the answer did not check, every file of it
-// that the last line only counts among them. Only --all asks for them. No
-// row of a result starts as they do.
 func (a codeAnswer) left(limit int, shown func(string) string) string {
 	if limit < math.MaxInt {
 		return ""
@@ -141,8 +129,6 @@ func (a codeAnswer) left(limit int, shown func(string) string) string {
 	return out.String()
 }
 
-// codeRow is a row of any result: a place, a symbol, a call, a provider, a
-// finding, a file an edit changes or an action a provider offers.
 type codeRow struct {
 	Path        string      `json:"path"`
 	Line        int         `json:"line"`
@@ -170,12 +156,9 @@ type codeRow struct {
 	Disabled    string      `json:"disabled"`
 	Fixes       string      `json:"fixes"`
 	Inputs      []codeInput `json:"inputs"`
-	// label says what a row is, where a command lists rows of several kinds.
-	label string
+	label       string
 }
 
-// codeResult is what a method of the engine answers: its rows, how much was
-// checked, and what only some methods have.
 type codeResult struct {
 	raw    jsontext.Value
 	rows   []codeRow
@@ -186,8 +169,7 @@ type codeResult struct {
 		Information int `json:"information"`
 		Hints       int `json:"hints"`
 	} `json:"counts"`
-	// Checkers are the checkers that ran, for a check, and the ones the
-	// folder declares, for a status, with why they would not run.
+	// Checkers are the checkers that ran, for a check, and the ones the folder declares, for a status, with why they would not run.
 	Checkers []struct {
 		Name   string `json:"name"`
 		Files  int    `json:"files"`
@@ -195,47 +177,30 @@ type codeResult struct {
 	} `json:"checkers"`
 	Applied bool   `json:"applied"`
 	ID      string `json:"id"`
-	// Unchanged counts the files an edit of several was asked about and
-	// leaves as they are.
+	// Unchanged counts the files an edit of several was asked about and leaves as they are.
 	Unchanged int `json:"unchanged"`
-	// Outside counts the rows of a hierarchy in files that are not the
-	// folder's own.
+	// Outside counts the rows of a hierarchy in files that are not the folder's own.
 	Outside int `json:"outside"`
-	// shared is how many symbols the rows are the uses of, when they are several
-	// of one name that have uses in common.
-	shared int
-	// Actions and Inputs say why an edit is unavailable: the actions there
-	// were to take when it was not one, and what the provider asked for.
+	shared  int
+	// Actions and Inputs say why an edit is unavailable.
 	Actions []codeRow      `json:"actions"`
 	Inputs  []codeInput    `json:"inputs"`
 	Leaves  string         `json:"leaves"`
 	Result  jsontext.Value `json:"result"`
-	// shown is an answer of code.show.
-	shown shownCode
+	shown   shownCode
 }
 
-// codeQuestion is one call of the engine and how its answer reads.
 type codeQuestion struct {
-	method string
-	params map[string]any
-	// rows is the result's key that holds the rows.
-	rows string
-	line func(codeRow) string
-	// found is what the last line says after the state: what the rows are,
-	// and where they were looked for.
-	found func(codeResult) string
-	// nested rows are an outline's. Too many to print are cut to the outer
-	// levels, where the others are cut to the first.
-	nested bool
-	// asked is the symbol the question is about, as it was given.
-	asked string
-	// outside asks for the rows in files that are not the folder's own too.
+	method  string
+	params  map[string]any
+	rows    string
+	line    func(codeRow) string
+	found   func(codeResult) string
+	nested  bool
+	asked   string
 	outside bool
-	// uses says the rows are uses of the symbol, and a name that several
-	// symbols share is asked about at each of them.
-	uses bool
-	// edit says how a question that ends in an edit was asked.
-	edit *codeEdit
+	uses    bool
+	edit    *codeEdit
 }
 
 var (
@@ -365,16 +330,11 @@ const outsideHelp = `Rows are listed for the folder's own files. The ones in oth
 the folder as in a library, or ignored by git in it as under node_modules,
 are counted in the last line, and --outside lists them too, last.`
 
-// outside adds the option that lists the rows of a hierarchy in files that
-// are not the folder's own, which a question asks for only when it is given.
 func outside(cmd *cobra.Command, wanted *bool) *cobra.Command {
 	cmd.Flags().BoolVar(wanted, "outside", false, "list the rows in files that are not the folder's own too")
 	return cmd
 }
 
-// reach is the last line's words for rows of a hierarchy: how many there
-// are, and how many are in files that are not the folder's own, which are
-// among the rows when they were asked for.
 func (s codeScope) reach(noun string, listed *bool) func(codeResult) string {
 	return func(r codeResult) string {
 		switch {
@@ -424,8 +384,6 @@ func (e *env) callsCommand() *cobra.Command {
 	return cmd
 }
 
-// typesCommand asks for the types above a type and for those below it, and
-// answers both as one: each row says which it is.
 func (e *env) typesCommand() *cobra.Command {
 	var wanted bool
 	return outside(e.codeCommand("types <SYMBOL>", "List the types a type is a kind of, and the kinds of it",
@@ -477,8 +435,6 @@ func (e *env) typesCommand() *cobra.Command {
 				declared, guarded = cmp.Or(declared, r.Answer.Declared), cmp.Or(guarded, r.Answer.Untrusted)
 				both.Answer.Checked = cmp.Or(both.Answer.Checked, strings.TrimPrefix(r.Answer.others(), "; "))
 			}
-			// The answer is as complete as the less complete of the two, and
-			// unavailable only when neither has anything.
 			switch {
 			case len(none) == len(raw):
 				both.Answer = codeAnswer{State: "unavailable", Reason: strings.Join(slices.Compact(none), "; ")}
@@ -523,8 +479,6 @@ func (e *env) checkCommand() *cobra.Command {
 			return codeQuestion{
 				method: "code.check", params: map[string]any{"paths": paths, "severity": severity}, rows: "diagnostics",
 				line: func(r codeRow) string {
-					// What a checker says of a folder, as one that only
-					// exits with a code does, has no line.
 					at := s.shown(r.Path)
 					if r.Line > 0 {
 						at = s.at(r)
@@ -539,7 +493,6 @@ func (e *env) checkCommand() *cobra.Command {
 	return cmd
 }
 
-// codeAction is a command that asks the engine one question.
 func (e *env) codeAction(use, short, long, example string, takes cobra.PositionalArgs, ask func(codeScope, []string) (codeQuestion, error)) *cobra.Command {
 	return e.codeCommand(use, short, long, example, takes, func(cmd *cobra.Command, s codeScope, args []string, limit int) error {
 		q, err := ask(s, args)
@@ -554,7 +507,6 @@ func (e *env) codeAction(use, short, long, example string, takes cobra.Positiona
 	})
 }
 
-// codeCommand is a command of nyte code: it has the options they all have.
 func (e *env) codeCommand(use, short, long, example string, takes cobra.PositionalArgs, run func(*cobra.Command, codeScope, []string, int) error) *cobra.Command {
 	var (
 		folder string
@@ -618,8 +570,6 @@ func newCodeScope(folder string) (codeScope, error) {
 	}
 }
 
-// inside reads a path as the command line gives it, relative to the working
-// directory, and writes it as the server takes it, relative to the folder.
 func (s codeScope) inside(path string) (string, error) {
 	file := path
 	if !filepath.IsAbs(file) {
@@ -632,9 +582,6 @@ func (s codeScope) inside(path string) (string, error) {
 	return filepath.ToSlash(rel), nil
 }
 
-// shown writes a path the server gave, relative to the folder, as a command
-// prints it: relative to the working directory. A file outside the folder
-// stays absolute.
 func (s codeScope) shown(path string) string {
 	file := filepath.FromSlash(path)
 	if filepath.IsAbs(file) {
@@ -647,8 +594,6 @@ func (s codeScope) shown(path string) string {
 	return filepath.ToSlash(rel)
 }
 
-// address reads a symbol argument: a place when it ends in a line and a
-// column, a name path otherwise.
 func (s codeScope) address(arg string) (map[string]any, error) {
 	if at := placeArgument.FindStringSubmatch(arg); at != nil {
 		path, err := s.inside(at[1])
@@ -676,8 +621,6 @@ func (s codeScope) address(arg string) (map[string]any, error) {
 	return map[string]any{"symbol": path + ":" + name}, nil
 }
 
-// found is the last line's words for rows that are places: how many, in how
-// many files, and where they were looked for.
 func (s codeScope) found(noun, in string) func(codeResult) string {
 	return func(r codeResult) string {
 		files := map[string]bool{}
@@ -736,9 +679,6 @@ func (s codeScope) provider(r codeRow) string {
 	return line
 }
 
-// namePath is a symbol's name after the names of what it is inside. A row
-// for what has no name of its own, such as a value written where a type is
-// expected, is named by what it is inside.
 func namePath(r codeRow) string {
 	switch {
 	case r.Container == "":
@@ -749,10 +689,6 @@ func namePath(r codeRow) string {
 	return printable(r.Container + "." + r.Name)
 }
 
-// checkerName is what a checker calls a finding, as editors write it: the
-// part of the checker that found it, and its code there. A finding with no
-// such part, as one of a checker a folder declares that only prints lines or
-// exits with a code, is named by the checkers that found it.
 func checkerName(r codeRow) string {
 	source := cmp.Or(r.Source, strings.Join(r.Checkers, "+"))
 	switch {
@@ -774,9 +710,6 @@ func counted(n int, thing string) string {
 	return strconv.Itoa(n) + " " + thing + "s"
 }
 
-// checked is the last line's words for a check: the findings listed, by
-// severity down to the least one asked for, those not listed, and each
-// checker that ran.
 func (r codeResult) checked(least int) string {
 	if len(r.Checkers) == 0 {
 		return "nothing was checked"
@@ -806,7 +739,6 @@ func (r codeResult) checked(least int) string {
 	return said + "; " + strings.Join(ran, ", ")
 }
 
-// ask calls the engine and reads its answer.
 func (e *env) ask(ctx context.Context, cmd *cobra.Command, s codeScope, q codeQuestion) (codeResult, error) {
 	p, err := e.paths()
 	if err != nil {
@@ -842,13 +774,10 @@ func (e *env) ask(ctx context.Context, cmd *cobra.Command, s codeScope, q codeQu
 	return r, nil
 }
 
-// show prints an answer.
 func (e *env) show(q codeQuestion, r codeResult, limit int) error {
 	return e.print(r, q.text(r, limit))
 }
 
-// print writes an answer, as text or as the server gave it, and ends the
-// command by how much the answer says was checked.
 func (e *env) print(r codeResult, text string) (err error) {
 	if e.json {
 		err = e.printJSON(r.raw)
@@ -868,8 +797,6 @@ func (e *env) print(r codeResult, text string) (err error) {
 	return nil
 }
 
-// text is an answer as a command prints it: its rows, up to the limit, then
-// the one line that says how much was checked.
 func (q codeQuestion) text(r codeResult, limit int) string {
 	if r.Answer.State == "unavailable" && q.edit != nil {
 		return q.edit.declined(r, r.Answer.unused())
@@ -878,10 +805,8 @@ func (q codeQuestion) text(r codeResult, limit int) string {
 	return printed.rows + printed.last
 }
 
-// codeText is an answer as it is printed: its rows, and its last line.
 type codeText struct{ rows, last string }
 
-// lastLine says how much was checked, after what was found.
 func (a codeAnswer) lastLine(found string) string {
 	if a.State == "unavailable" {
 		return "unavailable: " + printable(a.Reason) + a.unused() + "\n"
@@ -899,7 +824,6 @@ func (a codeAnswer) lastLine(found string) string {
 	return out.String()
 }
 
-// others returns the trailing count of longer symbol paths omitted when an exact match won.
 func (a codeAnswer) others() string {
 	last := a.Checked
 	if i := strings.LastIndex(last, "; "); i >= 0 {
@@ -912,8 +836,6 @@ func (a codeAnswer) others() string {
 	return ""
 }
 
-// unused is what the folder has and was not used for the answer, which ends its
-// last line, whatever the answer is.
 func (a codeAnswer) unused() string {
 	var said strings.Builder
 	for _, left := range []string{a.Untrusted, a.Declared} {
@@ -924,7 +846,6 @@ func (a codeAnswer) unused() string {
 	return said.String()
 }
 
-// printed is the answer's rows, up to limit, and its last line, apart.
 func (q codeQuestion) printed(r codeResult, limit int) codeText {
 	if r.Answer.State == "unavailable" {
 		return codeText{last: r.Answer.lastLine("")}
@@ -934,12 +855,9 @@ func (q codeQuestion) printed(r codeResult, limit int) codeText {
 	printed, left := rows, ""
 	switch {
 	case q.edit != nil && !q.edit.plan && !r.Applied:
-		// The rows of an edit that wasn't made are what it would change.
 		printed = nil
 	case len(rows) <= limit || q.edit != nil && q.edit.plan:
 	case q.nested:
-		// Rows up to a level are the symbols with at most that many names in
-		// their path. All of them are too many, so the loop ends.
 		upTo := func(level int) (kept []codeRow) {
 			for _, r := range rows {
 				if r.Container == "" || strings.Count(r.Container, ".")+2 <= level {
@@ -983,7 +901,6 @@ func (q codeQuestion) printed(r codeResult, limit int) codeText {
 	return codeText{out.String(), r.Answer.lastLine(said)}
 }
 
-// planAgain is the command as it was given, asking for a plan.
 func planAgain(cmd *cobra.Command) []string {
 	argv := append(strings.Fields(cmd.CommandPath()), cmd.Flags().Args()...)
 	cmd.Flags().Visit(func(flag *pflag.Flag) {
@@ -993,7 +910,6 @@ func planAgain(cmd *cobra.Command) []string {
 		case value == "true" && flag.Value.Type() == "bool":
 			argv = append(argv, name)
 		case flag.Value.Type() == "stringSlice":
-			// It writes itself as it is given, in brackets.
 			argv = append(argv, name, value[1:len(value)-1])
 		case flag.Value.Type() == "stringArray":
 			for _, one := range flag.Value.(pflag.SliceValue).GetSlice() {
@@ -1006,10 +922,6 @@ func planAgain(cmd *cobra.Command) []string {
 	return append(argv, "--plan")
 }
 
-// refused writes what a question failed with as a failure of the command. A
-// refusal that lists symbols, as one for a name several share does, keeps
-// the list one to a line, with paths as the command prints them. A question
-// that may have changed files before its answer was lost says where to look.
 func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editing bool) error {
 	gitDiff := []string{"git", "diff"}
 	if rel, err := filepath.Rel(s.folder, s.cwd); err != nil || !filepath.IsLocal(rel) {
@@ -1066,8 +978,6 @@ func (q codeQuestion) refused(cmd *cobra.Command, s codeScope, err error, editin
 			next:     []step{{label: "Look for it by part of its name", argv: []string{"nyte", "code", "symbols", name[strings.LastIndexByte(name, '.')+1:]}}},
 		}
 	case failed.refused.Code == api.CodeConflict && q.edit != nil:
-		// A conflict found before anything changed says so. One found while
-		// the edit was being made leaves some of it made.
 		next := step{label: "See what changed", argv: gitDiff}
 		if strings.HasSuffix(said, "nothing was changed") {
 			next = step{label: "Plan it again", argv: planAgain(cmd)}

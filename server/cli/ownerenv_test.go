@@ -15,9 +15,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
 )
 
-// slowShell is a login shell that prints its environment only once the file
-// release is made, and a git that notes each time it runs without what that
-// shell exports.
 func slowShell(t *testing.T) (env []string, release, early string) {
 	t.Helper()
 

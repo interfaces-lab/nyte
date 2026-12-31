@@ -13,8 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// patchOf reads a file's patch between two states as git.patches answers it:
-// its id and its hunks.
 func patchOf(t *testing.T, server *nytetest.Client, folder, old, against, path string) (string, []string) {
 	t.Helper()
 
@@ -37,8 +35,6 @@ func patchOf(t *testing.T, server *nytetest.Client, folder, old, against, path s
 	return patches[0].ID, hunks
 }
 
-// numbered is the lines 1 to n, each ended with end, with the lines in changed
-// replaced.
 func numbered(n int, end string, changed map[int]string) string {
 	var text strings.Builder
 
@@ -239,7 +235,6 @@ func TestDiscardingAHunkKeepsTheRestAndTrashesANewFile(t *testing.T) {
 	}
 
 	discard("a.txt")
-	// The second hunk is -15 -16 +fifteen +sixteen between three lines on each side.
 	discard("a.txt", 4, 6)
 
 	if text, err := os.ReadFile(filepath.Join(r.Dir, "a.txt")); err != nil || string(text) != numbered(20, "\n", map[int]string{16: "sixteen"}) {
@@ -262,8 +257,6 @@ func TestTakingALineBesideALastLineWithoutALineBreakIsRefused(t *testing.T) {
 	r.Write("f.txt", "a\nb")
 	server := nytetest.New(t).Owner()
 
-	// The hunk is @@, " a", "-b", "-c", "+b" and the marker: discarding only
-	// the removal of c would write "bc".
 	id, hunks := patchOf(t, server, r.Dir, "index", "worktree", "f.txt")
 	server.Call("git.discard", params{"folder": r.Dir, "paths": []string{"f.txt"}, "hunk": params{"id": id, "text": hunks[0], "lines": []int{3}}}).AssertCode(api.CodeBadRequest)
 	if got, _ := os.ReadFile(filepath.Join(r.Dir, "f.txt")); string(got) != "a\nb" {

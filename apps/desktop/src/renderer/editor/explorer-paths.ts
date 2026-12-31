@@ -16,7 +16,6 @@ export function useShownPaths({
   onRevealed,
 }: {
   readonly model: FileTree;
-  /** What {@linkcode treePaths} shows of the folder, or undefined until it is listed. */
   readonly paths: readonly string[] | undefined;
   readonly scope: Scope;
   readonly filter: string;

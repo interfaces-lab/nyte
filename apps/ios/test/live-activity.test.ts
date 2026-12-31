@@ -3,10 +3,10 @@ import { renderLiveActivityToJson } from "@use-voltra/ios";
 import type { LiveActivityEnvironment } from "@use-voltra/ios";
 import type { ActivityRecord, ChatsRow } from "@nyte-ai/sdk/server";
 import { glanceWork } from "../src/activity/activity-glance.ts";
-import { tellStory } from "../src/activity/activity-story.ts";
-import WorkActivity from "../src/activity/live-activity.tsx";
-import { workPropsJson } from "../src/activity/work-props.ts";
-import type { WorkProps } from "../src/activity/work-props.ts";
+import { tellStory } from "../src/widget/activity-story.ts";
+import WorkActivity from "../src/widget/live-activity.tsx";
+import { workPropsJson } from "../src/widget/work-props.ts";
+import type { WorkProps } from "../src/widget/work-props.ts";
 
 const SERVER = "server_1";
 

@@ -78,8 +78,7 @@ func TestFolderCountsAreThoseAFreshQueryGives(t *testing.T) {
 		return func(tx *store.Tx) error { return store.InsertChat(ctx, tx, *chat) }
 	}
 	steps := []struct {
-		name string
-		// held says the counts are kept from before the step.
+		name  string
 		held  bool
 		fails error
 		write func(*store.Tx) error

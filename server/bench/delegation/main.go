@@ -368,7 +368,6 @@ func watch(ctx context.Context, owner *client.Client, chat, entry string, own mo
 				if st.Kind != "tool" {
 					continue
 				}
-				// Antigravity calls an MCP tool through one of its own.
 				if called, ok := st.Input["ToolName"].(string); ok && st.Name == "call_mcp_tool" {
 					arguments, _ := st.Input["Arguments"].(map[string]any)
 					st.Name, st.Input = called, arguments

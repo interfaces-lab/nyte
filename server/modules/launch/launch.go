@@ -1,5 +1,4 @@
-// Package launch tells the engine how to start a program in a folder, so that
-// the folder doesn't choose what runs.
+// Package launch tells the engine how to start a program in a folder, so that the folder doesn't choose what runs.
 package launch
 
 import (

@@ -15,10 +15,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// faults is a Go module gopls finds things in: an analyzer's finding with
-// two fixes, two findings at one place, one with one fix and one with none;
-// a file gofmt would change and one it would not; and, in a package of its
-// own, imports to put in order.
 var faults = map[string]string{
 	"go.mod": "module example.com/faults\n\ngo 1.24\n",
 	"vet.go": `package faults
@@ -44,8 +40,6 @@ func Conv(i int) string {
 	"im/roll.go": "package im\n\nimport (\n\t\"os\"\n\t\"fmt\"\n)\n\nfunc Roll() int {\n\tfmt.Println(1)\n\treturn rand.Intn(6)\n}\n",
 }
 
-// spotted is the line and column, from 1, of the first place a text has
-// another in.
 func spotted(t *testing.T, text, of string) (line, column int) {
 	t.Helper()
 	before, _, found := strings.Cut(text, of)
@@ -78,8 +72,6 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 		return titles
 	}
 
-	// One finding with two fixes, and two findings at one place with a fix
-	// each: both are listed, and the one named is taken.
 	conversion := call("code.fix", finding("string(i)"))
 	if conversion.Answer.State != code.Unavailable || !slices.Equal(titles(conversion), []string{"Convert single rune to string (preserves behavior)", "Format number as decimal (changes behavior)"}) || conversion.Actions[0].Fixes == "" {
 		t.Errorf("a finding with two fixes answers %+v, want both listed", conversion)
@@ -99,8 +91,6 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 	if one := call("code.fix", coded); !strings.Contains(diffs(one), "-\tys := xs[1:len(xs)]\n+\tys := xs[1:]\n") {
 		t.Errorf("the finding named by its code plans %+v, want its one fix", one)
 	}
-	// One fix is taken, which gopls has for an analyzer's finding only once
-	// it was brought to finish checking.
 	single := finding("interface{}")
 	single["plan"] = true
 	only := call("code.fix", single)
@@ -112,9 +102,6 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 	}
 	sameFiles(t, "after fixes were listed and planned", files(t, dir), before)
 
-	// gopls writes default as the code of a finding its analyzer puts in no
-	// category, which says nothing: the finding is listed without a code,
-	// and one that has a code keeps it.
 	var named []string
 	for _, d := range owner.Call("code.check", params{"folder": dir, "paths": []string{"vet.go", "im/roll.go"}, "severity": "hint"}).Decode[checked]("").Diagnostics {
 		named = append(named, fmt.Sprintf("%s:%d %s(%s)", d.Path, d.Line, d.Source, d.Code))
@@ -130,14 +117,11 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 	if done := call("code.fix", chosen); !done.Applied || !strings.Contains(files(t, dir)["vet.go"], "return fmt.Sprintf(\"%d\", i)") {
 		t.Errorf("the fix answers %+v and leaves\n%s", done, files(t, dir)["vet.go"])
 	}
-	// Everything gopls fixes in one go in a file is few of its fixes.
 	all := call("code.fix", params{"path": "vet.go", "plan": true})
 	if !strings.Contains(diffs(all), "-\tys := xs[1:len(xs)]\n+\tys := xs[1:]\n") || strings.Contains(diffs(all), "any") || all.Answer.Checked != "1 file: 1 to change, 0 as they are" {
 		t.Errorf("fixing all in a file plans %+v, want the slice simplified and nothing else", all)
 	}
 
-	// A folder is formatted in one call, which says what was formatted
-	// already.
 	formatted := call("code.format", params{"paths": []string{"."}, "plan": true})
 	if len(formatted.Changes) != 2 || formatted.Changes[0].Path != "im/roll.go" || formatted.Changes[1].Path != "odd.go" || formatted.Unchanged != 3 || !strings.Contains(diffs(formatted), "-func   Odd(xs []int)   int {\n-\tif len(xs) == 0 { return 0 }\n+func Odd(xs []int) int {\n+\tif len(xs) == 0 {\n+\t\treturn 0\n+\t}\n") {
 		t.Errorf("formatting the module plans %+v, want the two files gofmt changes and three as they are", formatted)
@@ -156,9 +140,6 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 	}
 }
 
-// wares is a TypeScript project tsc finds things in: a class that lacks the
-// members of the interface it names, a name another file exports, a call
-// with an argument too many, and an import nothing uses.
 var wares = map[string]string{
 	"package.json":  "{\"private\": true}\n",
 	"tsconfig.json": `{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "noEmit": true}, "include": ["*.ts"]}` + "\n",
@@ -202,7 +183,6 @@ func TestTypeScriptFixesWhatItFindsAndSaysWhatItHasNoFixFor(t *testing.T) {
 	before := files(t, dir)
 	indents := "the TypeScript server indents the lines it adds by 4 spaces, whatever the file is indented by"
 
-	// A name another file exports: two fixes, and the one named is taken.
 	name := params{"path": "auto.ts", "line": 1, "column": 22}
 	two := call("code.fix", name)
 	if two.Answer.State != code.Unavailable || len(two.Actions) != 2 || two.Actions[0].Title != "Add all missing imports" || two.Actions[1].Title != "Add import from \"./shapes\"" {
@@ -218,14 +198,11 @@ func TestTypeScriptFixesWhatItFindsAndSaysWhatItHasNoFixFor(t *testing.T) {
 	if done := call("code.fix", name); !done.Applied || !strings.HasPrefix(files(t, dir)["auto.ts"], "import { Rect } from \"./shapes\";\n") {
 		t.Errorf("the fix answers %+v and leaves %q", done, files(t, dir)["auto.ts"])
 	}
-	// A call with an argument too many has no fix, which is the answer.
 	line, column := spotted(t, wares["calls.ts"], "3);")
 	if none := call("code.fix", params{"path": "calls.ts", "line": line, "column": column}); none.Applied || !same(none.Answer, code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript offers no action of kind quickfix at calls.ts:3:39-3:40 for ts(2554)"}) {
 		t.Errorf("a finding tsc has no fix for answers %+v", none)
 	}
 
-	// A class that lacks what its interface has is implemented by the fix
-	// for that finding, by either name.
 	implement := call("code.implement", params{"symbol": "circle.ts:Circle", "plan": true})
 	if want := "   constructor(public r: number) {}\n+    area(): number {\n+        throw new Error(\"Method not implemented.\");\n+    }\n }\n"; !strings.Contains(diffs(implement), want) || implement.Leaves != indents || implement.Answer.State != code.Complete {
 		t.Errorf("implementing the interface a class names plans %+v, want its member added:\n%s", implement, want)
@@ -237,8 +214,6 @@ func TestTypeScriptFixesWhatItFindsAndSaysWhatItHasNoFixFor(t *testing.T) {
 		t.Errorf("implementing at a class that lacks nothing answers %+v", whole)
 	}
 
-	// Imports are put in order by the kind the TypeScript servers have for
-	// it, and a file is formatted by its own indentation.
 	imports := call("code.imports", params{"paths": []string{"calls.ts", "shapes.ts"}, "plan": true})
 	if want := "-import { size, Rect, Shape } from \"./shapes\";\n+import { Rect, size } from \"./shapes\";\n"; !strings.Contains(diffs(imports), want) || imports.Unchanged != 1 {
 		t.Errorf("putting imports in order plans %+v, want the unused one gone and the rest sorted:\n%s", imports, want)
@@ -269,8 +244,6 @@ func TestGoplsImplementsAnInterfaceAndGeneratesATestAndAStructsFields(t *testing
 	}
 	before := files(t, dir)
 
-	// A short name is the one interface that ends in it, and one that two
-	// packages have is listed and not taken.
 	short := call("code.implement", params{"symbol": "Circle", "interface": "Shape", "plan": true})
 	if want := "+// Area implements [Shape].\n+func (c *Circle) Area() float64 {\n+\tpanic(\"unimplemented\")\n+}\n"; !strings.Contains(diffs(short), want) || !strings.Contains(diffs(short), "func (c *Circle) Perimeter() float64 {") || short.Answer.State != code.Complete {
 		t.Errorf("implementing Shape by its short name plans %+v, want its two methods on Circle", short)
@@ -286,7 +259,6 @@ func TestGoplsImplementsAnInterfaceAndGeneratesATestAndAStructsFields(t *testing
 	if missing := call("code.implement", params{"symbol": "Circle"}); missing.Answer.State != code.Unavailable || len(missing.Inputs) != 1 || missing.Inputs[0].Name != "interface" || missing.Inputs[0].Error != "not given" || missing.Inputs[0].Default != "error" {
 		t.Errorf("implementing with no interface answers %+v, want it asked for", missing)
 	}
-	// A generic interface is implemented for the types given, in order.
 	if untyped := call("code.implement", params{"symbol": "Circle", "interface": "Container"}); untyped.Answer.State != code.Unavailable || len(untyped.Inputs) != 1 || untyped.Inputs[0].Name != "type_arguments" {
 		t.Errorf("a generic interface with no type answers %+v, want the type asked for", untyped)
 	}
@@ -298,9 +270,6 @@ func TestGoplsImplementsAnInterfaceAndGeneratesATestAndAStructsFields(t *testing
 		t.Errorf("implementing what is no interface answers %+v, want what gopls said of it", refused)
 	}
 
-	// A test is written for a function with none, into the test file there
-	// is, and into one that is made. For one that has a test gopls writes
-	// another of the same name, which the answer says.
 	leaves := "gopls writes the test whether or not one of its name is there, and two of one name do not build"
 	fresh := call("code.generate", params{"symbol": "Use", "what": "test", "plan": true})
 	if !strings.Contains(diffs(fresh), "+func TestUse(t *testing.T) {\n") || len(fresh.Changes) != 1 || fresh.Changes[0].Path != "price_test.go" || fresh.Leaves != leaves || fresh.Answer.State != code.Complete {
@@ -336,11 +305,6 @@ func TestGoplsImplementsAnInterfaceAndGeneratesATestAndAStructsFields(t *testing
 	}
 }
 
-// offlineModules is a Go module that requires two modules, calls a function
-// of one that has a known weakness, and an environment in which the go
-// command and govulncheck reach nothing but this machine: the module cache
-// as the proxy, and the advisories in testdata as the database. It skips
-// the test when the cache lacks the versions.
 func offlineModules(t *testing.T, environment ...string) string {
 	t.Helper()
 	needsGopls(t)
@@ -397,8 +361,6 @@ func TestGoplsListsAndChangesWhatAModuleDependsOn(t *testing.T) {
 	}
 	sameFiles(t, "after the dependencies were listed", files(t, dir), before)
 
-	// An upgrade is planned as the diff of go.mod and go.sum, and gopls
-	// writes neither behind the plan.
 	upgrade := params{"folder": dir, "module": "golang.org/x/text", "version": "v0.3.8", "plan": true}
 	plan := owner.Call("code.upgrade", upgrade).Decode[acted]("")
 	want := "diff --git a/go.mod b/go.mod\n--- a/go.mod\n+++ b/go.mod\n@@ -4,5 +4,5 @@\n \n require (\n \tgolang.org/x/sync v0.1.0\n-\tgolang.org/x/text v0.3.0\n+\tgolang.org/x/text v0.3.8\n )\ndiff --git a/go.sum b/go.sum\n--- a/go.sum\n+++ b/go.sum\n@@ -2,3 +2,5 @@\n golang.org/x/sync v0.1.0/go.mod h1:RxMgew5VJxzue5/jJTE5uejpjVlOe/izrB70Jof72aM=\n golang.org/x/text v0.3.0 h1:g61tztE5qeGQ89tm6NTjjM9VPIm088od1l6aSorWRWg=\n golang.org/x/text v0.3.0/go.mod h1:NqM8EUOU14njkJ3fqMW+pc6Ldnwhi/IjpwHt7yyuwOQ=\n+golang.org/x/text v0.3.8 h1:nAL+RVCQ9uMn3vJZbV+MRnydTJFPf8qqY42YiA6MrqY=\n+golang.org/x/text v0.3.8/go.mod h1:E6s5w1FMmriuDzIBO73fBruAKo1PCIq6d2Q6DHfQ8WQ=\n"
@@ -427,7 +389,6 @@ func TestGoplsListsAndChangesWhatAModuleDependsOn(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Errorf("the module does not build after the upgrade: %v\n%s", err, out)
 	}
-	// With go.sum gone, gopls would write it itself: nothing is run.
 	if err := os.Rename(filepath.Join(dir, "go.sum"), filepath.Join(dir, "go.sum.kept")); err != nil {
 		t.Fatal(err)
 	}
@@ -440,11 +401,9 @@ func TestGoplsListsAndChangesWhatAModuleDependsOn(t *testing.T) {
 	if err := os.Rename(filepath.Join(dir, "go.sum.kept"), filepath.Join(dir, "go.sum")); err != nil {
 		t.Fatal(err)
 	}
-	// The upgrade is past the weaknesses.
 	if fixed := owner.Call("code.deps", params{"folder": dir, "what": []string{"vulnerabilities"}}).Decode[depended](""); len(fixed.Vulnerabilities) != 0 || fixed.Answer.State != code.Complete || fixed.Answer.Checked != "0 vulnerabilities" {
 		t.Errorf("after the upgrade the vulnerabilities are %+v, want none", fixed)
 	}
-	// gopls checks for them only in files that are saved.
 	document := owner.Watch("documents.open", params{"folder": dir, "path": "main.go"})
 	owner.Call("documents.change", params{"folder": dir, "path": "main.go", "version": document.Next().Decode[int]("version"), "changes": []params{{"text": after["main.go"] + "\n// unsaved\n"}}}).AssertOK()
 	if unsaved := owner.Call("code.deps", params{"folder": dir, "what": []string{"vulnerabilities"}}).Decode[depended](""); unsaved.Answer.State != code.Partial || len(unsaved.Answer.Unchecked) != 1 || unsaved.Answer.Unchecked[0].What != "vulnerabilities" || !strings.Contains(unsaved.Answer.Unchecked[0].Why, "must be saved") {

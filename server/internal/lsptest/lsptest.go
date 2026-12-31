@@ -1,88 +1,5 @@
 // Package lsptest is a language server for tests, installed as any server
 // of the table and run from the test binary itself.
-//
-// The fake server speaks LSP for a language made for these tests. A file is
-// lines, each one of:
-//
-//	import <path>     the file sees what the file at path, relative to its own, declares
-//	def <name>        declares a function
-//	class <name>      declares a class; the lines after it that start with two spaces and def declare its methods
-//	alias <name>      exports under the same name what an imported file declares
-//	use <name>        uses what the file or an imported file declares; a method is written Class.name
-//	call <name>       is a use that calls it, from the def above when only calls are between, else from the file
-//	is <name>         is a use that makes the class above a kind of it
-//	warn <text>       is a warning, and note <text> a hint
-//	bad <text>        is an error at the start of the line, with the code bad
-//	unparsed <text>   is an error of the source syntax there, as gopls has one
-//	                  in a file it can't parse
-//
-// and anything else is prose. A use of what nothing declares is an error. An
-// alias of what no imported file declares is an import the server can't
-// follow: it leads to itself, and hovered, the server says nothing of it. A
-// call of a name that ends in ! is a call through a value: the server names
-// no function for it, and says a call is being written after the !.
-// Asked to rename to refused, it refuses, and to taken, it says why on a line
-// of its own, as gopls does. A project is a folder's files. Like tsc --lsp,
-// the server answers references from the projects that have a file open, and
-// with NYTE_TEST_VIEWS, like gopls, only from the project of the file asked
-// about. With NYTE_TEST_FLAT it lists a method beside its class, named
-// (*Class).name as gopls names one. NYTE_TEST_LACKS names capabilities it
-// leaves out, and NYTE_TEST_REGISTERS a request it registers once started. It
-// refuses the outline of a file with NYTE_TEST_CLOSED's value in its name.
-//
-// With NYTE_TEST_LOADS it loads its root when it starts, as gopls does: it
-// answers references from every file under the folder it runs in, read from
-// the disk, but for two kinds it didn't load. It refuses a question about a
-// file with foreign in its name, or as its first line on disk, until it is
-// shown the file, and then answers from a view that has the file too. A file with late in its name it loads
-// once it is asked about it. It writes the path of each file it is shown to
-// the file NYTE_TEST_OPENED names. Asked which package a file is in, as
-// gopls.packages asks, it names none for a file with tagged in its name, and
-// none for a file with module in its name unless it is shown one of those:
-// until then it answers for such a file alone, with an error it doesn't
-// have. gopls.list_imports it refuses for a file it hasn't loaded.
-//
-// With NYTE_TEST_ACTS it offers to change code, as acts says.
-//
-// With NYTE_TEST_MOVES, the kinds of path it takes a move of, file and
-// folder with a comma between, each with a colon and the glob of the paths
-// when not all of them, it answers workspace/willRenameFiles as tsc
-// does: with an edit of each import whose path the move changes, in every
-// file under the folder it runs in, a file the move moves among them. It
-// refuses a move of a file with the line refuse.
-//
-// The files with foreign in their name are the server's other build of the
-// code, which it takes a second view for while it is shown one of them, and
-// lists as gopls.views does. In that view every one of them is loaded, and a
-// file imported as x.go is x_foreign.go where there is one: what x.go
-// declares is declared there again for the other build.
-//
-// With NYTE_TEST_KNOWS, the path of a file, it answers workspace/symbol with
-// what that file declares, named as a use writes it.
-//
-// With NYTE_TEST_PUBLISHES it publishes what it finds in a file once each
-// time the file is opened, with the version, as clangd does, but for a file
-// with silent in its name.
-//
-// A file with the line refuse is one it refuses to say what is wrong in. A
-// request NYTE_TEST_HANGS names is never answered, while the file
-// NYTE_TEST_WHILE names is there when it names one, and the server makes the
-// file NYTE_TEST_HUNG names when it has one. It writes each request it gets,
-// the file the request is about, the language a file is opened as, and the
-// URIs before and after of each file a rename names, to the file
-// NYTE_TEST_ASKED names. It exits when it gets the request NYTE_TEST_DIES
-// names, about a file whose path ends in what follows it there after a colon,
-// or, where NYTE_TEST_ONCE names a file, when that is there, which it removes.
-//
-// With NYTE_TEST_CONFIGURES it is like oxlint --lsp: it finds nothing until
-// it has asked for its configuration and been answered, and then asks to be
-// asked again. It appends a line to the file NYTE_TEST_STARTED names when it
-// is initialized: the name NYTE_TEST_NAME gives it, the variables WRAPPED and
-// FLAG as it has them, and the options it was started with. That name is the
-// source of what it finds, which is fake without one. Once configured, it
-// reports an error with window/showMessage, as oxlint does of a config it
-// can't read, where the file NYTE_TEST_COMPLAINS names in the folder it runs
-// in says broken, and goes on.
 package lsptest
 
 import (
@@ -102,16 +19,11 @@ import (
 	"testing"
 )
 
-// fake is the server: the files it is shown, and what it has loaded since.
 type fake struct {
-	open map[string]string
-	late map[string]bool
-	// unconfigured says it finds nothing yet: it has not been answered
-	// what its configuration is.
+	open         map[string]string
+	late         map[string]bool
 	unconfigured bool
-	// other says the request being answered is about a file of the other
-	// build, which is answered from that build's view.
-	other bool
+	other        bool
 }
 
 type (
@@ -134,30 +46,21 @@ type (
 		SelectionRange span       `json:"selectionRange"`
 		Children       []outlined `json:"children,omitzero"`
 	}
-	// word is a name written in a line: what the line does with it, the class
-	// it is a member of, and where it starts. A use that calls or is has how
-	// say so, and of count, among its file's words, the def it calls from or
-	// the class it is about; of is -1 without one.
 	word struct {
 		verb, how, class, name string
 		line, column, of       int
 	}
 )
 
-// serving is the variable that says a test binary was started as the fake.
 const serving = "NYTE_TEST_LANGUAGE_SERVER"
 
-// Install installs the fake under a command's name in the node_modules/.bin
-// of dir, where the language module looks for a server first, with env in
-// its environment. The fake is the test binary itself, whose TestMain asks
-// Served.
+// Install installs the fake under a command's name in the node_modules/.bin of dir, with env in its environment.
 func Install(tb testing.TB, dir, command string, env ...string) {
 	tb.Helper()
 	InstallAt(tb, filepath.Join(dir, "node_modules", ".bin", command), env...)
 }
 
 // InstallAt installs the fake as the file, such as in a folder of the PATH.
-// Asked for its version it says one, as typescript-language-server does.
 func InstallAt(tb testing.TB, file string, env ...string) {
 	tb.Helper()
 	self, err := os.Executable()
@@ -173,8 +76,7 @@ func InstallAt(tb testing.TB, file string, env ...string) {
 	}
 }
 
-// OnPath installs the fake in a folder of its own, first on the PATH, where a
-// server for a folder that isn't trusted is looked for.
+// OnPath installs the fake in a folder of its own, first on the PATH.
 func OnPath(tb testing.TB, command string, env ...string) {
 	tb.Helper()
 	bin := tb.TempDir()
@@ -182,9 +84,7 @@ func OnPath(tb testing.TB, command string, env ...string) {
 	tb.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-// Served serves as the fake, until its client is gone, when the process
-// was started as one by what Install wrote, and says whether it was. A
-// TestMain returns when it was, and runs its tests when it was not.
+// Served serves as the fake when the process was started as one by what Install wrote, and says whether it was.
 func Served() bool {
 	if os.Getenv(serving) == "" {
 		return false
@@ -283,7 +183,6 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 			_ = asked.Close()
 		}
 		if m.Method == "" {
-			// The client answered what the server asked.
 			if string(m.ID) == `"configuration"` {
 				f.unconfigured = false
 				if config, _ := os.ReadFile(cmp.Or(os.Getenv("NYTE_TEST_COMPLAINS"), os.DevNull)); strings.Contains(string(config), "broken") {
@@ -376,8 +275,6 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				delete(capabilities, lacked)
 			}
 			result = map[string]any{"capabilities": capabilities}
-			// What it registers is in place before it says it has started: it
-			// waits for the client's answer first.
 			if method := os.Getenv("NYTE_TEST_REGISTERS"); method != "" {
 				write(map[string]any{"id": "registers", "method": "client/registerCapability", "params": map[string]any{"registrations": []any{map[string]any{"id": "later", "method": method}}}})
 				if _, err := frame(reader); err != nil {
@@ -481,8 +378,6 @@ func (f *fake) serve(in io.Reader, out io.Writer) {
 				write(map[string]any{"id": m.ID, "error": map[string]any{"code": 0, "message": "host.ts:1:5: renaming this def to \"taken\"\n\thost.ts:4:5:\tconflicts with def in same block\n"}})
 				continue
 			}
-			// It answers edits file by file as gopls does when it loads its
-			// root, and as a map of them, as tsc does, when it doesn't.
 			var (
 				byFile  = map[string][]any{}
 				ordered []any
@@ -543,7 +438,6 @@ func (f *fake) diagnose(file string) []any {
 	return append(found, f.lacking(file)...)
 }
 
-// placed says the file is in a package the server loaded.
 func (f *fake) placed(file string) bool {
 	base := filepath.Base(file)
 	if os.Getenv("NYTE_TEST_LOADS") == "" || !strings.Contains(base, "module") {
@@ -572,9 +466,8 @@ func (f *fake) text(file string) string {
 
 func (f *fake) words(file string) []word {
 	var (
-		found []word
-		class string
-		// The words of the def calls are made from, and of the class.
+		found      []word
+		class      string
 		body, kind = -1, -1
 	)
 	for n, line := range strings.Split(f.text(file), "\n") {
@@ -626,8 +519,6 @@ func (f *fake) at(file string, at point) (word, bool) {
 	return word{}, false
 }
 
-// resolve finds the declaration a word names: itself, one in its file, or
-// one in a file its file imports, through that file's aliases.
 func (f *fake) resolve(file string, w word) (string, word, bool) {
 	if w.verb == "def" || w.verb == "class" {
 		return file, w, true
@@ -685,8 +576,6 @@ func (f *fake) references(file string, at point, declaration bool) []spot {
 	return found
 }
 
-// loaded lists the files the server answers a question about a file from,
-// in path order.
 func (f *fake) loaded(file string) []string {
 	projects := map[string]bool{filepath.Dir(file): true}
 	if os.Getenv("NYTE_TEST_VIEWS") == "" {
@@ -717,10 +606,6 @@ func (f *fake) loaded(file string) []string {
 	return files
 }
 
-// moved is the edit a move of files and folders makes: each import written
-// in a file under the folder the server runs in whose path from the file
-// the move changes, given the path from where the file is after the move. It
-// says the move is refused when a file it moves has the line refuse.
 func (f *fake) moved(body []byte) (edit map[string]any, refused bool) {
 	var m struct {
 		Params struct {

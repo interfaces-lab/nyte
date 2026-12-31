@@ -16,8 +16,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/language"
 )
 
-// marking writes a program that leaves a file in marks, named as it is, and
-// then runs what follows.
 func marking(t *testing.T, marks, dir, name, then string) {
 	t.Helper()
 	writeFile(t, dir, name, fmt.Sprintf("#!/bin/sh\ntouch '%s'\n%s\n", filepath.Join(marks, filepath.Base(name)), then))
@@ -47,23 +45,18 @@ func decide(owner *nytetest.Client, dir string, trusted bool) {
 	owner.Call("workspace.trust", params{"folder": dir, "trusted": trusted}).AssertOK()
 }
 
-// asked opens a file as a window does, and waits for what comes of it.
 func asked(owner *nytetest.Client, dir, path string) {
 	servers(owner, dir, path)
 	owner.Call("language.tokens", params{"folder": dir, "path": path})
 }
 
-// Each server is one the folder brings itself, or one from the PATH that would
-// run what the folder names.
 func TestNothingOfAFolderThatIsNotTrustedIsStarted(t *testing.T) {
 	marks, bin := t.TempDir(), t.TempDir()
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 	t.Setenv("NYTE_TEST_MARKS", marks)
-	// Stand-ins for what each server on the PATH was seen to do.
 	outside := map[string]string{
-		"rust-analyzer": `[ -x ./tc/rust ] && ./tc/rust; exit 1`,
-		"sourcekit-lsp": `[ -x ./tc/swift ] && ./tc/swift; exit 1`,
-		// gopls runs the go it finds in the folder it was told of.
+		"rust-analyzer":      `[ -x ./tc/rust ] && ./tc/rust; exit 1`,
+		"sourcekit-lsp":      `[ -x ./tc/swift ] && ./tc/swift; exit 1`,
 		"gopls":              `cd "$(head -c 1000 | grep -o '"rootUri":"file://[^"]*' | cut -c19-)" && go version; exit 1`,
 		"go":                 `[ -x ./tc/go ] && exec ./tc/go; case "$2" in GOROOT) echo ` + filepath.Join(bin, "goroot") + `;; esac`,
 		"pyright-langserver": `[ -x ./.venv/bin/python ] && ./.venv/bin/python; exit 1`,
@@ -112,7 +105,6 @@ func TestNothingOfAFolderThatIsNotTrustedIsStarted(t *testing.T) {
 			if ran := marked(t, marks); len(ran) > 0 {
 				t.Errorf("in a denied folder of a trusted one %q ran", ran)
 			}
-			// A server that builds all there is runs once all of it is trusted.
 			decide(owner, filepath.Join(dir, "sub"), true)
 			asked(owner, dir, tc.file)
 			if len(marked(t, marks)) == 0 {
@@ -158,8 +150,6 @@ func TestTrustingAFolderStartsItsServerAndTakingItBackEndsIt(t *testing.T) {
 	}
 }
 
-// A server from the PATH is told where the owner's TypeScript is, and runs
-// from outside of the folder.
 func TestAServerFromThePathRunsInAFolderThatIsNotTrustedWithoutWhatIsTheFolders(t *testing.T) {
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "started")
 	lsptest.InstallAt(t, filepath.Join(bin, "typescript-language-server"), "NYTE_TEST_STARTED='"+log+"'", "NYTE_TEST_NAME=\"$PWD\"")
@@ -195,16 +185,13 @@ func TestAServerFromThePathRunsInAFolderThatIsNotTrustedWithoutWhatIsTheFolders(
 	}
 }
 
-// A content mapper is a program a tsconfig.json names, which tsc and tsgo run
-// only when they are started with runExternalCode.
 func TestOnlyATrustedFolderHasItsContentMappersRun(t *testing.T) {
 	const mappers = `"runExternalCode"`
 	tests := map[string]struct {
 		files   map[string]string
 		brings  string
 		trusted bool
-		// want is what the server is started with of it, or empty for nothing.
-		want string
+		want    string
 	}{
 		"a trusted folder": {trusted: true, want: mappers + ":true"},
 		"a trusted folder that turns them off": {
@@ -289,15 +276,12 @@ func TestAServerIsNotAskedToRunTheCodeOfAFolderThatIsNotTrusted(t *testing.T) {
 	}
 }
 
-// typescriptAt writes a TypeScript that is told apart by where it is.
 func typescriptAt(t *testing.T, dir string) {
 	t.Helper()
 	writeFile(t, dir, "node_modules/typescript/package.json", `{"version": "5.9.3"}`)
 	writeFile(t, dir, "node_modules/typescript/lib/tsserver.js", "")
 }
 
-// A server looks above its root for what it runs, and through links, whichever
-// folder that is.
 func TestATrustedFolderRunsNothingOfOneAroundItThatIsNot(t *testing.T) {
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "started")
 	lsptest.InstallAt(t, filepath.Join(bin, "typescript-language-server"), "NYTE_TEST_STARTED='"+log+"'", "NYTE_TEST_NAME=\"$PWD\"")
@@ -315,14 +299,9 @@ func TestATrustedFolderRunsNothingOfOneAroundItThatIsNot(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct { //nolint:paralleltest // It sets the PATH.
-		name string
-		// make fills the folder m, which is not trusted, and pkg, which is.
-		make func(t *testing.T, m, pkg string)
-		// open is the folder and the file to ask about, below the folder both
-		// are in.
-		open, file string
-		// off is what the answer says when the server isn't started, and
-		// without what it says when it is.
+		name         string
+		make         func(t *testing.T, m, pkg string)
+		open, file   string
 		off, without string
 	}{
 		{"the TypeScript above", func(t *testing.T, m, _ string) { t.Helper(); typescriptAt(t, m) }, "m/pkg", "a.ts", "", "runs without M/node_modules/typescript: the folder M is not trusted"},
@@ -352,7 +331,7 @@ func TestATrustedFolderRunsNothingOfOneAroundItThatIsNot(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, denied := range []bool{true, false} {
 				if !denied && strings.HasSuffix(tc.name, "are a link") || !denied && strings.HasSuffix(tc.name, "is a link") {
-					continue // What a trusted folder links to is its own choice, but where the owner said no.
+					continue
 				}
 				dir := workspaceDir(t, map[string]string{"m/pkg/package.json": "{}", "m/pkg/Cargo.toml": "", "m/pkg/a.ts": "", "m/pkg/a.rs": ""})
 				m := filepath.Join(dir, "m")
@@ -385,7 +364,6 @@ func TestATrustedFolderRunsNothingOfOneAroundItThatIsNot(t *testing.T) {
 					t.Errorf("denied %t: language.status says %+v, want it ready with %q", denied, got, want)
 				}
 				if tc.name == "programs that are a link" {
-					// The owner's own runs as in any trusted folder.
 					if line := string(started); !strings.HasPrefix(line, pkg+" ") {
 						t.Errorf("the server was started as %q, want the owner's, in %s", line, pkg)
 					}
@@ -399,7 +377,6 @@ func TestATrustedFolderRunsNothingOfOneAroundItThatIsNot(t *testing.T) {
 	}
 }
 
-// A package manager keeps what it installs in a store that nobody decided on.
 func TestATrustedFolderKeepsATypeScriptThatIsLinkedFromAStore(t *testing.T) {
 	t.Parallel()
 	log := filepath.Join(t.TempDir(), "started")
@@ -461,8 +438,6 @@ func TestAServerInstalledInAFolderAboveThatIsNotTrustedIsNotCalledMissing(t *tes
 	}
 }
 
-// Where a folder was denied, a server that works on the project around it is
-// started with nothing of the project's, whichever file it is started for.
 func TestADeniedFolderInAProjectPutsItsServerUnderGuard(t *testing.T) {
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "started")
 	lsptest.InstallAt(t, filepath.Join(bin, "typescript-language-server"), "NYTE_TEST_STARTED='"+log+"'", "NYTE_TEST_NAME=\"$PWD\"")
@@ -475,7 +450,6 @@ func TestADeniedFolderInAProjectPutsItsServerUnderGuard(t *testing.T) {
 	dir := workspaceDir(t, map[string]string{"package.json": "{}", "a.ts": "", "vendor/pkg/b.ts": "", "other/c.ts": ""})
 	typescriptAt(t, dir)
 	typescriptAt(t, filepath.Join(dir, "vendor"))
-	// A worktree is denied by its main checkout, which lies elsewhere.
 	main.Git("worktree", "add", "-q", "-b", "side", filepath.Join(dir, "side"))
 	for _, tc := range []struct { //nolint:paralleltest // It sets the PATH.
 		name           string
@@ -508,8 +482,6 @@ func TestADeniedFolderInAProjectPutsItsServerUnderGuard(t *testing.T) {
 	}
 }
 
-// Whatever a server was started with, or asked about, counts when the owner
-// changes their mind.
 func TestDenyingWhatARunningServerWasStartedForEndsIt(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "started")
 	bin := t.TempDir()
@@ -552,8 +524,6 @@ func TestDenyingWhatARunningServerWasStartedForEndsIt(t *testing.T) {
 	}
 }
 
-// What a server starts in the folder is the owner's too, whichever manager's
-// shim it is.
 func TestAFolderThatIsNotTrustedChoosesNoProgramOfAServer(t *testing.T) {
 	for _, manager := range shimtest.Managers {
 		t.Run(manager, func(t *testing.T) {

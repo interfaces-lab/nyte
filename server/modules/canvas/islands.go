@@ -44,8 +44,7 @@ type replyDraft struct {
 	views []*IslandView
 }
 
-// Close waits until the islands of every reply saved so far are kept. The store
-// has to be open till then.
+// Close waits until the islands of every reply saved so far are kept.
 func (s *Service) Close() { s.keeping.Wait() }
 
 func (s *Service) ReplyText(in chats.ReplyText) {

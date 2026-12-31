@@ -25,11 +25,10 @@ import (
 )
 
 var (
-	acts      = operation{"actions", "textDocument/codeAction", "codeActionProvider"}
-	commands  = operation{"commands", "workspace/executeCommand", "executeCommandProvider"}
-	formats   = "textDocument/formatting"
-	resolving = "codeAction/resolve"
-	// gopls-specific interactive resolve requests not yet in LSP.
+	acts               = operation{"actions", "textDocument/codeAction", "codeActionProvider"}
+	commands           = operation{"commands", "workspace/executeCommand", "executeCommandProvider"}
+	formats            = "textDocument/formatting"
+	resolving          = "codeAction/resolve"
 	questions, lookups = "command/resolve", "interactive/listEnum"
 	rounds             = 8
 )
@@ -133,8 +132,7 @@ type (
 		Result    api.JSON `json:"result,omitzero" jsonschema:"what the provider's command answered, when that is not an edit"`
 		Unchanged int      `json:"unchanged,omitzero" jsonschema:"for a call about several files: how many of them the provider was asked about and leaves as they are"`
 		Answer    Answer   `json:"answer"`
-		// nothing: the provider offered no action there, or one that does nothing.
-		nothing bool
+		nothing   bool
 	}
 )
 
@@ -182,7 +180,6 @@ type (
 		rows         []language.Operation
 		kinds, among []string
 		chosen
-		// findings are told with the question: a provider offers a fix for a finding only then.
 		findings []jsontext.Value
 		about    string
 		inputs   map[string]string
@@ -196,9 +193,8 @@ type (
 )
 
 const (
-	// toEvery: every use changes, as with a signature change. toSome: the uses change or none does, as with a move.
-	toEvery spread = iota
-	toSome
+	everyUseChanges spread = iota
+	someUsesChange
 )
 
 func (q *query) spot(p placeParams) (file string, server *language.Server, at span, err error) {
@@ -237,10 +233,10 @@ func (q *query) where(file string, at span) string {
 }
 
 func (q *query) offered(server *language.Server, file string, at span, kinds []string, findings []jsontext.Value) ([]offer, error) {
-	// Without kinds, query both nil and "" because tsc omits results without only and gopls omits unnamed kinds when listing declared ones.
 	only := [][]string{kinds}
 	if len(kinds) == 0 {
-		only = [][]string{nil, {""}}
+		unfiltered, overEveryKind := []string(nil), []string{""}
+		only = [][]string{unfiltered, overEveryKind}
 	}
 	var found []offer
 	for _, kinds := range only {
@@ -277,11 +273,9 @@ func (q *query) offered(server *language.Server, file string, at span, kinds []s
 }
 
 func parseOffer(raw jsontext.Value) (offer, error) {
-	// Canonicalize, so the same action from both requests compares equal byte for byte.
 	if err := raw.Canonicalize(); err != nil {
 		return offer{}, err
 	}
-	// An action is a code action, or a command alone, whose command is its name.
 	var item struct {
 		Title    string `json:"title"`
 		Kind     string `json:"kind"`
@@ -334,7 +328,6 @@ func (q *query) asks(server *language.Server, run command) ([]formField, error) 
 	if !interactive(server) {
 		return nil, nil
 	}
-	// A provider may run the command to test the answers; an edit it sends then is collected and dropped.
 	answer, _, err := server.Collect(q.ctx, questions, run)
 	if err != nil {
 		return nil, err
@@ -391,7 +384,6 @@ func (q *query) listed(server *language.Server, offers []offer) ([]Action, error
 	return actions, nil
 }
 
-// Providers are stateless between rounds, so resend every answer each round.
 func (q *query) answered(d doing, run command) (command, []Input, error) {
 	var (
 		server  = d.server
@@ -471,8 +463,6 @@ func (q *query) answered(d doing, run command) (command, []Input, error) {
 func inputFor(d doing, field formField) (name, given string, has bool, nth int) {
 	name = cmp.Or(d.row.Answers[field.ID], field.ID)
 	given, has = d.inputs[name]
-	// A question asked again comes numbered, as typeParam1 after
-	// typeParam, and takes the next of the list that answers the first.
 	if first := strings.TrimRight(field.ID, "0123456789"); d.row.Answers[field.ID] == "" && d.row.Answers[first] != "" {
 		name = d.row.Answers[first]
 		nth, _ = strconv.Atoi(field.ID[len(first):])
@@ -564,7 +554,6 @@ func filled(arguments string, values map[string]any) ([]jsontext.Value, error) {
 	return made, nil
 }
 
-// gopls puts the summary on line 1 and blockers on later lines.
 func refusalLines(err error) string {
 	var parts []string
 	for line := range strings.Lines(err.Error()) {
@@ -583,8 +572,7 @@ func (q *query) none(server *language.Server, reason string) changed {
 	return changed{Answer: q.unavailable(server.Name(), reason)}
 }
 
-// Plans an empty edit: its id differs from any plan with changes, so a caller's expect conflicts.
-func (q *query) unchanged(server *language.Server, wanted planParams) (changed, error) {
+func (q *query) carryEmptyEdit(server *language.Server, wanted planParams) (changed, error) {
 	made, err := q.plan(server, &language.Edit{})
 	if err != nil {
 		return changed{}, err
@@ -724,7 +712,6 @@ func (q *query) pickAction(d doing) (offer, language.Operation, *changed, error)
 	if err != nil {
 		return offer{}, language.Operation{}, nil, err
 	}
-	// A provider answers for the kinds asked for and may add others.
 	there = slices.DeleteFunc(there, func(each offer) bool {
 		return !slices.ContainsFunc(kinds, func(kind string) bool { return under(each.Kind, kind) })
 	})
@@ -772,11 +759,7 @@ func (q *query) pickAction(d doing) (offer, language.Operation, *changed, error)
 	return picked, row, nil, nil
 }
 
-// actionEdit returns the action's edit, resolving the action when the provider
-// resolves, or, when it carries no edit, the command that makes it.
 func (q *query) actionEdit(server *language.Server, picked offer) (*language.Edit, command, *changed, error) {
-	// The edit is in the action, or the provider resolves the action to it,
-	// or it comes from running the action's command.
 	raw, resolves := picked.edit, string(server.Capability("codeActionProvider.resolveProvider")) == "true"
 	if raw.Kind() != '{' && picked.command == nil && resolves {
 		var resolved struct {
@@ -824,7 +807,6 @@ func (q *query) runForEdit(d doing, run command) (madeEdit, *changed, error) {
 	if because != "" {
 		return madeEdit{}, new(q.none(server, because)), nil
 	}
-	// A command answers with its edit, or sends it.
 	result := changed{Leaves: row.Leaves}
 	var keys map[string]jsontext.Value
 	if _ = json.Unmarshal(answer, &keys); keys["documentChanges"] != nil || keys["changes"] != nil {
@@ -853,19 +835,13 @@ func (q *query) runForEdit(d doing, run command) (madeEdit, *changed, error) {
 	}
 }
 
-// finished applies follow-up steps from m.row to the planned text and plans
-// the combined edit, which is answered or applied.
 func (q *query) finished(d doing, m madeEdit, wanted planParams) (changed, error) {
 	server, row, edit := d.server, m.row, m.edit
 	result := changed{Leaves: row.Leaves}
-	// What follows is done to the text the edit leaves, which the provider
-	// is shown in place of the files while it is asked.
 	planned, err := server.Plan(edit)
 	if err != nil {
 		return changed{}, err
 	}
-	// The plan of the provider's own edit, before the follow-up steps: untouched
-	// uses are judged on it.
 	providerPlanned, supposed := planned, false
 	for _, step := range row.Then {
 		var (
@@ -896,7 +872,7 @@ func (q *query) finished(d doing, m madeEdit, wanted planParams) (changed, error
 	}
 	made := q.buildPlan(edit, planned)
 	if len(made.changes) == 0 && m.already {
-		return q.unchanged(server, wanted)
+		return q.carryEmptyEdit(server, wanted)
 	}
 	if len(made.changes) == 0 {
 		return q.none(server, server.Name()+" answered an edit that changes nothing"), nil
@@ -923,7 +899,6 @@ func supposedTexts(server *language.Server, planned []language.Planned) map[stri
 }
 
 func (q *query) renameMade(server *language.Server, planned []language.Planned, placeholder, newName string) (*language.Edit, *changed, error) {
-	// What the provider named is the one new name matching placeholder.
 	pattern, err := regexp.Compile(placeholder)
 	if err != nil {
 		return nil, nil, err
@@ -994,10 +969,6 @@ func (q *query) formatPlanned(server *language.Server, planned []language.Planne
 	return more, nil, err
 }
 
-// skipUntouchedUses records uses that the provider's edit left unchanged.
-// For toEvery, a use counts as changed when an edit span starts between it and
-// the next use; for toSome, an apart use counts as left when its file has no
-// edit span.
 func (q *query) skipUntouchedUses(server *language.Server, uses *used, kind spread, providerPlanned []language.Planned) {
 	var kept []string
 	for i, use := range uses.places {
@@ -1007,12 +978,12 @@ func (q *query) skipUntouchedUses(server *language.Server, uses *used, kind spre
 		}
 		var touched bool
 		switch kind {
-		case toEvery:
+		case everyUseChanges:
 			touched = slices.ContainsFunc(spans, func(span workspace.Span) bool {
 				from := place{file: use.file, at: position(span.Start)}
 				return comparePlaces(use, from) <= 0 && (i+1 == len(uses.places) || comparePlaces(from, uses.places[i+1]) < 0)
 			})
-		case toSome:
+		case someUsesChange:
 			if !slices.Contains(uses.apart, use) {
 				continue
 			}
@@ -1027,12 +998,8 @@ func (q *query) skipUntouchedUses(server *language.Server, uses *used, kind spre
 	}
 }
 
-// rewritten returns the LSP edits that turn before into after: one for each
-// run of lines that differ.
 func rewritten(before, after string) []language.TextEdit {
 	a, b := slices.Collect(strings.Lines(before)), slices.Collect(strings.Lines(after))
-	// The place before line n of the text before, which past its last line
-	// is the end of that line when no line break ends it.
 	start := func(n int) workspace.Position {
 		if n == len(a) && n > 0 && !strings.HasSuffix(a[n-1], "\n") {
 			return workspace.Position{Line: n - 1, Character: units(a[n-1])}

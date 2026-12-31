@@ -184,7 +184,6 @@ func run(ctx context.Context) error {
 				return err
 			}
 		}
-		// A client answers each event it has shown, as the SDK does.
 		go func() {
 			for {
 				_, raw, err := viewer.Read(ctx)

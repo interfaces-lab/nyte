@@ -88,7 +88,6 @@ func fit(rows []Row, budget *int) []Row {
 	return rows
 }
 
-// listLive is what the going runs do that no row in the store says.
 func (c *Chats) listLive() (retrying map[id.Chat]bool, now map[id.Chat]doing) {
 	retrying, now = map[id.Chat]bool{}, map[id.Chat]doing{}
 	c.mu.Lock()
@@ -200,13 +199,10 @@ func (c *Chats) watchList(ctx context.Context, _ api.Owner, p watchListParams, s
 	}
 }
 
-// listView is the list as its watchers see it, shared by every watch that asks
-// for as many chats. It holds the rows of each part of the list, with one more
-// root than it shows, which says there are more.
 type listView struct {
 	chats    *Chats
 	count    int
-	watches  int // Chats.mu guards it
+	watches  int
 	follower *store.Follower
 	forget   func()
 
@@ -271,8 +267,6 @@ func (v *listView) load(ctx context.Context) error {
 
 func (v *listView) parts() [3][]store.Row { return [...][]store.Row{v.roots, v.pinned, v.busy} }
 
-// follow brings the rows held up to date. It says no when a chat came to a part
-// of the list, or left one: what belongs there instead has to be read.
 func (v *listView) follow(ctx context.Context, changed map[id.Chat]store.Growth) (kept bool, err error) {
 	var unread []id.Chat
 	for chat, grew := range changed {
@@ -288,7 +282,6 @@ func (v *listView) follow(ctx context.Context, changed map[id.Chat]store.Growth)
 			continue
 		}
 		for _, row := range held {
-			// A row read since can be newer than what the follower was told.
 			if row != nil && row.Sequence < grew.Sequence {
 				row.Sequence, row.UpdatedAt, row.Unread = grew.Sequence, grew.At, true
 			}

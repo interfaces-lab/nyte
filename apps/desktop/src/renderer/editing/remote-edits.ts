@@ -25,10 +25,7 @@ export function simultaneousEdits(edits: readonly DocumentEdit[]): readonly Text
   return batch;
 }
 
-/**
- * Applies edits made elsewhere. One that spans lines, as a formatter's does, is applied as the lines it
- * changes, so that a caret on a line it leaves as it was stays there.
- */
+/** Applies edits made elsewhere; one that spans lines is applied as the lines it changes. */
 export function applyRemoteEdits(
   editor: Pick<Editor, "getFile" | "getText" | "applyEdits">,
   edits: readonly DocumentEdit[],
@@ -63,10 +60,7 @@ function place(
   return { line: index, character: split ? at + 1 : at };
 }
 
-/**
- * The text that a server has after `edits`, as splice in server/workspace/documents.go makes it: its
- * lines end at "\n" alone, and it refuses a place on a line that isn't there.
- */
+/** The text that a server has after `edits`, with lines ending at "\n" alone. */
 export function editedText(text: string, edits: readonly DocumentEdit[]): string {
   let lines: readonly string[] = text.split("\n");
 

@@ -21,8 +21,6 @@ type shown struct {
 	Answer       code.Answer        `json:"answer"`
 }
 
-// blocks writes declarations as their name path, the lines they are on, the
-// lines they use the symbol on, and their code.
 func blocks(declarations []code.Declaration) []string {
 	written := make([]string, len(declarations))
 	for i, d := range declarations {
@@ -92,8 +90,6 @@ func TestShowFindsAMethodByItsOwnNameAsCodeWritesIt(t *testing.T) {
 
 func TestWhatIsNotCheckedOfOneSymbolIsNotSaidOfAnother(t *testing.T) {
 	t.Parallel()
-	// Python's server runs for the package two, and can't be shown the use in
-	// three. Nothing is left unchecked of the host of TypeScript's.
 	dir := tree(t, map[string]string{
 		"lib/package.json":   "{}\n",
 		"lib/host.ts":        "def host\nuse host\n",
@@ -130,8 +126,6 @@ func TestCodeThatCannotBeReadIsNotChecked(t *testing.T) {
 			lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_HOLD=textDocument/documentSymbol", "NYTE_TEST_HUNG="+hung, "NYTE_TEST_WAIT="+wait)
 			owner := nytetest.Trusting(t)
 
-			// The first outline finds host. Its file is changed before the second,
-			// and the pipes are gone, which hold no request after that.
 			asked := owner.Watch("code.show", params{"folder": dir, "symbol": "host"})
 			_, _ = os.ReadFile(hung)
 			_ = os.WriteFile(wait, nil, 0o600)
@@ -161,12 +155,10 @@ func TestAnOutlineTheServerRefusesIsNotChecked(t *testing.T) {
 	owner := nytetest.Trusting(t)
 	left := []code.Unchecked{{What: "the outline of closed.ts", Why: "typescript: no outline for closed.ts"}}
 
-	// Without its outline, a call in boot reads as one outside any declaration.
 	used := owner.Call("code.show", params{"folder": dir, "symbol": "host.ts:host", "uses": true}).Decode[shown]("")
 	if len(used.Users) != 1 || !slices.EqualFunc(used.Users[0].Unchecked, left, code.Unchecked.Same) || used.Declarations[0].Unchecked != nil || !slices.EqualFunc(used.Answer.Unchecked, left, code.Unchecked.Same) {
 		t.Errorf("a use in a file without an outline is answered %+v, want what is left unchecked of it, and of it alone:\n%+v", used, left)
 	}
-	// And the line of boot's name as all of boot.
 	declared := owner.Call("code.show", params{"folder": dir, "path": "main.ts", "line": 2, "column": 5}).Decode[shown]("")
 	if len(declared.Declarations) != 1 || !slices.EqualFunc(declared.Declarations[0].Unchecked, left, code.Unchecked.Same) || declared.Answer.State != code.Partial {
 		t.Errorf("a declaration in a file without an outline is answered %+v, want it partial, without\n%+v", declared, left)

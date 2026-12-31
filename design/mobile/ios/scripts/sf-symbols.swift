@@ -1,7 +1,4 @@
-// Renders the SF Symbols the mockups use to icons/sf/*.png at 3x.
-// SF Symbols are licensed for Apple-platform UI and mockups, not for
-// redistribution, so the PNGs stay out of git. Run from design/mobile/ios:
-//   swift scripts/sf-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
 struct Symbol {

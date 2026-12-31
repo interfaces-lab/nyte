@@ -130,10 +130,7 @@ export async function dontAskAgain(): Promise<void> {
 /** Why the server of {@linkcode relocating} could not check a move. */
 export const UNCHECKED = "typescript failed to start: exit status 3: no runtime here";
 
-/**
- * Answers `code.relocate` as a server that makes each move at once, except a move of a path in
- * `unchecked`: that it only plans, with what it could not check, until the plan's id is expected.
- */
+/** Answers `code.relocate` as a server that makes each move at once, except a move of a path in `unchecked`, which it only plans. */
 export function relocating(
   unchecked: readonly string[],
 ): (method: string, params: Record<string, unknown>) => unknown {

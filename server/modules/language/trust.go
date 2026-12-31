@@ -29,39 +29,23 @@ type Trusts interface {
 	DeniedBelow(ctx context.Context, folder string) (string, error)
 }
 
-// stands says whether what is in a folder may be run: it is trusted, or it is
-// the home or above it, and so the owner's.
 func stands(a trust.Answer) bool { return a.Trusted || a.Own && a.Denied == "" }
 
-// In a folder its owner doesn't trust nothing of the folder is started, and
-// nothing that is started there loads code from it. A server is then looked
-// for on the PATH alone, outside of the folder, and runs in programs.Neutral, since the
-// shims of rustup, mise, asdf, volta and pyenv let the folder they run in name
-// the program. One that would still run what the folder holds is not started.
 const (
 	askWithin = 10 * time.Second
-	// askedFor is how long what a program said of itself is kept.
-	askedFor = time.Minute
+	askedFor  = time.Minute
 )
 
-// A choice is the server for a file, and how it is started there.
 type choice struct {
-	server *server
-	root   string
-	argv   []string
-	// state is StateMissing or StateUntrusted when nothing is started, and
-	// why says why.
-	state State
-	why   string
-	// distrusted is the folder to trust for the server to be started, or for
-	// it to run with what it runs without.
+	server     *server
+	root       string
+	argv       []string
+	state      State
+	why        string
 	distrusted string
-	// unused is what .nyte/code.json declares for it that isn't used.
-	unused string
-	// decided is the decision it was made after, as Language counts them.
-	decided uint64
-	// served is the folders that were trusted for a server without a guard.
-	served []string
+	unused     string
+	decided    uint64
+	served     []string
 }
 
 func (l *Language) choose(ctx context.Context, t target, s *server) (choice, error) {
@@ -142,24 +126,17 @@ func (l *Language) choose(ctx context.Context, t target, s *server) (choice, err
 	return c, nil
 }
 
-// distrusted is a folder that isn't trusted, and what an answer calls it.
 type distrusted struct {
 	dir, named string
-	// brought is what is in it that a server would run, or load, or empty when
-	// that isn't known yet.
-	brought string
-	// below says it was denied in a folder that is trusted.
-	below bool
-	// own says it is the home or holds it, which nobody can trust.
-	own bool
+	brought    string
+	below      bool
+	own        bool
 }
 
 func (d distrusted) without() string {
 	return "runs without " + d.brought + ": " + d.named + " is not trusted"
 }
 
-// servedFrom is the folders a server for the file works in, from the file's up
-// to its root, and the one a link takes the file from.
 func (t target) servedFrom(root string) []string {
 	_, below := t.around(root)
 	served := slices.Concat(below, []string{root})
@@ -169,11 +146,6 @@ func (t target) servedFrom(root string) []string {
 	return served
 }
 
-// distrusts is the folder that keeps a server from running what is a folder's.
-// Each folder it is served from has to be trusted, and nothing below its root
-// may be denied: a server looks for what it loads in more places than can be
-// followed. The answer names the outermost that isn't trusted, up to the
-// caller's folder.
 func (l *Language) distrusts(ctx context.Context, t target, root string, served []string) (distrusted, error) {
 	for _, dir := range served {
 		here, err := l.trusts.Trust(ctx, standing(dir))
@@ -197,9 +169,6 @@ func (l *Language) distrusts(ctx context.Context, t target, root string, served 
 	return distrusted{dir: denied, named: t.named(denied), below: true}, nil
 }
 
-// keeps is the folder that keeps what is found in dir from being run, if one
-// does: dir itself, or one the owner denied that a link leads into. What else a
-// trusted folder links to is its own choice, as a package manager's store is.
 func (l *Language) keeps(ctx context.Context, t target, dir, found string) (where distrusted, led string, err error) {
 	here, err := l.trusts.Trust(ctx, dir)
 	if err != nil {
@@ -223,8 +192,6 @@ func (l *Language) keeps(ctx context.Context, t target, dir, found string) (wher
 	return distrusted{}, led, err
 }
 
-// reaches is the folder that keeps a server from what it would load at its root
-// and above it, if one does. Every other that it loads something of is noted.
 func (l *Language) reaches(ctx context.Context, t target, s *server, root string, note func(dir, led string)) (distrusted, error) {
 	for dir := range upward(root) {
 		found := false
@@ -249,12 +216,8 @@ func (l *Language) reaches(ctx context.Context, t target, s *server, root string
 	return distrusted{}, nil
 }
 
-// byPath is a line of asdf's file that names a program by where it is.
 var byPath = regexp.MustCompile(`(?m)^[^#\n]*\spath:`)
 
-// versions is the folder above a root whose .tool-versions has a shim run a
-// program of its choice, unless that folder's programs may be run. It is noted
-// then.
 func (l *Language) versions(ctx context.Context, t target, root string, note func(dir, led string)) (distrusted, error) {
 	for dir := range upward(root) {
 		at := filepath.Join(dir, ".tool-versions")
@@ -271,8 +234,6 @@ func (l *Language) versions(ctx context.Context, t target, root string, note fun
 	return distrusted{}, nil
 }
 
-// upward is a folder and those above it, by its name and then by where it
-// really is.
 func upward(folder string) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		names := []string{folder}
@@ -292,7 +253,6 @@ func upward(folder string) iter.Seq[string] {
 	}
 }
 
-// named is what an answer about the target calls a folder.
 func (t target) named(dir string) string {
 	if dir == t.folder {
 		return "the folder"
@@ -300,8 +260,6 @@ func (t target) named(dir string) string {
 	return "the folder " + t.called(dir)
 }
 
-// called is a path as an answer about the target writes it: from the caller's
-// folder, when it is in there. A package goes by its own folder.
 func (t target) called(path string) string {
 	path = strings.TrimSuffix(strings.TrimSuffix(path, "/tsserver.js"), "/lib")
 	if rel, err := filepath.Rel(t.folder, path); err == nil && filepath.IsLocal(rel) {
@@ -310,8 +268,6 @@ func (t target) called(path string) string {
 	return path
 }
 
-// standing is a folder, or the nearest above it that is there: a file can be
-// shared before its folder is made.
 func standing(dir string) string {
 	for {
 		if _, err := os.Stat(dir); err == nil || dir == filepath.Dir(dir) {
@@ -321,7 +277,6 @@ func standing(dir string) string {
 	}
 }
 
-// guarded chooses how a server is started for a folder that isn't trusted.
 func (l *Language) guarded(t target, where distrusted, c *choice) {
 	s := c.server
 	if !where.below && !where.own {
@@ -377,8 +332,6 @@ func (l *Language) guarded(t target, where distrusted, c *choice) {
 	}
 }
 
-// brings is the first thing in the file's folders that a server would run, or
-// load, were they trusted.
 func (t target) brings(s *server, root string) string {
 	above, below := t.around(root)
 	for _, dir := range slices.Concat(above, below) {
@@ -396,10 +349,8 @@ func (t target) brings(s *server, root string) string {
 	return ""
 }
 
-// guard is what a server is started with for a folder that isn't trusted.
 type guard struct {
-	l *Language
-	// outside is the folders nothing may be run from.
+	l       *Language
 	outside []string
 	path    []string
 	env     []string
@@ -426,7 +377,6 @@ func (g *guard) environ() []string {
 	return slices.Concat(os.Environ(), g.env, []string{"PATH=" + strings.Join(g.path, string(os.PathListSeparator))})
 }
 
-// find looks for a program on the PATH, outside of the folders.
 func (g *guard) find(name string) string {
 	for _, dir := range g.path {
 		if found, err := exec.LookPath(filepath.Join(dir, name)); err == nil && !programs.Within(found, g.outside) {
@@ -441,7 +391,6 @@ type said struct {
 	at   time.Time
 }
 
-// ask is what a program outside of the folder prints, or empty when it fails.
 func (g *guard) ask(argv ...string) string {
 	environ := g.environ()
 	key := named(argv, environ)
@@ -464,8 +413,6 @@ func (g *guard) ask(argv ...string) string {
 	return had.text
 }
 
-// guardGo has gopls run the owner's own go, which a shim could otherwise take
-// from the folder, and has go not run git there.
 func guardGo(g *guard, _ string, _ *server) (why string) {
 	found := g.find("go")
 	if found == "" {
@@ -481,21 +428,15 @@ func guardGo(g *guard, _ string, _ *server) (why string) {
 	return ""
 }
 
-// told is the first typescript-language-server that was seen to take
-// tsserver.path. One that doesn't loads the folder's TypeScript.
-const told = 3
+const tsserverPathSince = 3
 
-// guardTypeScript names the owner's TypeScript to typescript-language-server,
-// which otherwise loads the folder's. Neither it nor tsserver loads the plugins
-// that a tsconfig.json names. tsc and tsgo have TypeScript in them, and run a
-// project's content mappers only when trustedTypeScript tells them to.
 func guardTypeScript(g *guard, program string, row *server) (why string) {
 	if filepath.Base(program) != "typescript-language-server" {
 		return ""
 	}
 	major, _, _ := strings.Cut(g.ask(program, "--version"), ".")
-	if version, err := strconv.Atoi(major); err != nil || version < told {
-		return "typescript-language-server would load a TypeScript of the project's; install version 3 or later"
+	if version, err := strconv.Atoi(major); err != nil || version < tsserverPathSince {
+		return fmt.Sprintf("typescript-language-server would load a TypeScript of the project's; install version %d or later", tsserverPathSince)
 	}
 	at := g.typescript(program)
 	if at == "" {
@@ -506,8 +447,6 @@ func guardTypeScript(g *guard, program string, row *server) (why string) {
 	return ""
 }
 
-// typescript is the tsserver.js of a TypeScript outside of the folder: the one
-// installed beside a program, on the PATH, or for the owner by npm.
 func (g *guard) typescript(program string) string {
 	var packages []string
 	if leads, err := filepath.EvalSymlinks(program); err == nil {
@@ -525,7 +464,6 @@ func (g *guard) typescript(program string) string {
 		if err != nil || programs.Within(at, g.outside) {
 			return ""
 		}
-		// It passes over one whose version it can't read, for the folder's.
 		text, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(at)), "package.json"))
 		var is struct {
 			Version string `json:"version"`
@@ -548,17 +486,12 @@ func (g *guard) typescript(program string) string {
 	return ""
 }
 
-// trustedTypeScript has tsc and tsgo run the content mappers a tsconfig.json
-// names: programs of the project's that make TypeScript of its other files.
-// typescript-language-server has a TypeScript without them.
 func trustedTypeScript(program string, row *server) {
 	if filepath.Base(program) != "typescript-language-server" {
 		row.options = merged(row.options, api.JSONObject(`{"runExternalCode": true}`))
 	}
 }
 
-// guardPython names the owner's Python to pyright, which otherwise asks the one
-// a shim finds for the folder, and basedpyright the one in its .venv.
 func guardPython(g *guard, _ string, row *server) (why string) {
 	for _, name := range []string{"python3", "python"} {
 		found := g.find(name)
@@ -575,9 +508,6 @@ func guardPython(g *guard, _ string, row *server) (why string) {
 	return "it could run a Python that is the folder's, since none was found outside of it"
 }
 
-// forbidden refuses a command that isn't known to run nothing of the folder's,
-// where the folder isn't trusted. The server reads the name of a field whatever
-// its capitals, so each way to write command counts.
 func (in *instance) forbidden(method string, params any) error {
 	if method != "workspace/executeCommand" || !in.server.starts.guarded {
 		return nil
@@ -600,9 +530,7 @@ func (in *instance) forbidden(method string, params any) error {
 	return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s is not asked to run %s: that could run the folder's code, and the folder is not trusted", in.server.name, cmp.Or(strings.Join(asked, " and "), "a command with no name"))}
 }
 
-// Recheck is told that the owner decided on a folder. It ends each server that
-// was started with what is a folder's where the folder isn't trusted any more,
-// and has every call that follows a file choose its server again.
+// Recheck ends each server started with what is a folder's where the folder isn't trusted any more.
 func (l *Language) Recheck() {
 	l.mu.Lock()
 	l.decide()
@@ -629,9 +557,6 @@ func (l *Language) Recheck() {
 	}
 }
 
-// holds says whether a server may go on as it was started: with a guard, or with
-// all that it was started with and has served since still trusted, and nothing
-// denied below its root.
 func (l *Language) holds(ctx context.Context, in *instance) bool {
 	if in.server.starts.guarded {
 		return true
@@ -660,17 +585,13 @@ func (l *Language) holds(ctx context.Context, in *instance) bool {
 	return true
 }
 
-// decide has every call that follows a file choose its servers again, and
-// makes a choice made before it stale. The caller holds mu.
 func (l *Language) decide() {
 	l.decided++
 	close(l.moved)
 	l.moved = make(chan struct{})
 }
 
-// Decisions is closed once the servers that serve a file may have changed: the
-// owner decided on a folder, servers were restarted, or a file was assigned a
-// language.
+// Decisions is closed once the servers that serve a file may have changed.
 func (l *Language) Decisions() <-chan struct{} {
 	l.mu.Lock()
 	defer l.mu.Unlock()

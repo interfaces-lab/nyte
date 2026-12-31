@@ -62,9 +62,6 @@ func mkfifo(t *testing.T, dir, name string) string {
 	return path
 }
 
-// endsWithItsServer kills a server once its command, which holds fifo open, has
-// printed a line: a server passes output on only after it told its guard of the
-// command.
 func endsWithItsServer(t *testing.T, fifo string, env ...string) {
 	t.Helper()
 
@@ -249,6 +246,5 @@ func TestAnotherGuardTakesOverFromOneThatDied(t *testing.T) {
 	t.Parallel()
 
 	fifo := mkfifo(t, t.TempDir(), "hold")
-	// The server's children are its guard and the command that ends it.
 	endsWithItsServer(t, fifo, playFirst+"=for child in $(pgrep -P $PPID); do [ $child = $$ ] || kill -9 $child; done", playServer+"=echo started; exec sleep 600 > '"+fifo+"'")
 }

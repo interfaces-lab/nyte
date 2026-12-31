@@ -721,7 +721,6 @@ func TestACommitIsRefusedWhileAFileIsConflicted(t *testing.T) {
 	}
 }
 
-// A client reverts a file to the last commit by unstaging it and then discarding it.
 func TestUnstagingThenDiscardingGoesBackToTheLastCommit(t *testing.T) {
 	t.Parallel()
 
@@ -793,7 +792,6 @@ func TestABranchIsSwitchedOnlyAfterTheCommitBeforeIt(t *testing.T) {
 	both.Go(func() {
 		server.Call("git.checkout", params{"folder": r.Dir, "branch": "topic"}).AssertOK()
 	})
-	// A switch that didn't wait would have landed by the time a read sent after it answers.
 	server.Call("git.refs", params{"folder": r.Dir}).AssertOK()
 	if err := os.WriteFile(goOn, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -942,7 +940,6 @@ func remote(t *testing.T) (local, bare *gittest.Repo, count string) {
 	return local, bare, count
 }
 
-// trusted has the owner trust a repository, whose hooks then run.
 func trusted(owner *nytetest.Client, repo *gittest.Repo) *nytetest.Client {
 	owner.Call("workspace.trust", params{"folder": repo.Dir, "trusted": true}).AssertOK()
 	return owner
@@ -975,8 +972,6 @@ func newPush() string {
 	return nytetest.NewID("push")
 }
 
-// twoRemotes is a repository whose origin has the default branch main, and whose
-// upstream has main and the default branch trunk.
 func twoRemotes(t *testing.T) (local, origin, upstream *gittest.Repo) {
 	t.Helper()
 
@@ -1167,8 +1162,6 @@ func TestABranchSwitchedWhileItsPushIsCheckedIsPushedAsChecked(t *testing.T) {
 	}
 }
 
-// twoAddresses is a repository whose origin pushes to two bare ones, which both
-// have the branch main at the commit before the last.
 func twoAddresses(t *testing.T) (local, one, two *gittest.Repo) {
 	t.Helper()
 

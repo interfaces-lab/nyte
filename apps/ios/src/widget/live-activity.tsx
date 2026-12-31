@@ -4,8 +4,6 @@ import { tellStory } from "./activity-story.ts";
 import type { Story, StoryKind } from "./activity-story.ts";
 import type { WorkProps } from "./work-props.ts";
 
-// WARNING: the widget extension runs this alone, so it may import only `@use-voltra/ios` and plain modules.
-
 const ACTIVITY_TYPE = {
   title: 17,
   row: 15,

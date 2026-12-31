@@ -7,7 +7,6 @@ export interface ServerUpdate {
   state(): ShellServerUpdate;
   found(running: Pick<ServerStatus, "version" | "build">, installedVersion: string): void;
   seen(build: string | undefined): void;
-  /** `mayLose` is asked before unsaved text is lost, and the server stays when it says no. */
   restart(mayLose: MayLose): Promise<void>;
 }
 

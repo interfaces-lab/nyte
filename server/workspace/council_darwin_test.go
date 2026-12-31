@@ -15,7 +15,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// eachTrust makes an owner who trusts a repository's folder, and one who doesn't.
 var eachTrust = map[string]func(*testing.T, *gittest.Repo) *nytetest.Client{
 	"trusted": func(t *testing.T, r *gittest.Repo) *nytetest.Client {
 		t.Helper()
@@ -36,8 +35,6 @@ func textOf(t *testing.T, r *gittest.Repo, path string) string {
 	return string(text)
 }
 
-// movedAway is a repository with local.env renamed to sample.env, and another
-// file, which is private, at the old name.
 func movedAway(t *testing.T, ignored bool) *gittest.Repo {
 	t.Helper()
 	r := gittest.New(t)
@@ -94,8 +91,6 @@ func TestStagingAFileMovedWithoutGitTakesOnlyWhatIsAsked(t *testing.T) {
 	}
 }
 
-// tracks has a branch track an address in place of a remote, as gh pr checkout
-// does. Without one it is upstream's, which then is no remote any more.
 func tracks(local *gittest.Repo, branch, address string) {
 	if address == "" {
 		address = strings.TrimSpace(string(local.Git("remote", "get-url", "upstream")))

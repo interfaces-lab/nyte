@@ -272,8 +272,9 @@ function oneLine(message: string): string | undefined {
     : `${compact.slice(0, NOTICE_LIMIT - 1).trimEnd()}…`;
 }
 
-// WARNING: these are the words `packages/agent/src/api/loop.ts` fails a run with.
-const STILL_TOO_LONG = /, even shortened\./u;
+/** The words an agent fails a run with when the chat doesn't fit the context window even after a summary. */
+export const CHAT_STILL_TOO_LONG =
+  "The chat doesn't fit in the model's context window, even shortened. Start a new chat to go on.";
 
 const NOT_STARTED = /\bspawn\b|\bE(?:NOENT|ACCES)\b/u;
 
@@ -297,7 +298,7 @@ export function failureNotice(
     case "rate_limit":
       return danger("Rate limit reached. Try again shortly.");
     case "context_window":
-      return STILL_TOO_LONG.test(failure.message)
+      return failure.message.startsWith(CHAT_STILL_TOO_LONG)
         ? {
             text: "This chat is too long for the model, even after a summary. Start a new chat to go on.",
             tone: "danger",

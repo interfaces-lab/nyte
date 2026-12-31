@@ -44,12 +44,7 @@ export interface StatusPolling {
   readonly quiet: number;
 }
 
-/**
- * It asks while a server starts and
- * while one reports work, then a few times more, since tsc starts loading a project only once it is shown a file
- * and reports nothing for a load under 250 ms. After that it asks now and then, since a server can fail
- * later and a missing one can be installed. A file no server serves isn't asked about again.
- */
+/** Picks when the language servers' status is asked again, or undefined when no server serves the file. */
 export function nextStatusPoll(
   servers: readonly LanguageStatus[],
   polling: StatusPolling,

@@ -20,7 +20,6 @@ export type FoldCommand = "fold" | "unfold" | "fold-all" | "unfold-all";
 
 /** Where a document's folds come from, and the editor that shows them. */
 export interface FoldSource {
-  /** The ranges the language server says can fold, once it has the text. */
   readonly fetch: (signal: AbortSignal) => Promise<readonly Fold[]>;
   readonly editor: () => Editor<"file"> | undefined;
 }
@@ -29,9 +28,7 @@ export interface FoldSource {
 export interface FoldView {
   readonly host: HTMLElement | undefined;
   readonly ranges: readonly Fold[];
-  /** The first lines of the folded ranges. */
   readonly folded: ReadonlySet<number>;
-  /** The lines, counted from 1, whose fold control has a slot drawn now. */
   readonly drawn: ReadonlySet<number>;
 }
 
@@ -57,11 +54,7 @@ const SEARCH_LIMIT = 10_000;
 
 const NO_LINES: ReadonlySet<number> = new Set();
 
-/**
- * The folds of one document: the ranges its language server offers, the lines they hide in the
- * editor, the controls in its gutter, the placeholder on a folded line, and the fold commands. A
- * placeholder is marked when an error or a find match is inside its fold.
- */
+/** The folds of one document: the ranges its language server offers, their gutter controls and placeholders, and the fold commands. */
 export class CodeFolding {
   private readonly source: FoldSource;
 
@@ -103,19 +96,16 @@ export class CodeFolding {
 
   readonly get = (): FoldView => this.view;
 
-  /** The document as it is drawn: the gutter controls and the placeholder go into it. */
   attach(host: HTMLElement): void {
     this.slots.attach(host);
     if (this.sheet !== undefined) adoptSheet(host, this.sheet);
   }
 
-  /** An editor took the document: it hides the lines kept folded, and the ranges are asked again. */
   attached(editor: Pick<Editor, "setHiddenLines">): void {
     if (this.hidden.size > 0) editor.setHiddenLines(this.hidden);
     this.refresh(0);
   }
 
-  /** Moves the ranges and the folds with an edit, and asks the server again once typing stops. */
   edited(changes: readonly EditorChange[]): void {
     if (
       changes.some(({ range, text }) => range.start.line !== range.end.line || text.includes("\n"))
@@ -126,12 +116,10 @@ export class CodeFolding {
     this.refresh();
   }
 
-  /** The caret, a find match or Go to Line landed on a hidden line: the folds around it open. */
   readonly revealed = (line: number): void => {
     this.apply(this.folds.filter((fold) => !(fold.start < line && line <= fold.end)));
   };
 
-  /** The document's problems: an error inside a fold marks its placeholder. */
   showProblems(markers: readonly Marker[]): void {
     this.errors = new Set(
       markers.flatMap((marker) => (marker.severity === "error" ? [marker.start.line] : [])),
@@ -139,20 +127,17 @@ export class CodeFolding {
     this.restyle();
   }
 
-  /** What find looks for, or undefined once it closes: a match inside a fold marks its placeholder. */
   readonly showSearch = (search: SearchParams | undefined): void => {
     this.search = search === undefined || search.text === "" ? undefined : search;
     this.restyle();
   };
 
-  /** Asks the language server for the ranges again, after a pause. */
   refresh(delay = REFRESH_MS): void {
     clearTimeout(this.timer);
     this.request?.abort();
     this.timer = setTimeout(() => void this.load().catch(() => undefined), delay);
   }
 
-  /** Runs the fold command a key asks for, ⌥⌘[ or ⌥⌘] (Ctrl+Alt off a Mac) with ⇧ for all; whether it was one. */
   keyDown(
     event: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "code">,
     mac: boolean,
@@ -167,7 +152,6 @@ export class CodeFolding {
     return true;
   }
 
-  /** Folds or unfolds the innermost block at the caret, or every block. */
   run(command: FoldCommand): void {
     const line = this.caretLine();
 
@@ -195,7 +179,6 @@ export class CodeFolding {
     }
   }
 
-  /** Folds or unfolds the range that starts on a line. */
   toggle(start: number): void {
     const range = this.ranges.find((candidate) => candidate.start === start);
 
@@ -203,7 +186,6 @@ export class CodeFolding {
     else if (range !== undefined) this.apply([...this.folds, range]);
   }
 
-  /** A press on a placeholder unfolds its line, and goes no further. */
   pointerDown(event: PointerEvent): void {
     const target = event.composedPath()[0];
 

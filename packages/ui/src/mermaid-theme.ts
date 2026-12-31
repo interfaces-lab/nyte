@@ -10,10 +10,7 @@ export const MERMAID_COLORS = {
   line: role.contentQuaternary,
 } as const;
 
-/**
- * beautiful-mermaid's `<style>` is unlayered and reaches the whole page, and its derived
- * `--_text-faint` fades text below the contrast floor.
- */
+/** Removes beautiful-mermaid's font imports and sets the theme's mono font and faint text colour on its SVG. */
 export function cleanMermaidSvg(svg: string): string {
   return svg
     .replaceAll(/^ *@import .*\n/gm, "")

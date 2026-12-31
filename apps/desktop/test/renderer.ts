@@ -19,7 +19,6 @@ async function openHost(): Promise<ChildProcess> {
   const built = join(tmpdir(), `nyte-fixtures-${process.pid}`);
 
   removeEndedRunsFixtures();
-  // WARNING: build before taking the lock. Every other Electron run on the machine waits while it is held.
   await promisify(execFile)(
     join(import.meta.dirname, "../node_modules/.bin/vite"),
     ["build", import.meta.dirname, "--outDir", built, "--emptyOutDir", "--logLevel", "error"],
@@ -41,7 +40,6 @@ async function openHost(): Promise<ChildProcess> {
   return child;
 }
 
-// WARNING: Vitest ends this process with SIGTERM, so it can never remove its own folder on the way out. The next run does.
 function removeEndedRunsFixtures(): void {
   for (const name of readdirSync(tmpdir())) {
     const pid = /^nyte-fixtures-(\d+)$/u.exec(name)?.[1];

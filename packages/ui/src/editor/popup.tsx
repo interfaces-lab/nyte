@@ -26,8 +26,7 @@ const styles = create({
     padding: 0,
     overflow: "hidden",
   },
-  // WARNING: the popup draws its border inside itself, so what scrolls must be a box within it.
-  scroll: { minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" },
+  scrollInsideBorder: { minHeight: 0, overflowY: "auto", overscrollBehavior: "contain" },
   section: {
     display: "flex",
     flexDirection: "column",
@@ -88,7 +87,7 @@ export function EditorPopup({
             onPointerOver={onPointerOver}
             onPointerLeave={onPointerLeave}
           >
-            <div data-nyte-scrollport="" {...props(styles.scroll)}>
+            <div data-nyte-scrollport="" {...props(styles.scrollInsideBorder)}>
               {children}
             </div>
           </Popover.Popup>

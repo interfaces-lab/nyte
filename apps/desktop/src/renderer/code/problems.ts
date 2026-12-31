@@ -16,16 +16,12 @@ export interface Problem {
 
 export interface CheckedProblems {
   readonly problems: readonly Problem[];
-  /** What the check left unchecked, or why it checked nothing. */
   readonly note: string | undefined;
-  /** No file was checked, so an empty list says nothing of the files. */
   readonly nothing?: boolean;
 }
 
 export interface ProblemsState {
-  /** What the last check answered. Undefined until the first one answers. */
   readonly checked: CheckedProblems | undefined;
-  /** The list has waited a second for a check that has not answered. */
   readonly waiting: boolean;
 }
 
@@ -60,18 +56,7 @@ function signatures(problems: readonly Problem[]): ReadonlyMap<string, string> {
   );
 }
 
-/**
- * What `code.check` finds in the open files, which is what `nyte code check` prints for them, and
- * what a language server that can't be asked, as typescript-language-server, reports by itself:
- * the check names those files as published.
- * The files' language servers report live while the owner types, and that is what marks the
- * text. This list is checked again when what they report for a file is neither what the last
- * check answered for it nor what it was asked against, so a check never follows a report that the
- * check itself caused, as a server that publishes on open does. For the same reason a report does
- * not cancel a check in flight. A check holds a language server while it runs, so one is
- * cancelled when its answer is no longer wanted: when the set of open files changes, and when the
- * panel closes.
- */
+/** What `code.check` finds in the open files, checked again when a language server's report differs from the last check. */
 export class ProblemsCheck {
   private readonly connection: Connection;
 

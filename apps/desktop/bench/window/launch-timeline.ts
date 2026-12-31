@@ -129,7 +129,6 @@ export interface LaunchSummary {
   readonly splashes: number;
   readonly emptyFrames: number;
   readonly steps: Readonly<Record<string, Spread>>;
-  /** From the page's script starting to the content on screen, the wait the page can do something about. */
   readonly pageToContentMs: Spread;
 }
 

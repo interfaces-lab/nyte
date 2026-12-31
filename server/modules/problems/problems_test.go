@@ -80,8 +80,6 @@ func (w *world) write(path, text string) {
 	}
 }
 
-// line is a problem as a test names it: its file, its message, and whose run
-// it is from.
 func (w *world) lines(event *nytetest.JSON) []string {
 	lines := []string{}
 	for _, f := range event.Decode[[]file]("files") {
@@ -130,8 +128,6 @@ func TestAProblemNamesTheRunItAppearedDuringUntilTheRunEnds(t *testing.T) {
 	following := w.owner.Watch("problems.watch", params{"folder": w.folder})
 	w.until(following, "main.ts: undefined: old")
 
-	// The run writes a file that is open, and one that isn't, which nothing
-	// had checked before.
 	run := w.claim()
 	w.write("main.ts", "def greet\nuse old\nuse gone\n")
 	w.until(following, "main.ts: undefined: old", "main.ts: undefined: gone | during the run")
@@ -142,17 +138,14 @@ func TestAProblemNamesTheRunItAppearedDuringUntilTheRunEnds(t *testing.T) {
 	}
 	w.until(following, during...)
 
-	// What the owner types, and then saves, is theirs though the run goes on.
 	w.owner.Call("documents.change", params{"folder": w.folder, "path": "mine.ts", "version": version, "origin": "window", "changes": []params{{"text": "def mine\nuse typo\n"}}}).AssertOK()
 	typed := slices.Insert(slices.Clone(during), 2, "mine.ts: undefined: typo")
 	w.until(following, typed...)
 	w.owner.Call("documents.save", params{"folder": w.folder, "path": "mine.ts"}).AssertOK()
 
-	// The run goes on after that: its next mistake is not the owner's.
 	w.write("main.ts", "def greet\nuse old\nuse gone\nuse again\n")
 	w.until(following, slices.Insert(slices.Clone(typed), 2, "main.ts: undefined: again | during the run")...)
 
-	// What is fixed goes, and what is left is a problem like any other.
 	w.write("main.ts", "def greet\nuse old\nuse again\n")
 	w.until(following, "main.ts: undefined: old", "main.ts: undefined: again | during the run", "mine.ts: undefined: typo", "other.ts: undefined: nothing | during the run, may be older")
 	run.Reply("done")
@@ -160,7 +153,6 @@ func TestAProblemNamesTheRunItAppearedDuringUntilTheRunEnds(t *testing.T) {
 	left := []string{"main.ts: undefined: old", "main.ts: undefined: again", "mine.ts: undefined: typo", "other.ts: undefined: nothing"}
 	w.until(following, left...)
 
-	// A later run is not named for it.
 	next := w.claim()
 	w.write("other.ts", "def other\nuse nothing\nuse fresh\n")
 	w.until(following, append(left, "other.ts: undefined: fresh | during the run")...)
@@ -190,7 +182,6 @@ func TestAChangeThatBreaksACallerElsewhereIsFromTheRun(t *testing.T) {
 		"cmd/main.go":    "package main\n\nimport \"example.com/shapes/shape\"\n\nfunc main() { println(shape.Area(2, 3)) }\n",
 	})
 	w.open("cmd/main.go")
-	// The file is checked, and clean, before the run.
 	if found := w.owner.Watch("language.diagnostics", params{"folder": w.folder, "path": "cmd/main.go"}).Next().Decode[[]any]("diagnostics"); len(found) != 0 {
 		t.Fatalf("cmd/main.go starts with %v, want no problem", found)
 	}
@@ -223,8 +214,6 @@ func TestWhatTheOwnerBreaksDuringARunIsTheirs(t *testing.T) {
 	w.write("shape/more.go", "package shape\n\nvar more = missing\n")
 	w.until(following, "shape/more.go: undefined: missing | during the run, may be older")
 
-	// The caller breaks in a file neither the owner nor the run changed, once
-	// the owner's text is typed and saved.
 	w.owner.Call("documents.change", params{"folder": w.folder, "path": "shape/shape.go", "version": version, "origin": "window", "changes": []params{{"text": "package shape\n\nfunc Area(w int) int { return w * w }\n"}}}).AssertOK()
 	w.owner.Call("documents.save", params{"folder": w.folder, "path": "shape/shape.go"}).AssertOK()
 	following.Until(func(event *nytetest.JSON) bool {
@@ -248,7 +237,6 @@ func TestAFileWhoseServerFailedIsFollowedOnceOneIsReady(t *testing.T) {
 	if err := syscall.Mkfifo(ran, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Open for both, it waits for no writer, and what is written stays in it.
 	started, err := os.OpenFile(ran, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)

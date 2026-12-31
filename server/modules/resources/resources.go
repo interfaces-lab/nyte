@@ -31,8 +31,6 @@ type Resources struct {
 	// TrustChanged, where it is set, is told when the owner decided on a folder.
 	TrustChanged func()
 
-	// decided is what the owner decided, as the store has it. Git asks for it
-	// before each of its commands. deciding is held while it changes.
 	decided  atomic.Pointer[map[string]bool]
 	deciding sync.Mutex
 
@@ -283,9 +281,7 @@ func (r *Resources) DeniedBelow(ctx context.Context, folder string) (string, err
 	return trust.Below(ctx, *decided, folder)
 }
 
-// AgentTrust is what an agent with a trust of its own is told of a folder:
-// whether the owner trusts it and the whole of the repository it is in, and the
-// folders it has to take for untrusted. What can't be told is not trusted.
+// AgentTrust says what an agent with a trust of its own is told of a folder.
 func (r *Resources) AgentTrust(ctx context.Context, folder string) (trusted bool, distrust []string, err error) {
 	decided := r.decided.Load()
 	if folder == "" {

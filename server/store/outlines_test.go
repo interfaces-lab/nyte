@@ -41,7 +41,6 @@ func openOutlined(t *testing.T, chats ...id.Chat) *store.Store {
 	return s
 }
 
-// ranTurn adds a completed run of a message with the ID given and steps after it.
 func ranTurn(ctx context.Context, tx *store.Tx, chat id.Chat, message id.Entry, parent *id.Entry, steps int) (store.Run, []id.Entry, error) {
 	run := store.Run{ID: id.NewRun(), Chat: chat}
 	added := []id.Entry{message}
@@ -69,8 +68,6 @@ func sameOutline(a, b []store.Outlined) bool {
 	})
 }
 
-// checkOutline compares the outline found through memory with the one SQLite
-// reads, as one reader sees both.
 func checkOutline(ctx context.Context, from store.Reader, chat id.Chat, tip id.Entry, maxTurns int) error {
 	got, more, err := store.OutlineTail(ctx, from, chat, tip, maxTurns)
 	if err != nil {
@@ -123,7 +120,6 @@ func TestAHeldOutlineIsWhatSQLiteReadsWhateverWasWritten(t *testing.T) {
 						if err := store.TakeBack(ctx, tx, last, nil, nil); err != nil {
 							return err
 						}
-						// Its message is sent again, elsewhere, before the write is over.
 						message = lastAdded[0]
 						left := entries[:len(entries)-len(lastAdded)]
 						if parent = nil; len(left) > 0 {
@@ -146,7 +142,6 @@ func TestAHeldOutlineIsWhatSQLiteReadsWhateverWasWritten(t *testing.T) {
 				})
 				switch {
 				case errors.Is(err, aborted):
-					// The ID of a message that was never saved is free again.
 					if !slices.Contains(entries, message) {
 						reused = &message
 					}

@@ -23,7 +23,6 @@ type RunResult = Result<"tests.follow">;
 /** The tests `tests.list` says a file declares. */
 export interface TestFile {
   readonly tests: readonly TestsDeclares[];
-  /** Selects the file's tests, where its runner runs more than the file. */
   readonly run: string | undefined;
   readonly inside: string;
   readonly answer: CodeAnswer;
@@ -31,11 +30,9 @@ export interface TestFile {
 
 /** What the last run that asked for a test says of it. */
 export interface TestMark {
-  /** `unread` is a test that was asked for and that the run has no result for. */
   readonly state: TestsOutcome | "unread";
   readonly why?: string;
   readonly failures: readonly TestsFailure[];
-  /** Names the text of its file that ran. */
   readonly version: string | undefined;
 }
 
@@ -51,16 +48,12 @@ export interface AskedTests {
 export interface TestRun {
   readonly asked: AskedTests;
   readonly phase: "running" | "ended" | "stopped" | "failed";
-  /** The names of the listed tests it runs. */
   readonly names: ReadonlySet<string>;
-  /** The runner says how each test goes while it runs. */
   readonly each: boolean;
   readonly live: ReadonlyMap<string, TestsOutcome | "running">;
   readonly result?: RunResult;
   readonly error?: string;
-  /** The open files with unsaved text, which the run did not read. */
   readonly unsaved: readonly string[];
-  /** Names the text its file had when it began. */
   readonly version: string | undefined;
 }
 
@@ -75,7 +68,6 @@ interface DocumentText {
 }
 
 export interface OpenDocument {
-  /** Saves the text when some of it is unsaved. */
   readonly save: () => Promise<void>;
 }
 
@@ -83,15 +75,11 @@ export interface TestRunsState {
   readonly files: ReadonlyMap<string, TestFile>;
   readonly marks: ReadonlyMap<string, ReadonlyMap<string, TestMark>>;
   readonly documents: ReadonlyMap<string, DocumentText>;
-  /** The files with a result that aren't open, as the server last said they are. */
   readonly closed: ReadonlyMap<string, DocumentText>;
   readonly run?: TestRun;
   readonly coverage?: TestCoverage;
-  /** Where the failures are whose text was edited since they ran. Undefined for one that is gone. */
   readonly lines: ReadonlyMap<TestsFailure, number | undefined>;
-  /** The lines of each file that no test ran, as they are numbered now. */
   readonly missed: ReadonlyMap<string, readonly number[]>;
-  /** The failures the owner sent to the agent. */
   readonly sent: ReadonlySet<TestsFailure>;
 }
 
@@ -342,7 +330,6 @@ export class TestRuns {
 
   readonly commands = (): TestCommands => this.acts;
 
-  /** An older server has neither method, and the editor then has no controls for tests. */
   get supported(): boolean {
     return this.connection.supports("tests.list") && this.connection.supports("tests.follow");
   }
@@ -371,7 +358,6 @@ export class TestRuns {
     };
   }
 
-  /** Notes a document that is drawn of a file, which will tell of its edits. */
   drawn(path: string, view: object): () => void {
     this.views.set(path, [...(this.views.get(path) ?? []), view]);
 
@@ -383,7 +369,6 @@ export class TestRuns {
     };
   }
 
-  /** Moves what a run said of a file's lines with an edit. Each view sees every edit, and the first one's count. */
   edited(path: string, view: object, changes: readonly LineChange[]): void {
     if (this.views.get(path)?.[0] !== view) return;
     this.since?.set(path, [...(this.since.get(path) ?? []), changes]);
@@ -405,7 +390,6 @@ export class TestRuns {
     });
   }
 
-  /** Says that a failure names a place in a file, and not only the folder of its package. */
   opens(failure: TestsFailure): boolean {
     return (
       failure.line !== undefined ||
@@ -414,7 +398,6 @@ export class TestRuns {
     );
   }
 
-  /** Asks the server how the files that aren't open are: those with a result, and any unsaved. */
   async look(): Promise<readonly string[]> {
     if (!this.connection.supports("documents.states")) return [];
     const { run, coverage, marks } = this.state;
@@ -449,14 +432,12 @@ export class TestRuns {
     }
   }
 
-  /** Looks again when there is something a change on disk could put out of date. */
   changed(): void {
     const { run, coverage } = this.state;
 
     if ((run?.result?.failures.length ?? 0) > 0 || coverage !== undefined) void this.look();
   }
 
-  /** Saves the files among these that have unsaved text, for what reads the disk. */
   async save(paths: readonly string[]): Promise<void> {
     const shut = paths.some((path) => !this.open.has(path)) ? await this.look() : [];
 
@@ -474,24 +455,20 @@ export class TestRuns {
     );
   }
 
-  /** Takes what the server says of an open file's text. */
   text(path: string, text: DocumentText): void {
     this.publish({
       documents: new Map(this.state.documents).set(path, { dirty: text.dirty, disk: text.disk }),
     });
   }
 
-  /** Lists the tests of a file. Nothing runs. */
   async list(path: string): Promise<TestFile | undefined> {
     return this.ask(path).catch(() => undefined);
   }
 
-  /** Lists the tests of a file again when a later list took the place of the first, as after an edit. */
   async listNow(path: string): Promise<TestFile | undefined> {
     return (await this.ask(path)) ?? (await this.ask(path)) ?? this.state.files.get(path);
   }
 
-  /** Lists the tests of a file to run some of them. When they can't be listed, that is what the run came to. */
   async listToRun(asked: AskedTests): Promise<TestFile | undefined> {
     const away = this.connection.state.get().kind === "away";
 
@@ -544,7 +521,6 @@ export class TestRuns {
     }
   }
 
-  /** Lists the tests of an open file again after an edit, when its name says that it may have some. */
   relist(path: string): void {
     const file = this.state.files.get(path);
 
@@ -552,7 +528,6 @@ export class TestRuns {
     void this.list(path);
   }
 
-  /** Runs what is asked, in place of a run that is going. It saves the file first, since a runner reads the disk. */
   async start(asked: AskedTests): Promise<void> {
     this.stop();
     const controller = new AbortController();
@@ -616,7 +591,6 @@ export class TestRuns {
     return run === undefined ? Promise.resolve() : this.start(run.asked);
   }
 
-  /** Stops the run that is going. The tests that had ended keep how they ended. */
   stop(): void {
     if (this.going === undefined) return;
     this.going.abort();
@@ -644,12 +618,10 @@ export class TestRuns {
     this.publish({ coverage: undefined, missed: new Map() });
   }
 
-  /** Names the text of a failure's file that ran. */
   version(failure: TestsFailure): string | undefined {
     return this.runByFailure.get(failure)?.result?.versions?.[failure.path];
   }
 
-  /** The message that sends a failure to an agent. */
   message(failure: TestsFailure): string {
     const run = this.runByFailure.get(failure);
 

@@ -166,7 +166,6 @@ export class EditingAssists {
     }
   }
 
-  /** Pierre reports the caret an edit moved before the edit, so that caret waits for `edited`. */
   caretMoved(): void {
     const version = this.deps.editor()?.getEditState()?.document.version;
 

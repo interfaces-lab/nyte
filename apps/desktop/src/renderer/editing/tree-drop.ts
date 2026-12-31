@@ -16,10 +16,7 @@ export function droppedRows(event: FileTreeDropResult): readonly TreeMove[] {
     .filter((move) => move.to !== move.path);
 }
 
-/**
- * Holds a tree's path updates while a row is dragged: any add, remove, move or reset ends Pierre's
- * drag, so a file an agent writes mid-drag would drop the user's drag without a word.
- */
+/** Holds a tree's path updates while a row is dragged: any add, remove, move or reset ends Pierre's drag. */
 export interface DragHold {
   readonly held: boolean;
   /**

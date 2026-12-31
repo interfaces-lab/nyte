@@ -19,7 +19,6 @@ type checkedCommit struct {
 	State  string   `json:"state"`
 }
 
-// hooked is a repository with a commit, a change and a hook that notes it ran.
 func hooked(t *testing.T) (r *gittest.Repo, ran string) {
 	t.Helper()
 	r = gittest.New(t)
@@ -177,7 +176,6 @@ func TestACheckedCommitNamesADeniedSubmodule(t *testing.T) {
 	owner.Call("git.check_commit", params{"folder": r.Dir, "stage": []string{"."}}).AssertCode(api.CodeConflict)
 }
 
-// rewrites replaces a script in the repository's .git with one that notes it ran.
 func rewrites(script string) func(*testing.T, *gittest.Repo) {
 	return func(t *testing.T, r *gittest.Repo) {
 		t.Helper()
@@ -204,7 +202,6 @@ func TestTheStateHasTheModeOfWhatIsStaged(t *testing.T) {
 	owner.Call("git.commit", params{"folder": r.Dir, "message": "second", "expect": made}).AssertOK()
 }
 
-// The filter runs while git stages, after the state was compared.
 func TestACommitThatExpectsAStateSeesFilesThatChangeWhileItStages(t *testing.T) {
 	t.Parallel()
 	for name, does := range map[string]string{
@@ -283,7 +280,6 @@ func TestACommitThatExpectsAStateIsMadeOnlyOfIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r, ran := hooked(t)
-			// Only a filter tells that this file has no changes, and it is off until the folder is trusted.
 			hook(t, filepath.Join(r.Dir, ".git", "clean.sh"), "if [ -f .git/swap ] && [ -f .git/index.lock ]; then cp .git/swap .git/hooks/pre-commit; fi\nexec tr b a\n")
 			hook(t, filepath.Join(r.Dir, ".git", "lint.sh"), "exit 0\n")
 			r.Git("config", "filter.own.clean", "sh .git/clean.sh")

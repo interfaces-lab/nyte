@@ -13,8 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// ground is a folder with a repository, repo, and its worktree, wt, whose
-// folders each declare a command that leaves a file where it ran.
 type ground struct {
 	t     *testing.T
 	dir   string

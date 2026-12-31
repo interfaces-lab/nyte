@@ -92,7 +92,6 @@ export interface LoginAttemptView {
 type LoginOutcome =
   | {
       readonly kind: "connected";
-      /** What the sign-in said last, such as that a key was saved without being checked. */
       readonly note?: string;
     }
   | { readonly kind: "cancelled" };
@@ -285,7 +284,6 @@ export async function runLogin(
 
       updateView(loginKey, attemptId, (current) => reduceLoginStep(current, step, stepIndex));
 
-      // WARNING: a watch that reconnects sends every step again, and the page is still open.
       if (
         step.type === "open" &&
         step.url !== undefined &&

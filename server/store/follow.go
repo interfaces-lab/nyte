@@ -16,9 +16,7 @@ type Follower struct {
 	of      *followers
 }
 
-// Growth is what changed on the row of a chat whose agent only went on: when,
-// and that it is unread. Anything else that changed leaves it zero, and the row
-// has to be read.
+// Growth is what changed on the row of a chat whose agent only went on; zero when anything else changed.
 type Growth struct {
 	Sequence Sequence
 	At       time.Time

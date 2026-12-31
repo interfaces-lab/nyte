@@ -46,8 +46,6 @@ func (c *Code) implement(ctx context.Context, _ api.Owner, p implementParams) (c
 	if len(p.TypeArguments) > 0 {
 		d.lists["type_arguments"] = p.TypeArguments
 	}
-	// A provider may offer it as the fix for what it finds at a type that
-	// says it implements an interface and does not.
 	if row.Finding != "" {
 		found, none, err := q.findingsAt(server, t.file, t.at, row.Finding)
 		switch {

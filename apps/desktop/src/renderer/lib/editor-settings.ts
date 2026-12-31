@@ -126,7 +126,6 @@ export const editorSettings = {
   outline: editorSwitch("outline"),
   formatOnSave: editorSwitch("formatOnSave"),
   autoSave: editorSwitch("autoSave"),
-  /** How long a document goes unedited before auto save saves it, in milliseconds. */
   autoSaveDelay: editorSetting(
     "autoSaveDelay",
     2000,

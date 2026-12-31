@@ -5,7 +5,6 @@ import "components/wide-field.tsx" as wide
 import "components/window.elyx" as window
 import "tokens/sample.elyx" as sample
 
-// The usual state: a plan is there for the parameters as they stand.
 changeParameters = frame {
   doc: "Changing a function's parameters, previewed. Nothing is changed until Change 3 Files.",
   left: 0px,
@@ -198,7 +197,6 @@ changeParametersDark = frame : changeParameters {
   top: 0px
 }
 
-// An answer the change needs was not given.
 moveFileMissing = frame {
   doc: "Moving a declaration, with no file given. A type takes its methods along.",
   left: 0px,

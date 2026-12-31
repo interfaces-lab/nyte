@@ -43,7 +43,6 @@ func (s *sideScene) writes(write func(context.Context, *store.Tx) error) {
 	}
 }
 
-// turn adds a completed run of messages after parent.
 func (s *sideScene) turn(parent *id.Entry, messages ...Message) (store.Run, []id.Entry) {
 	s.Helper()
 	run := store.Run{ID: id.NewRun(), Chat: s.chat}
@@ -73,7 +72,6 @@ func (s *sideScene) section(ctx context.Context, tip id.Entry) string {
 	return section.Text
 }
 
-// whole is what a side chat is told, found by reading every message to tip.
 func (s *sideScene) whole(tip id.Entry) string {
 	s.Helper()
 	path, err := store.Path[Message](s.Context(), s.store, s.chat, tip)
@@ -94,11 +92,8 @@ func (s *sideScene) same(what string, tip id.Entry) {
 	}
 }
 
-// both compares what is told with the chat's outline read from SQLite, then
-// with it held in memory.
 func (s *sideScene) both(what string, tips ...id.Entry) {
 	s.Helper()
-	// Taking a run back drops the outline held.
 	run, _ := s.turn(nil, says(RoleUser, "never mind"))
 	s.takesBack(run, nil)
 	for _, tip := range tips {
@@ -143,8 +138,6 @@ func TestASideChatIsToldWhatReadingTheWholeChatFinds(t *testing.T) {
 
 			s := besideChat(t)
 			random := rand.New(rand.NewPCG(seed, 1))
-			// The longest text, so that some seeds spend the budget in a few
-			// lines and others never do.
 			longest := []int{8, 400, 4000, sideBudget + 100}[seed%4]
 			text := func() string {
 				return strings.Repeat([]string{"a", "é", "世", "🙂"}[random.IntN(4)], random.IntN(longest)/4)
@@ -255,7 +248,6 @@ func TestASideChatIsToldALineThatJustFitsBeforeTheNewestTurns(t *testing.T) {
 
 	s := besideChat(t)
 	_, added := s.turn(nil, says(RoleUser, "fits"))
-	// The turns read first leave room for the line before them and no more.
 	left := sideBudget - len("User: fits") - 2 - pageTurns*len("User: ") - (pageTurns-1)*2
 	for turn := range pageTurns {
 		text := ""

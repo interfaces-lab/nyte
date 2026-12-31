@@ -14,8 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
-// goods is a Go module with something for gopls to extract, inline, move,
-// fill in and change the parameters of, used from a second package.
 var goods = map[string]string{
 	"go.mod": "module example.com/goods\n\ngo 1.24\n",
 	"price.go": `package goods
@@ -94,21 +92,16 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 	home := serve(t)
 	in := func(repo string) string { return filepath.Join(repo, "cmd") }
 
-	// What can't be done changes nothing, and its one last line says what
-	// would change that.
 	for _, tc := range []struct {
 		args []string
 		want string
 	}{
-		// Statements in a method are a function or a method: both are rows, and neither is taken.
 		{[]string{"code", "extract", "../shapes.go:10-11"}, `^refactor\.extract\.function: Extract function\nrefactor\.extract\.method: Extract method\nunavailable: gopls offers 2 actions that match at shapes\.go:10:1-11:10; --kind <KIND> takes one of the rows above; nothing changed\n$`},
 		{[]string{"code", "move", "../shapes.go:Describe"}, `^unavailable: gopls needs --to <FILE>; nothing changed\n$`},
 		{[]string{"code", "move", "../shapes.go:Describe", "--to", "../notes.txt"}, `^unavailable: gopls refuses --to: [^\n]+; nothing changed\n$`},
 		{[]string{"code", "act", "../shapes.go:21:9", "--kind", "refactor"}, `^refactor\.move\.moveDeclaration: Move declaration NewConfig; needs --input to=<FILE>\nrefactor\.rewrite\.fillStruct: Fill Config\nunavailable: gopls offers 2 actions that match at shapes\.go:21:9; --kind <KIND> takes one of the rows above; nothing changed\n$`},
-		// gopls adds no parameter, and inlines no call at a declaration: its words, or the engine's, are the line.
 		{[]string{"code", "signature", "../price.go:Total", "--add", "v bool"}, `^unavailable: gopls: [^\n]+; nothing changed\n$`},
 		{[]string{"code", "inline", "../price.go:Total"}, `^unavailable: gopls offers no action of kind [^\n]+ at price\.go:8:6; nothing changed\n$`},
-		// A range that cuts a statement.
 		{[]string{"code", "extract", "../price.go:13:3-15:3", "--to", "function"}, `^unavailable: gopls: [^\n]+; nothing changed\n$`},
 	} {
 		if stdout, stderr, code := runIn(t, in(planned), home, tc.args...); !regexp.MustCompile(tc.want).MatchString(stdout) || stderr != "" || code != 5 {
@@ -124,8 +117,6 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 		t.Errorf("nyte code actions = exit %d, stderr %q, stdout\n%s\nwant exit 0 and a match of\n%s", code, stderr, stdout, want)
 	}
 
-	// A plan is a diff git applies, and the same edit made gives the same
-	// tree. Whole lines and the two places that hold them are one range.
 	extract := []string{"code", "extract", "../price.go:13-15", "--to", "function", "--name", "clamp"}
 	stdout, stderr, code := runIn(t, in(planned), home, append(extract, "--plan")...)
 	if last := regexp.MustCompile(`\ncomplete: 2 edits in 1 file planned as [0-9a-f]{16}; nothing changed; git -C \.\. apply takes the diff\n$`); code != 0 || stderr != "" || !strings.HasPrefix(stdout, "diff --git a/price.go b/price.go\n") || !strings.Contains(stdout, "\n+func clamp(total int) int {\n") || !last.MatchString(stdout) {
@@ -144,7 +135,6 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 		t.Fatalf("the plan git applied gives %q and the extract %q, want the same, with the call of clamp", a, b)
 	}
 
-	// How many edits a file takes is the language server's to say.
 	leaves := `; gopls moves a declaration without its doc comment, which stays in the file it leaves\n$`
 	for _, tc := range []struct {
 		args []string
@@ -154,7 +144,6 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 		{[]string{"code", "signature", "../price.go:Total", "--remove", "label"}, `^app/main\.go: 1 edit\n\.\./price\.go: \d edits?\ncomplete: \d edits in 2 files made\n$`},
 		{[]string{"code", "signature", "../price.go:Total", "--order", "2,1"}, `^app/main\.go: \d edits?\n\.\./price\.go: \d edits?\ncomplete: \d edits in 2 files made\n$`},
 		{[]string{"code", "act", "../shapes.go:21:9", "--kind", "refactor.rewrite.fillStruct"}, `^\.\./shapes\.go: 1 edit\ncomplete: 1 edit in 1 file made\n$`},
-		// A file an action asks for is a path from the working directory, as --to is.
 		{[]string{"code", "act", "../shapes.go:20:6", "--kind", "refactor.move", "--input", "to=../config.go"}, `^\.\./config\.go: created\n\.\./shapes\.go: \d edits?\ncomplete: \d edits in 2 files made` + leaves},
 		{[]string{"code", "move", "../shapes.go:Describe", "--to", "../describe.go"}, `^\.\./describe\.go: created\n\.\./shapes\.go: \d edits?\ncomplete: \d edits in 2 files made` + leaves},
 		{[]string{"code", "move", "../shapes.go:Rect", "--to", "../describe.go"}, `^\.\./describe\.go: \d edits?\n\.\./shapes\.go: \d edits?\ncomplete: \d edits in 2 files made` + leaves},
@@ -176,8 +165,6 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 		}
 	}
 
-	// An action that answers with something that is not an edit prints it.
-	// This one could run the folder's code, so the owner trusts the folder first.
 	trusted, err := json.Marshal(map[string]any{"folder": planned, "trusted": true})
 	if err != nil {
 		t.Fatal(err)
@@ -191,8 +178,6 @@ func TestGoplsRefactorsFromASubdirectoryAsPlannedOrSaysWhyNot(t *testing.T) {
 	}
 }
 
-// wares is a folder in the language lsptest's server speaks, with something
-// for it to extract, inline and move.
 var wares = map[string]string{
 	"go.mod":       "module example.com/fake\n",
 	"lib/price.go": "def total\nuse total\nuse total\ncall total\ncall stubborn\ndef stubborn\ndef disabled\nclass Rect\n",
@@ -200,9 +185,6 @@ var wares = map[string]string{
 	"app/main.go":  "import ../lib/price.go\ncall total\n",
 }
 
-// The refactorings run end to end without gopls too: against lsptest's
-// server, started as gopls, which hands an edit over in each of the ways
-// gopls does.
 func TestRefactoringsAreMadeFromASubdirectoryAsPlannedOrSayWhyNot(t *testing.T) {
 	t.Parallel()
 
@@ -214,8 +196,6 @@ func TestRefactoringsAreMadeFromASubdirectoryAsPlannedOrSayWhyNot(t *testing.T) 
 	home := serveTrusting(t)
 	in := func(repo string) string { return filepath.Join(repo, "app") }
 
-	// What can't be done changes nothing, and its one last line says what
-	// would change that.
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -241,8 +221,6 @@ func TestRefactoringsAreMadeFromASubdirectoryAsPlannedOrSayWhyNot(t *testing.T) 
 		t.Errorf("nyte code actions = exit %d, stderr %q, stdout\n%s\nwant exit 0 and\n%s", code, stderr, stdout, want)
 	}
 
-	// A plan is a diff git applies, and the same edit made gives the same
-	// tree.
 	extract := []string{"code", "extract", "../lib/price.go:2:1-4:1", "--to", "function", "--name", "sum"}
 	stdout, stderr, code := runIn(t, in(planned), home, append(extract, "--plan")...)
 	if last := regexp.MustCompile(`\ncomplete: 2 edits in 1 file planned as [0-9a-f]{16}; nothing changed; git -C \.\. apply takes the diff\n$`); code != 0 || stderr != "" || !strings.HasPrefix(stdout, "diff --git a/lib/price.go b/lib/price.go\n") || !strings.Contains(stdout, "\n-use total\n-use total\n+call sum\n") || !last.MatchString(stdout) {
@@ -260,9 +238,6 @@ func TestRefactoringsAreMadeFromASubdirectoryAsPlannedOrSayWhyNot(t *testing.T) 
 		t.Fatalf("the plan git applied gives %q and the extract %q, want the same, with sum declared at the end", a, b)
 	}
 
-	// An edit the provider resolves, one its command sends while it runs,
-	// and a file an action asks for, which is a path from the working
-	// directory as --to is.
 	leaves := "; gopls moves a declaration without its doc comment, which stays in the file it leaves\n"
 	for _, tc := range []struct {
 		args []string

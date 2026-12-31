@@ -94,7 +94,6 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](waited); ok && exit.ExitCode() > 1 && !passedOver(exit, &stderr) && !result.Truncated && ctx.Err() == nil {
 		said := strings.TrimSpace(stderr.String())
-		// rg begins so, and git grep names the option the pattern came in.
 		if p.Regex && (strings.HasPrefix(said, "rg: regex parse error") || strings.HasPrefix(said, "fatal: -e option")) {
 			said = "Invalid pattern"
 		}
@@ -103,8 +102,6 @@ func (w *Workspace) search(ctx context.Context, _ api.Owner, p searchParams, emi
 	return result, nil
 }
 
-// command is the search as ripgrep runs it, or as git grep does on a machine
-// without ripgrep. rg and git say how each writes what it finds.
 func (p searchParams) command(ctx context.Context, rg, git []string) (cmd *exec.Cmd, ripgrep bool, err error) {
 	var args, flags []string
 	if !p.Regex {
@@ -165,15 +162,11 @@ func (p searchParams) command(ctx context.Context, rg, git []string) (cmd *exec.
 	}
 	cmd = exec.CommandContext(ctx, tool, args...) //nolint:gosec // G204: the query goes in as one argument that can't be read as an option.
 	cmd.Dir = string(p.Folder)
-	// git reads text as bytes outside a UTF-8 locale, and a server the app
-	// started from the Dock may have none.
+	// git reads text as bytes outside a UTF-8 locale.
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C.UTF-8")
 	return cmd, false, nil
 }
 
-// passedOver says that rg exited as it did only because it couldn't read a
-// file or a folder, which it goes on without: --no-messages leaves nothing
-// but a bad pattern or glob for it to write.
 func passedOver(exit *exec.ExitError, stderr *bytes.Buffer) bool {
 	return exit.ExitCode() == 2 && stderr.Len() == 0
 }
@@ -185,9 +178,7 @@ type Mention struct {
 	WholeWord     bool
 }
 
-// Mentioning lists the files under folder whose text has m in it, among the
-// files files.search reads, sorted by path. It reads the files on disk, so
-// text that is only in a document isn't found, nor is a file that can't be read.
+// Mentioning lists the files under folder whose text has m in it, sorted by path.
 func Mentioning(ctx context.Context, folder string, m Mention) ([]string, error) {
 	p := searchParams{Folder: abs.Path(folder), Query: m.Text, CaseSensitive: m.CaseSensitive, WholeWord: m.WholeWord}
 	cmd, _, err := p.command(ctx, []string{"--files-with-matches", "--null"}, []string{"-z", "--files-with-matches"})
@@ -255,7 +246,6 @@ scan:
 	return result, nil
 }
 
-// parseRG reads a line of rg --json: every match ripgrep found in a line.
 func parseRG(line string) (string, []Match) {
 	var m struct {
 		Type string
@@ -279,11 +269,6 @@ func parseRG(line string) (string, []Match) {
 	return m.Data.Path.Text, matches
 }
 
-// parseGitGrep reads a line of git grep -z --line-number --column, which
-// gives the column of a line's first match and not its length. For a query
-// taken as written, the length is the query's, and the line's other matches
-// are found here, with --word-regexp's rule that a word is ASCII letters,
-// digits and underscores. A regex is left at its first match, with no length.
 func (p searchParams) parseGitGrep() searchLineParser {
 	queryLen := 0
 	var others *regexp.Regexp
@@ -320,8 +305,6 @@ func (p searchParams) parseGitGrep() searchLineParser {
 	}
 }
 
-// wordByte says b is a letter, digit or underscore in ASCII, as git grep
-// --word-regexp reads a word.
 func wordByte(b byte) bool {
 	return b == '_' || '0' <= b && b <= '9' || 'a' <= b|0x20 && b|0x20 <= 'z'
 }

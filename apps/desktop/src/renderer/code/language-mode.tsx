@@ -20,7 +20,6 @@ export function LanguageMode({
   readonly path: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  /** What takes the keyboard focus when the picker closes, as `finalFocus`. */
   readonly returnFocus: () => HTMLElement | boolean;
 }): ReactElement {
   const [query, setQuery] = useState("");

@@ -94,9 +94,9 @@ type draft struct {
 type draftItem struct {
 	id           string
 	kind         LiveKind
-	text         *strings.Builder // whose String shares what was written, so each view of it is free
-	fenced       bool             // whether text holds a code fence
-	from, size   int              // where the last liveLimit of text start, and their size in JSON
+	text         *strings.Builder
+	fenced       bool
+	from, size   int
 	dropped      int
 	start, until time.Time
 	name         string
@@ -294,8 +294,6 @@ func (d *draft) read() shown {
 	return read
 }
 
-// snapshotLive is what the run shows and hasn't saved, with the text of each
-// item cut to its end once they take more than liveLimit together.
 func (c *Chats) snapshotLive(run store.Run, head *id.Entry, detail stepDetail) *Live {
 	live := &Live{Run: run.ID}
 	if run.Compact != nil && *head != run.Compact.ID {

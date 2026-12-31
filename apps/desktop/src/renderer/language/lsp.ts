@@ -31,7 +31,6 @@ interface DiagnosticSummary {
 /** The runs that were going when a problem appeared, and still are. */
 export interface DuringRun {
   readonly chats: readonly { readonly title: string; readonly waiting: boolean }[];
-  /** Its file was not checked before the run, so the problem may have been there. */
   readonly older: boolean;
 }
 
@@ -44,13 +43,11 @@ export interface DiagnosticItem {
   readonly source: string | null;
   readonly code: string | null;
   readonly range: LspRange;
-  /** As its server sent it, which is how the server takes it back. */
   readonly raw: Record<string, unknown>;
   readonly during?: DuringRun;
 }
 
 export interface DefinitionTarget {
-  /** Relative to the folder, or absolute outside it. */
   readonly path: string;
   readonly line: number;
   readonly column: number;
@@ -118,9 +115,7 @@ interface PrepareRenameResult {
 export interface LspFileRequest {
   readonly connection: Connection;
   readonly folder: string;
-  /** Relative to the folder, or absolute outside it. */
   readonly path: string;
-  /** For a path outside the folder, the file in it whose language server answers. */
   readonly through?: string | undefined;
   readonly signal?: AbortSignal;
   readonly flushed?: () => Promise<void>;
@@ -653,13 +648,7 @@ export function workspaceEditChanges(edit: WorkspaceEdit | null): boolean {
 
 const GOPLS_COMMANDS_THAT_ASK = new Set(["gopls.implement_interface", "gopls.move_declaration"]);
 
-/**
- * The actions the editor can run. One a server lists as disabled is not among them: TypeScript
- * lists every refactor it knows wherever it is asked, most of them disabled. gopls answers `command/resolve` for the commands above with
- * `formFields`, questions the editor has no form for, so they are left out. Asking it about each
- * action would cost a request for each. Another command that asks is listed, and running it shows
- * gopls's error.
- */
+/** The actions the editor can run, which leave out the ones a server lists as disabled. */
 export function parseCodeActions(raw: unknown): readonly CodeActionItem[] {
   if (!Array.isArray(raw)) return [];
   const actions: CodeActionItem[] = [];

@@ -151,8 +151,6 @@ func serve(t *testing.T, env ...string) string {
 	}
 }
 
-// serveTrusting is serve for an owner who trusts the test's temporary folders,
-// whose own language servers are then started.
 func serveTrusting(t *testing.T, env ...string) string {
 	t.Helper()
 

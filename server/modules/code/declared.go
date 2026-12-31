@@ -35,24 +35,17 @@ const declaredChecks = " A folder may declare checkers of its own in .nyte/code.
 
 var errCheckerTimedOut = errors.New("the checker timed out")
 
-// CheckerRow is a row of data that says how one checker a folder declares is
-// started and read. The engine has no code for any one of them. A command is
-// run for the paths asked, and what it writes is read by the reader for its
-// format. A language server is asked what it finds in each file, as the
-// servers of the table are.
+// CheckerRow is data that says how one checker a folder declares is started and read.
 type CheckerRow struct {
 	Name  string   `json:"name" jsonschema:"how answers name the checker; not the name of a built-in language server"`
 	Files []string `json:"files" jsonschema:"the files it covers, as globs over paths relative to the folder, with slashes: * and ? within a name, ** across folders, {a,b} for either. A glob without a slash is of a file's name, in any folder"`
 
-	// A command runs in the folder, or in each folder that holds the marker
-	// and has a file asked about under it.
+	// A command runs in the folder, or in each folder that holds the marker and has a file asked about under it.
 	Marker string `json:"marker,omitzero" jsonschema:"a file whose folder the command runs in, such as go.mod: the nearest one at or above each file it covers, and a file with none above it is not covered. It runs in the folder when absent"`
 	Needs  string `json:"needs,omitzero" jsonschema:"the program the command starts, looked for on the PATH the command gets"`
 	Bin    string `json:"bin,omitzero" jsonschema:"a folder of programs, such as node_modules/.bin, put on the PATH from where the command runs and from each folder above it"`
 
-	// Command is run by /bin/sh. {paths} stands for what was asked, written
-	// as the fields below say, and a word left empty is dropped. {tmp} is a
-	// folder made for the run and removed after it.
+	// Command is run by /bin/sh with {paths} and {tmp} filled in.
 	Command string `json:"command,omitzero" jsonschema:"shell text with the placeholders {paths} and {tmp}. Give this or server"`
 	All     string `json:"all,omitzero" jsonschema:"what {paths} is for all of where the command runs"`
 	Folder  string `json:"folder,omitzero" jsonschema:"what {paths} is for a folder asked about, with {path} relative to where the command runs; everything is checked when absent"`
@@ -69,16 +62,13 @@ type CheckerRow struct {
 	Server *language.Diagnoser `json:"server,omitzero" jsonschema:"a language server that is asked what it finds in each file, in place of a command, so that text an editor has not saved is checked"`
 }
 
-// Exits is what a command's exit code says of its run. Any other code is a
-// run that failed.
+// Exits is what a command's exit code says of its run; any other code is a failed run.
 type Exits struct {
 	Clean    []int `json:"clean" jsonschema:"the codes of a run that reached its end and found nothing its exit code tells of"`
 	Findings []int `json:"findings" jsonschema:"the codes of a run that reached its end and found something"`
 }
 
-// Commands is what a command a folder declares as a checker is started
-// with: the ledger of the server's process trees, and the environment a
-// chat's shell command gets.
+// Commands is what a declared checker's command is started with: the ledger of the server's process trees, so that it ends with the server, and the environment a chat's shell command gets.
 type Commands struct {
 	Trees *tree.Ledger
 	Env   agentenv.Env
@@ -88,17 +78,13 @@ type Commands struct {
 type Declared struct {
 	// Checkers are its own checkers.
 	Checkers []CheckerRow
-	// Providers names the language servers of the table it declares how to
-	// start.
+	// Providers names the language servers of the table it declares how to start.
 	Providers []string
-	// Unused is why none of it is used, as a clause: the folder is not
-	// trusted, or its file can't be read. It is empty when it is used.
+	// Unused is why none of it is used, as a clause; it is empty when it is used.
 	Unused string
-	// Trusts says whether a folder below is trusted too. A checker isn't run
-	// in one that isn't, nor with its programs.
+	// Trusts says whether a folder below is trusted too.
 	Trusts func(dir string) bool
-	// Whole says whether everything below a trusted folder is trusted too. A
-	// checker that takes no single file is not run where it isn't.
+	// Whole says whether everything below a trusted folder is trusted too.
 	Whole func(dir string) bool
 }
 
@@ -150,8 +136,6 @@ func (r *CheckerRow) Valid() error {
 	return nil
 }
 
-// globs compiles the globs of a row into what says whether a path, relative
-// to the folder and with slashes, is covered.
 func globs(patterns []string) (func(rel string) bool, error) {
 	var names, paths []*regexp.Regexp
 	for _, glob := range patterns {
@@ -225,7 +209,6 @@ func (q *query) noteDeclarationUnused(provider string) error {
 
 func (q *query) noteUnreadableDeclared(declared Declared) {
 	if declared.Unused != "" && len(declared.Providers) == 0 && len(declared.Checkers) == 0 {
-		// A file that can't be read declares nothing that is known.
 		q.unused = declaredIn + " not used: " + declared.Unused
 	}
 }
@@ -291,7 +274,6 @@ func (k *checking) covering(files []string) []Declares {
 	return rows
 }
 
-// single says the checker can be given single files, and then checks no other.
 func (r *CheckerRow) single() bool {
 	return r.File != "" && strings.Contains(r.Command, "{paths}")
 }
@@ -300,14 +282,12 @@ type part struct {
 	row   *CheckerRow
 	dir   string
 	files []string
-	// each says a folder below dir isn't trusted, so the command is given
-	// each file by itself.
-	each bool
+	each  bool
 }
 
 type partResult struct {
 	found   []finding
-	counts  []string
+	columns []columnUnit
 	failure string
 }
 
@@ -368,14 +348,14 @@ func (k *checking) run(files, asked []string) (checkersRan, error) {
 		for _, file := range p.files {
 			ran.covered[file] = true
 		}
-		for j, counts := range res.counts {
+		for j, columns := range res.columns {
 			f := &res.found[j]
-			if counts == "" || counts == "utf16" || f.at.Line < 0 {
+			if columns == "" || columns == utf16Units || f.at.Line < 0 {
 				continue
 			}
 			lines := q.disk(f.file)
 			if f.at.Line < len(lines) {
-				f.at.Character = utf16Column(lines[f.at.Line], f.at.Character, counts)
+				f.at.Character = utf16Column(lines[f.at.Line], f.at.Character, columns)
 			}
 		}
 		ran.findings = append(ran.findings, res.found...)
@@ -386,7 +366,6 @@ func (k *checking) run(files, asked []string) (checkersRan, error) {
 func (k *checking) recordUnused(files []string) {
 	q := k.q
 	if len(k.rows) == 0 && len(k.declared.Providers) == 0 {
-		// A file that can't be read declares nothing that is known, and is said once.
 		q.gap(declaredIn, "not used: "+k.declared.Unused)
 		q.unused = ""
 		return
@@ -414,7 +393,6 @@ func (k *checking) parts(files []string) (parts []*part, stale map[string][]stri
 	stale = map[string][]string{}
 	for i, row := range k.rows {
 		within, denied, trusted := map[string]*part{}, map[string][]string{}, map[string]bool{k.q.folder: true}
-		// What checks a file may load the config beside it.
 		trusts := func(dir string) bool {
 			yes, known := trusted[dir]
 			if !known {
@@ -430,7 +408,6 @@ func (k *checking) parts(files []string) (parts []*part, stale map[string][]stri
 			case dir == "":
 				continue
 			case row.Server == nil && slices.Contains(unsaved, file):
-				// A command sees the disk only.
 				unread = append(unread, file)
 				continue
 			case !trusts(dir):
@@ -518,20 +495,18 @@ func (p *part) pathsArg(paths []askedPath) string {
 	return strings.Join(written, " ")
 }
 
-// Answer columns count UTF-16 units, as LSP does; a checker that counts code points or bytes is converted.
-func utf16Column(line string, column int, counts string) int {
-	switch counts {
-	case "points":
+func utf16Column(line string, column int, unit columnUnit) int {
+	switch unit {
+	case codePoints:
 		before := []rune(line)
 		return len(utf16.Encode(before[:min(column, len(before))]))
-	case "bytes":
+	case utf8Bytes:
 		return len(utf16.Encode([]rune(line[:min(column, len(line))])))
 	}
 	return column
 }
 
 func (k *checking) commandPATH(row *CheckerRow, dir string) string {
-	// The row's programs come first, from the command directory upward.
 	var own []string
 	for at := dir; row.Bin != ""; at = filepath.Dir(at) {
 		if at == k.q.folder || k.declared.Trusts(at) {
@@ -541,7 +516,7 @@ func (k *checking) commandPATH(row *CheckerRow, dir string) string {
 			break
 		}
 	}
-	return strings.Join(append(own, k.q.code.env.Path()), string(os.PathListSeparator))
+	return strings.Join(append(own, k.q.code.checkers.Env.Path()), string(os.PathListSeparator))
 }
 
 func (r *CheckerRow) exits() Exits {
@@ -553,7 +528,7 @@ func (r *CheckerRow) exits() Exits {
 
 func (k *checking) command(p *part, paths string) (partResult, error) {
 	q, row := k.q, p.row
-	env := q.code.env.Vars(nil)
+	env := q.code.checkers.Env.Vars(nil)
 	programs := k.commandPATH(row, p.dir)
 	if row.Needs != "" && !slices.ContainsFunc(filepath.SplitList(programs), func(dir string) bool {
 		info, err := os.Stat(filepath.Join(dir, row.Needs))
@@ -568,8 +543,6 @@ func (k *checking) command(p *part, paths string) (partResult, error) {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 
-	// What the command prints is kept in a file, apart from what it prints
-	// to stderr unless both are read as lines.
 	printed := filepath.Join(tmp, "printed")
 	keep := "exec >" + text.ShellQuote(printed)
 	if row.Reader == "" || row.Reader == "lines" {
@@ -577,8 +550,6 @@ func (k *checking) command(p *part, paths string) (partResult, error) {
 	}
 	var command []string
 	for word := range strings.SplitSeq(row.Command, " ") {
-		// Only a word that its placeholder leaves empty is dropped: the
-		// spaces the row writes stay, since they may be in quotes.
 		filled := strings.NewReplacer("{paths}", paths, "{tmp}", text.ShellQuote(tmp)).Replace(word)
 		if filled != "" || word == "" {
 			command = append(command, filled)
@@ -607,7 +578,7 @@ func (k *checking) command(p *part, paths string) (partResult, error) {
 	}()
 	exit, err := supervisor.Run(ctx, supervisor.Command{
 		Path: "/bin/sh", Args: []string{"-c", keep + "\n" + strings.Join(command, " ")},
-		Dir: p.dir, Env: append(slices.Clip(env), "PATH="+programs), Ledger: q.code.trees,
+		Dir: p.dir, Env: append(slices.Clip(env), "PATH="+programs), Ledger: q.code.checkers.Trees,
 	})
 	switch {
 	case err != nil:
@@ -648,15 +619,12 @@ func (k *checking) command(p *part, paths string) (partResult, error) {
 
 	fallback := max(slices.Index(severities, row.Severity), 0)
 	if row.Reader == "" {
-		// What the command printed is not in the finding: it is the tool's
-		// to word, and may differ from one run to the next.
 		if slices.Contains(exits.Findings, exit.Code) {
 			return partResult{found: []finding{{file: p.dir, at: position{Line: -1, Character: -1}, severity: fallback, message: fmt.Sprintf("%s exited %d", row.Name, exit.Code), by: []string{row.Name}}}}, nil
 		}
 		return partResult{}, nil
 	}
 
-	// A report that is as it was before the command ran is an earlier run's.
 	if now, err := os.Stat(from); err == nil && left != nil && os.SameFile(left, now) && now.ModTime().Equal(left.ModTime()) && now.Size() == left.Size() {
 		return partResult{failure: fmt.Sprintf("wrote no report; it exited %d", exit.Code)}, nil
 	}
@@ -701,7 +669,7 @@ func (q *query) readCheckerFindings(p *part, from string, exitCode int, ending f
 	var res partResult
 	for _, s := range read.findings {
 		f := finding{file: p.dir, at: position{Line: -1, Character: -1}, severity: s.severity, code: s.code, source: s.source, message: cmp.Or(s.message, row.Name+" flags it"), by: []string{row.Name}}
-		if f.severity < 0 {
+		if f.severity == noSeverity {
 			f.severity = fallback
 		}
 		if s.path != "" {
@@ -709,7 +677,6 @@ func (q *query) readCheckerFindings(p *part, from string, exitCode int, ending f
 			if !filepath.IsAbs(f.file) {
 				f.file = filepath.Join(p.dir, f.file)
 			}
-			// A checker may name a file by where the folder's links lead.
 			for _, root := range q.roots[1:] {
 				if rel, err := filepath.Rel(root, f.file); err == nil && filepath.IsLocal(rel) {
 					f.file = filepath.Join(q.folder, rel)
@@ -722,7 +689,7 @@ func (q *query) readCheckerFindings(p *part, from string, exitCode int, ending f
 				f.at = position{Line: s.line - 1, Character: max(s.column, 1) - 1}
 			}
 		}
-		res.found, res.counts = append(res.found, f), append(res.counts, cmp.Or(row.Columns, s.counts))
+		res.found, res.columns = append(res.found, f), append(res.columns, cmp.Or(columnUnit(row.Columns), s.columns))
 	}
 	return res
 }

@@ -38,11 +38,6 @@ export interface Renderers {
 
 export interface LocalProxySettings {
   readonly renderers: Renderers;
-  /**
-   * Where the proxy keeps its port. The page's origin is the proxy's, and Chromium keys
-   * localStorage by origin, so the drafts and settings a window keeps there come back only
-   * when the next launch listens on the same port.
-   */
   readonly portFile?: string;
   readonly pageWaitMs?: number;
   readonly serverWaitMs?: number;

@@ -16,10 +16,7 @@ function WarmFeeds({ connection }: { readonly connection: Connection }): null {
   return null;
 }
 
-/**
- * Main keeps the window loaded and hidden between opens. Closing it takes the page down, so what
- * was typed or paired goes with it, and each open draws a new page before main shows the window.
- */
+/** Draws the Settings window's page anew on each open. */
 export function runSettings(
   root: Pick<Root, "render">,
   connection: Connection,

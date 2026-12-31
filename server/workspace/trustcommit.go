@@ -34,8 +34,6 @@ type (
 	untrustedKey struct{}
 )
 
-// asUntrusted has git run as in a folder that isn't trusted, which it may be.
-// What it says is then the same before and after the folder is trusted.
 func asUntrusted(ctx context.Context) context.Context {
 	return context.WithValue(ctx, untrustedKey{}, true)
 }
@@ -61,7 +59,6 @@ func (w *Workspace) checkCommit(ctx context.Context, _ api.Owner, p checkCommitP
 			return checked, err
 		}
 		if own, err := GitOf(ctx, r.root); err != nil || own.Dir != r.gitDir {
-			// Trusting the folder wouldn't trust this repository.
 			return checked, err
 		}
 		checked.Folder, checked.Commit = r.root, append(checked.Commit, g.from.commits(p.Stage)...)
@@ -87,7 +84,6 @@ func (w *Workspace) checkCommit(ctx context.Context, _ api.Owner, p checkCommitP
 	})
 }
 
-// hooks are the hooks of commands that are off, as withheld names them.
 func (s *settings) hooks(commands ...string) []string {
 	names := slices.Clone(s.named)
 	for _, file := range s.files {
@@ -101,9 +97,6 @@ func (s *settings) hooks(commands ...string) []string {
 	return names
 }
 
-// commits is all that is off of what a commit would use, and with it staging.
-// Without files to stage only a hook has the commit wait for trust, but the
-// filters run as soon as there is trust.
 func (s *settings) commits(stage []string) []string {
 	hooks := s.hooks("commit")
 	if len(stage) > 0 {
@@ -124,9 +117,6 @@ func (s *settings) commits(stage []string) []string {
 	return off
 }
 
-// commitState is what a commit would be made of: the branch and its commit, the
-// files that go into it as they are, those staged beside them, and what of the
-// repository's own would run.
 type commitState struct {
 	branch, head, staged, names, runs string
 	files                             []File
@@ -147,7 +137,6 @@ func (r *repository) commitState(ctx context.Context, stage []string) (commitSta
 	if err != nil {
 		return commitState{}, err
 	}
-	// Staging a file can pair it with another as a rename.
 	out, err := r.git(ctx, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all", "--no-renames")
 	if err != nil {
 		return commitState{}, said("status", err)
@@ -163,7 +152,6 @@ func (r *repository) commitState(ctx context.Context, stage []string) (commitSta
 			if strings.HasSuffix(file.Path, "/") {
 				return commitState{}, uncovered("the repository in " + file.Path)
 			}
-			// Git's status leaves it out for a file with no change since it was staged.
 			file.stamp.changed = changedAt(joinRoot(r.root, file.Path))
 			state.files = append(state.files, file)
 		} else if file.Index != "" {
@@ -176,8 +164,6 @@ func (r *repository) commitState(ctx context.Context, stage []string) (commitSta
 	return state, err
 }
 
-// alone refuses a repository with another in it that is checked out. In a folder
-// that is trusted git runs itself in there, by that one's config.
 func (r *repository) alone(ctx context.Context) error {
 	out, err := r.git(ctx, "ls-files", "--stage", "-z")
 	if err != nil {
@@ -193,8 +179,6 @@ func (r *repository) alone(ctx context.Context) error {
 	return nil
 }
 
-// still refuses a commit that wouldn't be what it was when s was read. It is
-// asked again once the files are staged, right before git commits.
 func (r *repository) still(ctx context.Context, s commitState, stage []string) error {
 	now, err := r.commitState(ctx, stage)
 	if err != nil {
@@ -232,7 +216,6 @@ func covered(stage []string, file File) bool {
 	})
 }
 
-// unresolved refuses a commit while a file is conflicted.
 func (s *status) unresolved() error {
 	var conflicted []string
 	for _, file := range s.files {

@@ -10,7 +10,6 @@ import type { ReadBlob } from "./tools/edit-diff.ts";
 export interface TranscriptRecovery {
   readonly compact: () => Promise<void>;
   readonly model: ComponentProps<typeof ChatModelChip>;
-  /** The run Try Again goes on with. Absent while the chat has none. */
   readonly retry?: { readonly run: IdRun; readonly go: () => Promise<void> } | undefined;
   readonly newChat?: (() => void) | undefined;
 }
@@ -22,7 +21,6 @@ export interface TranscriptScope {
   readonly openUrl?: (url: string) => void;
   readonly canvases?: ChatCanvases;
   readonly recovery?: TranscriptRecovery;
-  /** The server is away, so what a run does now is not known. */
   readonly away?: boolean;
 }
 

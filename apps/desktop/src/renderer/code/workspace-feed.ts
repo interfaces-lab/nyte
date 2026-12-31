@@ -9,12 +9,9 @@ import { errorMessage } from "../../shared/error-message.ts";
 import { toLocalPath, toRepoPath } from "./git.ts";
 
 interface WorkspaceSnapshot {
-  /** There are rows to draw, though the whole listing may still be on its way. */
   readonly listed: boolean;
   readonly loading: boolean;
-  /** The whole listing is there and holds nothing, folders and ignored files included. */
   readonly empty: boolean;
-  /** The folder holds more files than the server lists. */
   readonly truncated: boolean;
   readonly files: readonly string[];
   readonly repository: WorkspaceRepository | null;
@@ -24,17 +21,12 @@ interface WorkspaceSnapshot {
 }
 
 export interface GitReading {
-  /** The repository has been read, so an empty list of changes means a clean tree. */
   readonly read: boolean;
-  /** Why the repository can't be read now. What was read last still shows. */
   readonly failure: string | null;
-  /** Changed files of the repository that are outside the open folder. */
   readonly outside: readonly WorkspaceFile[];
   readonly cursor: string;
-  /** Changed files the server left out of its list. */
   readonly unlisted: number;
   readonly unlistedStaged: number;
-  /** The branch has no upstream, and there is a remote to push it to. */
   readonly unpublished: boolean;
 }
 
@@ -42,7 +34,6 @@ export interface WorkspaceFeed {
   readonly expansion: ExpansionMemory;
   readonly subscribe: (listener: () => void) => () => void;
   readonly get: () => WorkspaceSnapshot;
-  /** Whether the server may not read a folder it lists, whose path ends in a slash. */
   readonly unreadable: (path: string) => boolean;
   readonly attachTree: (feed: TreeFeed) => () => void;
   readonly start: () => () => void;

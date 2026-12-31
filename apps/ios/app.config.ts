@@ -94,7 +94,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           groupIdentifier: `group.${bundleIdentifier}`,
           enablePushNotifications: true,
-          liveActivities: [{ id: "nyte_work", entry: "./src/activity/live-activity.tsx" }],
+          liveActivities: [{ id: "nyte_work", entry: "./src/widget/live-activity.tsx" }],
         },
       ],
       ["expo-notifications", { mode: apsEnvironment(variantName) }],

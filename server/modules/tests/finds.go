@@ -11,10 +11,7 @@ import (
 	"strings"
 )
 
-// Finds is how the tests of a file are found in its text, without running
-// it. A row says what a test's declaration looks like and how the language
-// writes comments and strings, so that neither is taken for code. The engine
-// matches brackets and reads the names, for a language it knows nothing of.
+// Finds is how the tests of a file are found in its text, without running it.
 type Finds struct {
 	Files   []string `json:"files" jsonschema:"the names of the files that hold tests, as globs"`
 	Spans   []Span   `json:"spans" jsonschema:"how comments and strings are written, tried in this order at each place"`
@@ -54,17 +51,10 @@ var (
 	}
 )
 
-// scriptCall matches the call of one of names up to its bracket, with the
-// modifiers given and tables that make tests of rows, as test.only(,
-// test.skipIf( and test.each` are, or up to the types it is given, as
-// test.each<Row>([ has them.
 func scriptCall(names, modifiers string) string {
 	return `(?:^|[^\w$.])(?:` + names + `)(?:\.(?:` + modifiers + `|(?P<table>each|for)))*` + "[(<`]"
 }
 
-// finds is how the row's tests are found. A row a repository declares under
-// a built-in row's name, to run the same runner another way, need not say it
-// again.
 func (r *Runner) finds() *Finds {
 	if r.Finds != nil {
 		return r.Finds
@@ -103,8 +93,6 @@ func (f *Finds) holds(file string) bool {
 	})
 }
 
-// only is what selects the tests of these names and no other. Each name has
-// the names of its groups before it.
 func (f *Finds) only(names ...[]string) string {
 	quoted := make([]string, len(names))
 	for i, name := range names {
@@ -121,8 +109,6 @@ func (f *Finds) only(names ...[]string) string {
 	return strings.ReplaceAll(f.One, "{name}", each)
 }
 
-// called lists what the runner matches a pattern with for a test: its name
-// after its groups', and where it does that, each of the names alone.
 func (f *Finds) called(names []string) []string {
 	if !f.Own {
 		return []string{strings.Join(names, " ")}
@@ -135,16 +121,12 @@ func (f *Finds) called(names []string) []string {
 	return slices.Compact(all)
 }
 
-// literal is a string in a text, by the offset it opens at.
 type literal struct {
-	span *Span
-	// inside is what is between its ends, and end the offset after it.
+	span   *Span
 	inside string
 	end    int
 }
 
-// blanked is a text with its comments and the insides of its strings
-// written over, byte for byte, so that every offset is the text's own.
 type blanked struct {
 	text     string
 	code     []byte
@@ -194,8 +176,6 @@ next:
 	return b
 }
 
-// end is the offset after the span's close, for one whose inside begins at
-// from. A span the end of the text closes is a comment.
 func (s *Span) end(text string, from int) (end int, closed bool) {
 	for at := from; at < len(text); at++ {
 		switch {
@@ -210,8 +190,6 @@ func (s *Span) end(text string, from int) (end int, closed bool) {
 	return len(text) + len(s.Close), s.Comment
 }
 
-// said is the string as it reads. It is not known for one that stands for a
-// value, or has an escape other than the plain ones.
 func (l literal) said() (string, bool) {
 	if l.span.Fill != "" && strings.Contains(l.inside, l.span.Fill) {
 		return "", false
@@ -243,7 +221,6 @@ func (l literal) said() (string, bool) {
 	}
 }
 
-// after is the offset of the first character of code at or after at.
 func (b *blanked) after(at int) int {
 	for at < len(b.code) && strings.IndexByte(" \t\r\n", b.code[at]) >= 0 {
 		at++
@@ -251,8 +228,6 @@ func (b *blanked) after(at int) int {
 	return at
 }
 
-// closed is the offset after the bracket that closes the one at open. An
-// angle bracket closes at the one that matches it, past the arrows of types.
 func (b *blanked) closed(open int) int {
 	depth := 0
 	if b.code[open] == '<' {
@@ -283,8 +258,6 @@ func (b *blanked) closed(open int) int {
 
 func (b *blanked) line(at int) int { return 1 + strings.Count(b.text[:min(at, len(b.text))], "\n") }
 
-// ends is the offset of the end of the first line, from at on, by which every
-// bracket opened since is closed.
 func (b *blanked) ends(at int) int {
 	depth := 0
 	for ; at < len(b.code); at++ {
@@ -302,11 +275,9 @@ func (b *blanked) ends(at int) int {
 	return len(b.code)
 }
 
-// declaration is a test or a group in a text.
 type declaration struct {
 	at, end int
 	name    string
-	// unknown is why its name is not known, and empty when it is.
 	unknown string
 }
 
@@ -325,8 +296,6 @@ func (b *blanked) declarations(pattern string) []declaration {
 	name, table := matches.SubexpIndex("name"), matches.SubexpIndex("table")
 	var all []declaration
 	for _, m := range matches.FindAllSubmatchIndex(b.code, -1) {
-		// A group of the pattern need not be in a match, and a match may be
-		// of no text.
 		if name >= 0 && m[2*name] < 0 || name < 0 && m[0] == m[1] {
 			all = append(all, declaration{at: m[0], end: m[1], unknown: unnamed})
 			continue
@@ -337,7 +306,6 @@ func (b *blanked) declarations(pattern string) []declaration {
 			continue
 		}
 		open := m[1] - 1
-		// What the match ends at is called, or is a string that tags it.
 		for {
 			next := b.closed(open)
 			if l, tagged := b.literals[open]; tagged {
@@ -370,16 +338,12 @@ func (b *blanked) declarations(pattern string) []declaration {
 	return all
 }
 
-// found is a test a file declares: its names, those of the groups it is in
-// first, and the lines its declaration begins and ends on.
 type found struct {
 	names     []string
 	line, end int
-	// unknown is why it can't be selected, and empty when it can.
-	unknown string
+	unknown   string
 }
 
-// find lists the tests a text declares, in order.
 func (f *Finds) find(text string) []found {
 	b := f.blank(text)
 	groups := b.declarations(f.Group)

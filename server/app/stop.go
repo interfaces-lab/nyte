@@ -22,8 +22,6 @@ type stopParams struct {
 	IfKept  bool `json:"if_kept,omitzero" jsonschema:"stop only when all unsaved text could be kept for the next server; otherwise the call fails with conflict, naming the files, and the server carries on"`
 }
 
-// stopAsked knows since when the server is stopping. It is told before anything
-// that can hang, so that a server which never gets to its end still says so.
 type stopAsked struct {
 	mu    sync.Mutex
 	calls int

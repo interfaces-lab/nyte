@@ -7,10 +7,7 @@ export type LinkTarget =
 
 export const FILE_LINK = String.raw`^(file:|(?![a-zA-Z][a-zA-Z\d+.-]*:|#))`;
 
-/**
- * Loopback web links, as a pattern native Markdown matches. It reads lowercase hosts only, since
- * it must also compile as an NSRegularExpression; `onLoopback` decides taps in any case.
- */
+/** Loopback web links, as a pattern native Markdown matches. */
 export const LOOPBACK_LINK = String.raw`^https?://([^/?#@]*@)?(localhost|[^/?#:@]+\.localhost|127(\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])){3}|0\.0\.0\.0|\[::1?\])(:[0-9]+)?([/?#]|$)`;
 
 const FILE_PATTERN = new RegExp(FILE_LINK, "u");
@@ -159,10 +156,7 @@ function count(text: string, character: string): number {
   return text.split(character).length - 1;
 }
 
-/**
- * A pattern for exactly the file link `url`. Native Markdown tries the longest pattern first, so it
- * carries `FILE_LINK` whole to stay longer than it and win.
- */
+/** A pattern for exactly the file link `url`, carrying `FILE_LINK` whole so native Markdown tries it first. */
 export function exactFileLink(url: string): string {
   return `(?=^${escapePattern(url)}$)${FILE_LINK}`;
 }

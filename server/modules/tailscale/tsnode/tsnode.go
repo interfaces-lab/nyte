@@ -1,7 +1,4 @@
 // Package tsnode runs the server's tailnet node with Tailscale's tsnet.
-//
-// It compiles to 25 MB and links 260 packages, so it imports nothing of the
-// server's that changes, and only cli imports it.
 package tsnode
 
 import (

@@ -37,7 +37,6 @@ type (
 	}
 )
 
-// titles writes symbols as where each is, its kind and its name path.
 func titles(symbols []code.Symbol) []string {
 	lines := make([]string, len(symbols))
 	for i, s := range symbols {
@@ -46,7 +45,6 @@ func titles(symbols []code.Symbol) []string {
 	return lines
 }
 
-// sites writes calls as where each is, its line, and the function it is in.
 func sites(calls []code.Call) []string {
 	lines := make([]string, len(calls))
 	for i, c := range calls {
@@ -62,9 +60,6 @@ func differ(t *testing.T, what string, got, want []string, answer, wanted code.A
 	}
 }
 
-// calls is two packages: lib declares host, which a function, a method and
-// nothing else there call, and relay, which calls only through a value. app
-// calls host from a function and from outside any.
 var calls = map[string]string{
 	"package.json":     "{}\n",
 	"lib/package.json": "{}\n",
@@ -96,7 +91,6 @@ func TestCallersAreEveryCallWithTheFunctionItIsIn(t *testing.T) {
 		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
 	}
 
-	// A call is the same symbol, addressed by where it is written.
 	at := owner.Call("code.callers", params{"folder": dir, "path": "app/main.ts", "line": 3, "column": 9}).Decode[called]("")
 	if !slices.Equal(sites(at.Callers), want) {
 		t.Errorf("the callers of the name at app/main.ts:3:9 are\n%s\nwant\n%s", strings.Join(sites(at.Callers), "\n"), strings.Join(want, "\n"))
@@ -142,7 +136,6 @@ func TestCalleesAreNeverNoneForAFunctionThatCalls(t *testing.T) {
 	}{
 		{dir, "lib/host.ts:boot", host, code.Answer{State: code.Complete, Provider: "typescript", Checked: "2 calls in boot that typescript names a function for"}},
 		{dir, "Box.open", host, code.Answer{State: code.Complete, Provider: "typescript", Checked: "1 call in open that typescript names a function for"}},
-		// The server lists no call for a function that calls through a value.
 		{dir, "relay", nil, code.Answer{
 			State: code.Partial, Provider: "typescript", Checked: "0 calls in relay that typescript names a function for",
 			Unchecked: []code.Unchecked{{What: "a call at lib/host.ts:10:10", Why: "typescript names no function for it"}},
@@ -159,8 +152,6 @@ func TestCalleesAreNeverNoneForAFunctionThatCalls(t *testing.T) {
 	}
 }
 
-// kinds is a class two others are a kind of, one of them in another file,
-// and a file that only writes about it.
 func kinds(extension string) map[string]string {
 	return map[string]string{
 		"shape" + extension: "class Shape\n  def area\nclass Square\n  is Shape\n  def area\n",
@@ -208,7 +199,6 @@ func TestAProviderSaysWhatItsImplementationsLeaveOutAndWhatItLacks(t *testing.T)
 	lsptest.Install(t, dir, "typescript-language-server", "NYTE_TEST_LACKS=typeHierarchyProvider")
 	owner := nytetest.Trusting(t)
 
-	// The row of the TypeScript servers says what their answer leaves out.
 	got := owner.Call("code.implementations", params{"folder": dir, "symbol": "Shape"}).Decode[implemented]("")
 	differ(t, "the implementations of Shape", titles(got.Implementations), []string{"round.ts:2:7 class Circle", "shape.ts:3:7 class Square"}, got.Answer, code.Answer{
 		State: code.Partial, Provider: "typescript", Checked: "3 files mention Shape; asked about 1 mention it did not list",
@@ -228,10 +218,6 @@ func TestAProviderSaysWhatItsImplementationsLeaveOutAndWhatItLacks(t *testing.T)
 	}
 }
 
-// spread is a root whose server loads it when it starts: lib declares a
-// class and a function, and app has a kind of the class and a call of the
-// function in a file the server loads, in one it loads once asked about it,
-// and in one it loads only when shown it.
 var spread = map[string]string{
 	"go.mod":             "module example.com/fake\n",
 	"lib/shape.go":       "class Shape\ndef host\n",
@@ -244,13 +230,9 @@ func TestAServerThatLoadsItsRootIsAskedAboutEveryFileBeforeItsTypes(t *testing.T
 	t.Parallel()
 	dir := tree(t, spread)
 	log := filepath.Join(t.TempDir(), "opened")
-	// The server asks to hear of changes on disk, so what it has loaded
-	// stays known between calls.
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1", "NYTE_TEST_OPENED="+log, "NYTE_TEST_REGISTERS=workspace/didChangeWatchedFiles")
 	owner := nytetest.Trusting(t)
 
-	// The server lists a kind in a file it loads only once asked about it,
-	// whether or not it was asked before. The file it refuses is named.
 	want := []string{"app/box.go:2:7 class Box", "app/box_late.go:2:7 class Late"}
 	answer := code.Answer{
 		State: code.Partial, Provider: "gopls", Checked: "gopls has loaded 3 of 4 files",
@@ -267,8 +249,6 @@ func TestAServerThatLoadsItsRootIsAskedAboutEveryFileBeforeItsTypes(t *testing.T
 		t.Errorf("for its types the server was shown\n%swant it shown nothing", shown)
 	}
 
-	// A call in the file it refuses is one it lists once shown the file, from
-	// the function around the call.
 	callers := owner.Call("code.callers", params{"folder": dir, "symbol": "host"}).Decode[called]("")
 	differ(t, "the callers of host", sites(callers.Callers), []string{
 		"app/box.go:5:8 call host, in function start",
@@ -281,8 +261,6 @@ func TestAServerThatLoadsItsRootIsAskedAboutEveryFileBeforeItsTypes(t *testing.T
 		t.Errorf("the same call answered\n%s\nand, after other calls,\n%s", a, b)
 	}
 
-	// A file that changed on disk is asked about again: the server no longer
-	// loads this one.
 	if err := os.WriteFile(filepath.Join(dir, "app", "box.go"), []byte("foreign\nimport ../lib/shape.go\nclass Box\n  is Shape\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -310,9 +288,7 @@ func TestAFileAnEditorShowsIsNotTakenForOneTheServerLoadedAtTheStart(t *testing.
 	})
 }
 
-// TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere has
-// a folder in a repository, with a file git ignores in it, and a file beside
-// the folder that declares what the folder uses.
+// TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere has a folder in a repository with a file git ignores in it.
 func TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, map[string]string{
@@ -344,11 +320,6 @@ func TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere(t *te
 		}
 	}
 
-	// What rests on a symbol is listed in the folder's own files. The rest is
-	// counted: what a file outside the folder has, and what one git ignores
-	// in it has. Asked for, it is listed after the folder's own.
-	// An implementation is a place, and this server outlines no file outside
-	// its root to name it by; a subtype has the name its server gave.
 	for method, round := range map[string]string{"code.implementations": "symbol ", "code.subtypes": "class Round"} {
 		kinds := []string{"app/main.ts:2:7 class Box", deps + ":4:7 " + round, "app/generated.ts:2:7 class Made"}
 		answer, outside := asked(method, params{"symbol": "Shape"})
@@ -371,13 +342,10 @@ func TestWhatRestsOnASymbolIsListedInTheFoldersOwnFilesAndCountedElsewhere(t *te
 	answer, outside = asked("code.callers", params{"symbol": "host", "outside": true})
 	differs("with outside, the callers of host", sites(answer.Decode[called]("").Callers), calls, outside, 2)
 
-	// What a symbol rests on is listed wherever it is declared, the folder's
-	// own first.
 	answer, outside = asked("code.supertypes", params{"symbol": "Box"})
 	differs("the supertypes of Box", titles(answer.Decode[above]("").Supertypes), []string{deps + ":1:7 class Shape"}, outside, 1)
 	answer, outside = asked("code.callees", params{"symbol": "start"})
 	differs("the callees of start", titles(answer.Decode[calling]("").Callees), []string{"app/main.ts:8:5 function local", deps + ":3:5 function host"}, outside, 1)
-	// Where nothing is outside, the count is absent.
 	if answer, _ = asked("code.callees", params{"symbol": "app/main.ts:Box.area"}); strings.Contains(string(answer.JSON().Raw("")), "outside") {
 		t.Errorf("the callees of a method that calls nothing are %s, want no count of what is outside", answer.JSON().Raw(""))
 	}
@@ -390,7 +358,6 @@ func TestTheCallersOfATwinAreListedWithTheSymbolsOwn(t *testing.T) {
 		"lib/host.go":         "def host\n",
 		"lib/host_foreign.go": "def host\n",
 		"app/main.go":         "import ../lib/host.go\ndef start\n  call host\n",
-		// In the other build, a call in a function and one in none.
 		"app/only_foreign.go": "import ../lib/host.go\ndef far\n  call host\n\ncall host\n",
 	})
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
@@ -413,8 +380,7 @@ func TestTheCallersOfATwinAreListedWithTheSymbolsOwn(t *testing.T) {
 	}
 }
 
-// TestGoplsAnswersTheHierarchiesOfAWorkspace runs the gopls on this machine,
-// when it has one.
+// TestGoplsAnswersTheHierarchiesOfAWorkspace runs the gopls on this machine, when it has one.
 func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("gopls"); err != nil {
@@ -425,10 +391,7 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 		"lib/go.mod": "module example.com/lib\n\ngo 1.24\n",
 		"lib/lib.go": "package lib\n\ntype Reader interface {\n\tRead() string\n}\n\ntype File struct{}\n\nfunc (f *File) Read() string { return helper() }\n\ntype Text string\n\nfunc (t Text) Read() string { return string(t) }\n\nfunc helper() string { return \"x\" }\n\n" +
 			"func Use(r Reader, fn func() string) string {\n\treturn r.Read() + helper() + Text(fn()).Read()\n}\n\nfunc Relay(fn func() string, b []byte) string {\n\treturn fn() + string(b)\n}\n\nfunc Sum(a, b int) int { return a + b }\n",
-		// A type that reads by what it embeds, in a test.
-		"lib/lib_test.go": "package lib\n\nimport \"testing\"\n\ntype fakeReader struct{ *File }\n\nfunc TestUse(t *testing.T) {\n\tif Use(fakeReader{}, helper) == \"\" {\n\t\tt.Fatal()\n\t}\n}\n",
-		// The workspace loads neither a file for another system nor, until
-		// it is asked about it, a module go.work leaves out.
+		"lib/lib_test.go":  "package lib\n\nimport \"testing\"\n\ntype fakeReader struct{ *File }\n\nfunc TestUse(t *testing.T) {\n\tif Use(fakeReader{}, helper) == \"\" {\n\t\tt.Fatal()\n\t}\n}\n",
 		"lib/lib_plan9.go": "package lib\n\ntype Nine struct{}\n\nfunc (Nine) Read() string { return helper() }\n\nfunc onPlan9() string { return Use(Nine{}, helper) }\n",
 		"app/go.mod":       "module example.com/app\n\ngo 1.24\n\nrequire example.com/lib v0.0.0\n",
 		"app/main.go":      "package main\n\nimport \"example.com/lib\"\n\ntype quiet struct{}\n\nfunc (quiet) Read() string { return \"\" }\n\nfunc main() {\n\tlib.Use(quiet{}, nil)\n}\n",
@@ -442,8 +405,6 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 		t.Errorf("the provider of lib/lib.go is %+v, want gopls offering each hierarchy", status.Providers)
 	}
 
-	// Every type that reads is listed, named or not, but the one in the file
-	// gopls doesn't load, which the answer names.
 	kinds := []string{
 		"app/main.go:5:6 struct quiet",
 		"ext/ext.go:5:6 struct Outside",
@@ -474,9 +435,6 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 		t.Errorf("the subtypes of a function answer %+v, want %+v", function, unavailable)
 	}
 
-	// The calls gopls lists from the workspace's view, and those in the file
-	// for another system and in the module outside it, found from the
-	// functions around them.
 	callers := owner.Call("code.callers", params{"folder": dir, "symbol": "Use"}).Decode[called]("")
 	differ(t, "the callers of Use", sites(callers.Callers), []string{
 		"app/main.go:10:6 lib.Use(quiet{}, nil), in function main",
@@ -491,7 +449,6 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 		"lib/lib.go:13:15 method Text.Read",
 		"lib/lib.go:15:6 function helper",
 	}, callees.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "3 calls in Use that gopls names a function for"})
-	// gopls lists no call for a function that calls only what it was passed.
 	relay := owner.Call("code.callees", params{"folder": dir, "symbol": "Relay"}).Decode[calling]("")
 	differ(t, "the callees of Relay", titles(relay.Callees), nil, relay.Answer, code.Answer{
 		State: code.Partial, Provider: "gopls", Checked: "0 calls in Relay that gopls names a function for",
@@ -505,8 +462,6 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 		t.Errorf("the same call answered\n%s\nand, after other calls,\n%s", a, b)
 	}
 
-	// A type written to disk is read from there by the next call, though
-	// gopls is asked again only about the files that changed.
 	if err := os.WriteFile(filepath.Join(dir, "app", "more.go"), []byte("package main\n\ntype loud struct{}\n\nfunc (loud) Read() string { return \"!\" }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -514,8 +469,6 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 	answer.Checked = "gopls has loaded 5 of 6 files"
 	differ(t, "with a type in a file just written, the implementations of Reader", titles(written.Implementations), slices.Insert(slices.Clone(kinds), 1, "app/more.go:3:6 struct loud"), written.Answer, answer)
 
-	// gopls is asked again about a file that changed: built for another
-	// system now, it is one gopls no longer loads.
 	if err := os.WriteFile(filepath.Join(dir, "app", "more.go"), []byte("//go:build plan9\n\npackage main\n\ntype loud struct{}\n\nfunc (loud) Read() string { return \"!\" }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -526,8 +479,7 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 	})
 }
 
-// TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin runs the gopls on this
-// machine, when it has one.
+// TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin runs the gopls on this machine, when it has one.
 func TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("gopls"); err != nil {
@@ -543,7 +495,6 @@ func TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin(t *testing.T) {
 	})
 	owner := nytetest.Trusting(t)
 
-	// The standard library has many types that close, and the folder one.
 	type counted struct {
 		Outside int `json:"outside"`
 	}
@@ -559,7 +510,6 @@ func TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin(t *testing.T) {
 	if a, b := string(first.JSON().Raw("")), string(owner.Call("code.implementations", params{"folder": dir, "symbol": "io.Closer"}).JSON().Raw("")); a != b {
 		t.Errorf("the same call answered\n%s\nand, after another,\n%s", a, b)
 	}
-	// What a type is a kind of is listed where it is declared.
 	super := owner.Call("code.supertypes", params{"folder": dir, "symbol": "door"})
 	if rows := super.Decode[above]("").Supertypes; len(rows) == 0 || super.Decode[counted]("").Outside != len(rows) || !slices.ContainsFunc(rows, func(s code.Symbol) bool {
 		return s.Name == "Closer" && strings.HasSuffix(s.Path, filepath.Join("io", "io.go"))
@@ -567,7 +517,6 @@ func TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin(t *testing.T) {
 		t.Errorf("the supertypes of door are %q with %d outside, want io.Closer among them and all of them outside", titles(rows), super.Decode[counted]("").Outside)
 	}
 
-	// Online is declared for plan9 again, and Asleep calls it there.
 	for _, symbol := range []string{"power/online.go:Online", "power/online_plan9.go:Online"} {
 		callers := owner.Call("code.callers", params{"folder": dir, "symbol": symbol}).Decode[called]("")
 		want := []string{
@@ -580,8 +529,7 @@ func TestGoplsListsTheFoldersOwnRowsAndTheCallersOfATwin(t *testing.T) {
 	}
 }
 
-// TestTypeScriptAnswersTheHierarchiesItHas runs the TypeScript server this
-// repository installs, when it is installed.
+// TestTypeScriptAnswersTheHierarchiesItHas runs the TypeScript server this repository installs, when it is installed.
 func TestTypeScriptAnswersTheHierarchiesItHas(t *testing.T) {
 	t.Parallel()
 	tsc, err := filepath.Abs("../../../node_modules/.bin/tsc")
@@ -606,9 +554,7 @@ func TestTypeScriptAnswersTheHierarchiesItHas(t *testing.T) {
 		"app/tsconfig.json": config,
 		"app/src/main.ts": "import { measure, show, Rect } from \"../../lib/src/index.ts\";\nimport type { Shape } from \"../../lib/src/index.ts\";\n\nclass Circle implements Shape {\n  area(): number {\n    return measure(3);\n  }\n}\n\nclass Square extends Rect {}\n\n" +
 			"const literal: Shape = { area: () => 1 };\n\nfunction make(): Shape {\n  return { area: () => 4 };\n}\n\nexport const made = show(new Circle()) + show(make()) + show(literal) + show(new Square()) + measure(5);\n",
-		// It fits the shape and never names it.
-		"app/src/loose.ts": "export class Loose {\n  area(): number {\n    return 7;\n  }\n}\n",
-		// No project includes this file.
+		"app/src/loose.ts":    "export class Loose {\n  area(): number {\n    return 7;\n  }\n}\n",
 		"app/scripts/tool.ts": "import { measure } from \"../../lib/src/shape.ts\";\n\nfunction work() {\n  return measure(7);\n}\n\nmeasure(8);\n",
 	})
 	lsptest.Install(t, dir, "tsc")
@@ -623,8 +569,6 @@ func TestTypeScriptAnswersTheHierarchiesItHas(t *testing.T) {
 		t.Errorf("the provider of lib/src/shape.ts is %+v, want it to offer implementations, callers, callees, actions and what the engine knows its actions for, and to lack supertypes, subtypes and the rest", status.Providers[0])
 	}
 
-	// Every call in each package, and in the file no project includes, with
-	// no document open.
 	first := owner.Call("code.callers", params{"folder": dir, "symbol": "lib/src/shape.ts:measure"})
 	callers := first.Decode[called]("")
 	differ(t, "the callers of measure", sites(callers.Callers), []string{
@@ -639,8 +583,6 @@ func TestTypeScriptAnswersTheHierarchiesItHas(t *testing.T) {
 		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
 	}
 
-	// The server names a function for a call to a method or a function, and
-	// none for String, which is a value, nor for a callback.
 	callees := owner.Call("code.callees", params{"folder": dir, "symbol": "show"}).Decode[calling]("")
 	differ(t, "the callees of show", titles(callees.Callees), []string{
 		"lib/src/shape.ts:2:3 method Shape.area",
@@ -654,9 +596,6 @@ func TestTypeScriptAnswersTheHierarchiesItHas(t *testing.T) {
 	sum := owner.Call("code.callees", params{"folder": dir, "symbol": "sum"}).Decode[calling]("")
 	differ(t, "the callees of sum", titles(sum.Callees), nil, sum.Answer, code.Answer{State: code.Complete, Provider: "typescript", Checked: "no call is written in sum"})
 
-	// What names the interface is listed: classes, an object and a function's
-	// result declared to be one. The class that only fits it is not, and the
-	// answer says so.
 	implementations := owner.Call("code.implementations", params{"folder": dir, "symbol": "lib/src/shape.ts:Shape"}).Decode[implemented]("")
 	differ(t, "the implementations of Shape", titles(implementations.Implementations), []string{
 		"app/src/main.ts:4:7 class Circle",

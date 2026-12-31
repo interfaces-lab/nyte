@@ -5,9 +5,7 @@ import { bundledLanguagesInfo } from "shiki/langs";
 export interface CodeLanguage {
   readonly id: SupportedLanguages;
   readonly name: string;
-  /** The other names it goes by, such as yml for YAML. */
   readonly aliases: readonly string[];
-  /** A file name of the language, which its icon is drawn for. */
   readonly file: string;
 }
 

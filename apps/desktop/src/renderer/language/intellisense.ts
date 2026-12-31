@@ -80,7 +80,6 @@ export interface IntellisenseController {
     readonly onTokenClick: (token: TokenEventBase, event: MouseEvent) => void;
   };
   readonly onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
-  /** Goes to the definition of the word under a middle click. */
   readonly onAuxClick: (event: ReactMouseEvent<HTMLElement>) => void;
   readonly onEditChange: (changes: readonly EditorChange[]) => void;
   readonly onSelectionChange: () => void;
@@ -111,14 +110,10 @@ interface UseIntellisenseOptions {
   readonly container?: () => HTMLElement | null;
   readonly diagnostics?: readonly DiagnosticItem[];
   readonly onNavigate?: (target: DefinitionTarget, inSplit: boolean) => void;
-  /** `unavailable` is why the file has no outline, when its language server can't give one. */
   readonly onSymbols?: (symbols: readonly DocumentSymbol[], unavailable?: string) => void;
   readonly flushed: () => Promise<void>;
-  /** The window's own keys, taken before {@linkcode editorKeyCommand}'s. */
   readonly keys?: (event: KeyChord, mac: boolean) => EditorKeyCommand | undefined;
-  /** For a path outside the folder, which is only read: the file in it whose language server answers. */
   readonly through?: string | undefined;
-  /** False while the file is not the one in front, which closes its popups. */
   readonly active?: boolean;
 }
 

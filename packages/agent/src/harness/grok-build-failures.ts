@@ -34,10 +34,7 @@ const TRANSPORT_ERROR =
   /^Error: (?:RetriableError: (?!\[internal\]).+|ConnectError: \[(?:unavailable|aborted|deadline_exceeded)\].*)$/u;
 const SERVER_ERROR = "Something went wrong communicating with the server. Please try again.";
 
-/**
- * Watches what the agent says for a transport failure it reports as its whole answer, such as
- * `Error: ConnectError: [unavailable] …`, which ends a run that the SDK still calls finished.
- */
+/** Watches what the agent says for a transport failure it reports as its whole answer, such as `Error: ConnectError: [unavailable] …`. */
 export function transportWatch(): { push(text: string): void; failure(): string | undefined } {
   let buffered: string | undefined = "";
 

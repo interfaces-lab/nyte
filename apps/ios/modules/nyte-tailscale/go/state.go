@@ -23,8 +23,7 @@ import (
 var errNotSaved = errors.New("the device couldn't save its Tailscale identity")
 
 // iOS deletes an app's files with the app, and a node without its keys comes
-// back as another device, which no paired server knows. So the app keeps the
-// node's state, and is handed all of it on every write.
+// back as another device, which no paired server knows.
 type keptState struct {
 	mem.Store
 

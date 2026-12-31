@@ -423,7 +423,6 @@ func TestACrashSendsTheReportOfASubagentItsParentWaitedForAsAMessage(t *testing.
 
 	parent, _, child := delegating(t, nil, params{"task": "look around"})
 
-	// The store as a crash leaves it: nothing saved that the wait was cut off.
 	path := filepath.Join(parent.app.Home(), "nyte.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {

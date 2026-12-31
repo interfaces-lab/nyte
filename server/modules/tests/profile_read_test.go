@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-// costs writes what a view of a profile adds up to, the largest first.
 func costs(found map[named]*costed) []string {
 	var rows []string
 	for _, f := range found {
@@ -33,8 +32,6 @@ func profiled(t *testing.T, reader, file string) sampled {
 	return s
 }
 
-// The numbers are those go tool pprof prints for the same file with -top,
-// -peek and -list.
 func TestAGoCPUProfileIsReadAsPprofReadsIt(t *testing.T) {
 	t.Parallel()
 	s := profiled(t, "pprof", "go-cpu.pprof")
@@ -78,7 +75,6 @@ func TestTheOtherKindsOfGoProfileAreReadWithTheMeasurePprofShows(t *testing.T) {
 		every                  bool
 		share                  float64
 	}{
-		// pprof: 1855.64MB flat, 82.93%, of alloc_space, which go test names as the default.
 		{"go-heap.pprof", "alloc_space", "bytes", "internal/bytealg.MakeNoZero", false, 82.93},
 		{"go-block.pprof", "delay", "nanoseconds", "runtime.chanrecv1", true, 100},
 		{"go-mutex.pprof", "delay", "nanoseconds", "sync.(*Mutex).Unlock", true, 100},
@@ -115,7 +111,6 @@ func TestACPUProfileOfV8sFormatIsReadAsATreeOfCallsWithItsTimeOnTheLinesItTicked
 		if s.types[0] != (measure{"cpu", "nanoseconds"}) || s.every || s.samples < fewSamples || found[spin] == nil || found[spin].flat*2 < s.total(0) {
 			t.Fatalf("%s measures %v from %d samples, with %+v in spin of %d; want cpu time, most of it flat in spin, which begins on line 9", tc.file, s.types, s.samples, found[spin], s.total(0))
 		}
-		// The loop's body is line 12, where nearly every tick is.
 		lines := s.lines(0, spin)
 		var flat int64
 		for _, cost := range lines {
@@ -124,8 +119,6 @@ func TestACPUProfileOfV8sFormatIsReadAsATreeOfCallsWithItsTimeOnTheLinesItTicked
 		if flat != found[spin].flat || lines[12] == nil || lines[12].flat*10 < flat*9 {
 			t.Errorf("%s has %d of spin's %d on its lines, and %+v on line 12; want all of it, nine tenths on the line of the loop's body", tc.file, flat, found[spin].flat, lines[12])
 		}
-		// V8 has spin under itself too, where it went on in code compiled
-		// again: the profile's callers are left as they are.
 		callers, _ := s.around(0, spin)
 		if byTest := callers[tc.caller]; byTest == nil || byTest.cum*2 < found[spin].cum {
 			t.Errorf("%s has spin called by %v, want most of it by the test, %v", tc.file, costs(callers), tc.caller)
@@ -201,13 +194,10 @@ func TestSavedProfilesAreEvictedOldestFirstPastTheCountTheBytesAndTheAgeAServerK
 		t.Errorf("the last profile is read as %+v with %d samples (%v); want it whole, in its folder", c, s.samples, err)
 	}
 
-	// Two fit in the bytes, and a third puts the oldest out.
 	byBytes := &Tests{profiles: t.TempDir(), kept: kept{count: 100, bytes: 2*size + 1, age: time.Hour}}
 	made = []string{saved(byBytes, now.Add(-3*time.Second)), saved(byBytes, now.Add(-2*time.Second)), saved(byBytes, now.Add(-time.Second))}
 	differ(t, "the profiles kept of three, with bytes for two", ids(byBytes), made[1:])
 
-	// One older than the age goes when the next is saved, and what a save
-	// that was cut off left goes with it.
 	byAge := &Tests{profiles: t.TempDir(), kept: kept{count: 100, bytes: 1 << 30, age: time.Hour}}
 	old := saved(byAge, now.Add(-2*time.Hour))
 	if err := os.Mkdir(filepath.Join(byAge.profiles, "cut-off"), 0o700); err != nil {

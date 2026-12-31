@@ -94,11 +94,7 @@ function ConfirmActions({
   );
 }
 
-/**
- * Open it with `open`, or for content that depends on what is being confirmed, through a handle's
- * `openWithPayload`: Base UI keeps the payload through the exit animation, so the text never blanks
- * while the dialog closes.
- */
+/** Open it with `open`, or through a handle's `openWithPayload` for content that depends on what is confirmed. */
 export function ConfirmDialog<Payload>(
   input: Pick<AlertDialog.Popup.Props, "finalFocus"> & {
     readonly pending?: boolean;

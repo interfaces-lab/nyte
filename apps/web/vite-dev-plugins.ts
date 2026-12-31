@@ -131,10 +131,7 @@ interface CentralImports {
   readonly modules: ReadonlyMap<string, string>;
 }
 
-/**
- * Points each import of one Central icon at a module that holds only the icons the file names from
- * that package, and returns that text with the modules' ids and code. Null when it names none.
- */
+/** Points each import of one Central icon at a module that holds only the icons the file names from that package. Null when it names none. */
 export function bundleCentralImports(
   code: string,
   packages: Readonly<Record<string, string>>,

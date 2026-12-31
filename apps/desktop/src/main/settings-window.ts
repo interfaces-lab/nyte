@@ -34,15 +34,12 @@ export interface SettingsWindowPorts<W extends SettingsWindowHandle> {
   readonly kept: () => string | undefined;
   readonly keep: (text: string) => void;
   readonly workAreas: () => readonly Rect[];
-  /** Whether closing the window hides it, still loaded, for the next time it opens. */
   readonly staysWarm: () => boolean;
 }
 
 export interface SettingsWindow<W> {
-  /** Loads the window hidden, so opening it only has to show it. */
   warm(): void;
   open(page?: string): void;
-  /** The page answers once when it has loaded, and once each time it has drawn itself to open. */
   ready(window: W): void;
   lost(window: W): void;
   has(window: W): boolean;

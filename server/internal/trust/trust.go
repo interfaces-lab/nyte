@@ -1,5 +1,4 @@
-// Package trust says which folders the owner trusts. A decision is kept by path
-// and stays with the path: a folder that is moved leaves it behind.
+// Package trust says which folders the owner trusts.
 package trust
 
 import (
@@ -14,8 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// place is where a path leads, whatever links and capitals it is written with:
-// the nearest folder that is there, and the rest of the path below it.
 type place struct {
 	device, file uint64
 	rest         string
@@ -26,7 +23,6 @@ func placeOf(path string) place {
 	for at := path; ; at = filepath.Dir(at) {
 		if info, err := os.Stat(at); err == nil {
 			if stat, ok := info.Sys().(*syscall.Stat_t); ok {
-				// Only denials are compared by the rest, so one that matches too much refuses, and never trusts.
 				return place{device: uint64(stat.Dev), file: stat.Ino, rest: strings.ToLower(rest)} //nolint:gosec // G115: a device's number differs in type by system, and only has to stay the same.
 			}
 		}
@@ -40,17 +36,13 @@ func placeOf(path string) place {
 // Same says whether two paths lead to one folder.
 func Same(a, b string) bool { return placeOf(a) == placeOf(b) }
 
-// hopsLimit is how many worktrees may lead from one to the next, as a worktree
-// of a repository that lies in another worktree does.
 const hopsLimit = 4
 
-// decided is what the owner decided, by place.
 type decided struct {
 	folders map[place]bool
 	denied  bool
 	home    string
-	// said is whether only what the owner said counts, and not what can't be told.
-	said bool
+	said    bool
 }
 
 func read(decisions map[string]bool, home string) decided {
@@ -58,7 +50,7 @@ func read(decisions map[string]bool, home string) decided {
 	for name, trusted := range decisions {
 		at := placeOf(name)
 		if trusted && at.rest != "" {
-			continue // It isn't there to compare with.
+			continue
 		}
 		if before, ok := d.folders[at]; ok {
 			trusted = trusted && before
@@ -69,8 +61,6 @@ func read(decisions map[string]bool, home string) decided {
 	return d
 }
 
-// nearest is how much of a folder's path leads to the nearest folder that was
-// decided on, itself or one above it below the home, or 0.
 func (d decided) nearest(folder string) (at int, trusted bool) {
 	var home place
 	if d.home != "" {
@@ -90,10 +80,7 @@ func (d decided) nearest(folder string) (at int, trusted bool) {
 	}
 }
 
-// Of says whether the owner trusts a folder: as they decided for it or the
-// nearest folder above it, or else, in a linked worktree, as the same folder of
-// the main checkout is. A denial there also ends a trust that only comes from
-// farther above, and so does a worktree whose main checkout can't be told.
+// Of says whether the owner trusts a folder: as they decided for it or the nearest folder above it.
 //
 // WARNING: this is asked about folders nobody trusts, so it must start nothing
 // that the folder can choose.
@@ -105,8 +92,6 @@ func Of(ctx context.Context, decisions map[string]bool, folder, home string) (bo
 	return answer.Trusted, err
 }
 
-// of is what counts for a folder, and how much of its path leads to the folder
-// that was said of, or 0 when nothing was.
 func (d decided) of(ctx context.Context, folder string, hops int) (at int, trusted bool, err error) {
 	from, trusted := d.nearest(folder)
 	if from == len(folder) || from > 0 && (!trusted || !d.denied) {
@@ -119,7 +104,6 @@ func (d decided) of(ctx context.Context, folder string, hops int) (at int, trust
 		return len(folder), false, nil
 	}
 	at = from
-	// A repository can lie in a worktree of another, so each one around the folder is asked.
 	for inner := folder; ; {
 		checkout, err := workspace.CheckoutOf(ctx, inner)
 		if err != nil || checkout.Top == "" {
@@ -136,7 +120,6 @@ func (d decided) of(ctx context.Context, folder string, hops int) (at int, trust
 				return 0, false, err
 			}
 			if said > 0 {
-				// What was said above the main checkout counts as said of its top.
 				said = len(top) + max(0, said-len(checkout.Main))
 			}
 		}
@@ -158,8 +141,7 @@ type Answer struct {
 	Trusted bool
 	// Denied is the folder they denied, itself or above it, or empty.
 	Denied string
-	// Own says the folder is the home or holds it. It is never trusted, and
-	// what is in it is the owner's.
+	// Own says the folder is the home or holds it.
 	Own bool
 }
 
@@ -185,8 +167,7 @@ func Ask(ctx context.Context, decisions map[string]bool, folder, home string) (A
 	return answer, nil
 }
 
-// Below is the first folder that was denied below a folder, or below the same
-// folder of the main checkout, or nothing.
+// Below is the first folder that was denied below a folder, or nothing.
 func Below(ctx context.Context, decisions map[string]bool, folder string) (string, error) {
 	if !slices.Contains(slices.Collect(maps.Values(decisions)), false) {
 		return "", nil
@@ -207,12 +188,8 @@ func Below(ctx context.Context, decisions map[string]bool, folder string) (strin
 	return "", nil
 }
 
-// Repository says whether the owner trusts a folder, the repository it is in and
-// everything below both. An agent that keeps a trust of its own keeps it by
-// repository, so nothing less may have it trust the folder. The folder is given
-// as the agent is: it looks for the repository above that path, links and all.
+// Repository says whether the owner trusts a folder, the repository it is in and everything below both.
 func Repository(ctx context.Context, decisions map[string]bool, folder, home string) (bool, error) {
-	// Most folders are not trusted, which is told without looking for a repository.
 	if yes, err := Of(ctx, decisions, folder, home); err != nil || !yes {
 		return false, err
 	}
@@ -241,8 +218,6 @@ func Repository(ctx context.Context, decisions map[string]bool, folder, home str
 	return true, nil
 }
 
-// holder is the nearest folder with a .git, from a path up, or nothing. A .git
-// folder without a HEAD holds no repository.
 func holder(path string) string {
 	for at := path; ; at = filepath.Dir(at) {
 		git := filepath.Join(at, ".git")
@@ -257,8 +232,6 @@ func holder(path string) string {
 	}
 }
 
-// keeper is the folder an agent takes for the main checkout of a worktree: the
-// one that holds the repository, by the path written in the worktree's .git.
 func keeper(top string) string {
 	link := filepath.Join(top, ".git")
 	if info, err := os.Lstat(link); top == "" || err != nil || !info.Mode().IsRegular() {
@@ -276,22 +249,16 @@ func keeper(top string) string {
 		git = filepath.Join(top, git)
 	}
 	if really, err := filepath.EvalSymlinks(git); err != nil || filepath.Base(filepath.Dir(really)) != "worktrees" {
-		return "" // It is a submodule's, or leads nowhere.
+		return ""
 	}
 	main := filepath.Dir(filepath.Dir(filepath.Dir(git)))
 	if _, err := os.Stat(filepath.Join(main, ".git")); err != nil { //nolint:gosec // G703: it is only looked for.
-		return "" // The repository is bare, and nothing is checked out beside it.
+		return ""
 	}
 	return main
 }
 
-// Distrust lists the folders that an agent with a trust of its own has to take
-// for untrusted, whatever it has on file, so that it loads no config of a folder
-// the owner denied. For a folder that is denied those are the folder, each one
-// above it, and the main checkout of its worktree, since a trust kept for one of
-// them counts for the folder. For another they are the denied ones among them.
-// Each is named as it was given and as it really is. A folder nobody decided on
-// has none: what the agent has on file counts there.
+// Distrust lists the folders that an agent with a trust of its own has to take for untrusted.
 func Distrust(ctx context.Context, decisions map[string]bool, folder, home string) ([]string, error) {
 	d := read(decisions, home)
 	if d.said = true; !d.denied || folder == "" {
@@ -316,7 +283,6 @@ func Distrust(ctx context.Context, decisions map[string]bool, folder, home strin
 					return nil, err
 				}
 			}
-			// The hooks of a worktree are those of its main checkout.
 			twin := ""
 			if main != "" && workspace.Above(at, top) != "" {
 				twin = filepath.Join(main, strings.TrimPrefix(at, top))
@@ -341,9 +307,7 @@ func Distrust(ctx context.Context, decisions map[string]bool, folder, home strin
 	return slices.Compact(folders), nil
 }
 
-// Names is what keeps a decision on a folder: the names to forget, which lead to
-// the same folder, and those to keep it under. A denial is also kept as it was
-// given, for when the name leads elsewhere.
+// Names is what keeps a decision on a folder: the names to forget and those to keep it under.
 func Names(decisions map[string]bool, folder string, trusted bool) (forget, names []string) {
 	at := placeOf(folder)
 	for name := range decisions {

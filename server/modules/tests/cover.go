@@ -14,12 +14,6 @@ import (
 
 var goBlock = regexp.MustCompile(`^(.+):(\d+)\.(\d+),(\d+)\.(\d+) (\d+) (\d+)$`)
 
-// readGoCover reads the profile go test -coverprofile writes: for each block
-// of statements, where it is, how many statements it has and whether a test
-// ran it. A file is named by its import path, which the module of the folder
-// turns into a path, and a file of another module is left out. The lines of a
-// block no test ran are those its statements are written on: the space and
-// the braces at its ends are not counted.
 func readGoCover(in io.Reader, src source) ([]measured, error) {
 	module := goModule(src)
 	type block struct{ from, fromColumn, to, toColumn int }
@@ -88,7 +82,6 @@ func readGoCover(in io.Reader, src source) ([]measured, error) {
 				m.missed = append(m.missed, [2]int{from, to})
 			}
 		}
-		// The ranges are put in order, and those that touch are one.
 		slices.SortFunc(m.missed, func(a, b [2]int) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) })
 		var missed [][2]int
 		for _, r := range m.missed {
@@ -104,9 +97,6 @@ func readGoCover(in io.Reader, src source) ([]measured, error) {
 	return read, nil
 }
 
-// readLcov reads an lcov tracefile, which bun, node and vitest write: for
-// each file, how often each of its lines ran. The lines no test ran are
-// joined into a range across the lines between them that hold no code.
 func readLcov(in io.Reader, src source) ([]measured, error) {
 	var (
 		read []measured

@@ -17,7 +17,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
-// read is the text of each of a tree's files, as it is on disk.
 func read(t *testing.T, dir string, files map[string]string) map[string]string {
 	t.Helper()
 
@@ -47,8 +46,6 @@ func TestRenameMakesTheEditOrPlansItAsADiffGitApplies(t *testing.T) {
 		"app/other.ts": "def host\nuse host\n",
 	}
 
-	// A plan changes nothing. Its diff has paths from the folder, and its
-	// last line is one git apply passes over.
 	stdout, stderr, code := runIn(t, filepath.Join(planned, "app"), home, "code", "rename", "../lib/host.ts:host", "guest", "--plan")
 	diff, last, _ := strings.Cut(stdout, "complete: ")
 	said := regexp.MustCompile(`^3 edits in 2 files planned as ([0-9a-f]{16}); nothing changed; git -C \.\. apply takes the diff\n$`).FindStringSubmatch(last)
@@ -59,7 +56,6 @@ func TestRenameMakesTheEditOrPlansItAsADiffGitApplies(t *testing.T) {
 		t.Errorf("after a plan the files are %q, want them as they were", got)
 	}
 
-	// The edit is made only while it is still the one planned.
 	if stdout, stderr, code := runIn(t, planned, home, "code", "rename", "lib/host.ts:host", "guest", "--expect", "0123456789abcdef"); code != 1 || stdout != "" || !strings.Contains(stderr, "nothing was changed") || !strings.Contains(stderr, "nyte code rename lib/host.ts:host guest --plan") {
 		t.Errorf("nyte code rename --expect another edit = exit %d, stdout %q, stderr\n%s\nwant exit 1, that nothing was changed, and how to plan again", code, stdout, stderr)
 	}
@@ -93,8 +89,6 @@ func TestRenameMakesTheEditOrPlansItAsADiffGitApplies(t *testing.T) {
 func TestAPartialRenameChangesNothingUntilToldTo(t *testing.T) {
 	t.Parallel()
 
-	// The server can't say what the host in notes.ts is, so the uses there
-	// are not checked.
 	files := map[string]string{"host.ts": "def host\nuse host\n", "notes.ts": "the host is only written about here\n"}
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, files)
@@ -109,7 +103,6 @@ func TestAPartialRenameChangesNothingUntilToldTo(t *testing.T) {
 		t.Errorf("after a partial rename the files are %q, want them as they were", got)
 	}
 
-	// The lines --all adds to a plan are ones git apply passes over.
 	stdout, _, _ = runIn(t, repo, home, "code", "rename", "host", "guest", "--plan", "--all")
 	apply := exec.CommandContext(t.Context(), "git", "apply", "--check", "-")
 	apply.Dir, apply.Stdin = repo, strings.NewReader(stdout)
@@ -129,7 +122,6 @@ func TestAPartialRenameChangesNothingUntilToldTo(t *testing.T) {
 func TestRelocateMovesAFileAndUpdatesWhatRefersToIt(t *testing.T) {
 	t.Parallel()
 
-	// The server refuses to say what a move of refused.ts changes.
 	tree := maps.Clone(hosts)
 	tree["lib/refused.ts"] = "refuse\n"
 	repo := gittest.New(t).Dir
@@ -165,7 +157,6 @@ func TestARenameWhoseAnswerIsLostPointsAtWhatChanged(t *testing.T) {
 	hung := filepath.Join(t.TempDir(), "hung")
 	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_HANGS=textDocument/rename", "NYTE_TEST_HUNG="+hung)
 
-	// This server is killed, so it is not one serve starts.
 	home := shortHome(t, "nl-")
 	server := exec.CommandContext(context.WithoutCancel(t.Context()), nyte, "server", "run", "--home", home, "--engine=false")
 	server.Stdout, server.Stderr = t.Output(), t.Output()

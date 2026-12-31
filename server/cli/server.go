@@ -41,9 +41,7 @@ import (
 )
 
 const (
-	pollEvery = 10 * time.Millisecond
-	// startWithin leaves a server time to migrate a big database: an index of a
-	// few gigabytes of chats takes seconds to drop.
+	pollEvery   = 10 * time.Millisecond
 	startWithin = 50 * time.Second
 	forceAfter  = 10 * time.Second
 	endWithin   = 15 * time.Second
@@ -58,7 +56,6 @@ type serverInfo struct {
 	StoppingAt time.Time `json:"stopping_at"`
 }
 
-// hangs says whether the server never got to the end of a stop.
 func (s serverInfo) hangs() bool {
 	return !s.StoppingAt.IsZero() && time.Since(s.StoppingAt) > answerWithin
 }
@@ -256,7 +253,6 @@ func (e *env) run(opts *runOptions) error {
 		log.Info("read the login shell's environment", "took", time.Since(began))
 	})
 	defer func() {
-		// The shell is ended with the server, not left behind it.
 		stop()
 		_ = ownerenv.Wait(context.Background())
 	}()
@@ -387,7 +383,6 @@ func uiFolder() (string, error) {
 	return filepath.Join(dir, uiSource), nil
 }
 
-// joinTailnet waits for the owner's environment, whose proxy the node may need.
 func joinTailnet(ctx context.Context, config tailnet.Config) (tailnet.Node, error) {
 	if err := ownerenv.Wait(ctx); err != nil {
 		return nil, err
@@ -526,7 +521,6 @@ func (e *env) stop(stop func(paths) error) error {
 		return err
 	}
 	if err = stopRunning(p, stop); notRunning(err) {
-		// A crash leaves the socket, and the app starts a server that crashed again.
 		_ = os.Remove(p.owner)
 		e.note("The Nyte server isn't running")
 		return nil
@@ -686,8 +680,6 @@ func reachEngine(p paths) (engine string, memory *serverMemory) {
 	return engine, memory
 }
 
-// find asks which server runs. One that has the home's database and no socket is
-// starting or stopping, or hangs: it gets that long to answer or to end.
 func find(p paths, within time.Duration) (serverInfo, error) {
 	for deadline := time.Now().Add(within); ; time.Sleep(pollEvery) {
 		running, err := ask(p, within)
@@ -705,7 +697,6 @@ func find(p paths, within time.Duration) (serverInfo, error) {
 	}
 }
 
-// stopRunning stops a server, also one that is just starting or already stopping.
 func stopRunning(p paths, stop func(paths) error) error {
 	err := stop(p)
 	if notRunning(err) && store.InUse(p.database) {
@@ -797,7 +788,6 @@ func startServer(p paths, opts *runOptions) error {
 	}
 }
 
-// lostTextError is the files whose unsaved text a server that did stop couldn't keep.
 type lostTextError []string
 
 func (l lostTextError) Error() string { return "lost the unsaved text of " + strings.Join(l, ", ") }
@@ -814,7 +804,6 @@ func (l lostTextError) failure(did string) error {
 	return &failure{reason: reasonLost, headline: did + ", but some unsaved text is lost", rows: l.rows()}
 }
 
-// along has a failure that came after the loss say it too.
 func (l lostTextError) along(err error) error {
 	if failed, ok := errors.AsType[*failure](err); ok {
 		failed.rows = append(failed.rows, l.rows()...)
@@ -839,9 +828,6 @@ func stopServer(p paths) error {
 	return stopped.Lost
 }
 
-// stopServerByForce stops a server, and kills one that doesn't answer or doesn't
-// get to its end. It takes the process from the lock on this home's database,
-// and ends nothing unless that process has the lock open and runs a Nyte server.
 func stopServerByForce(p paths) error {
 	running, err := find(p, forceAfter)
 	if notRunning(err) {

@@ -15,7 +15,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// trap is a repository that names a program, which leaves the file mark.
 type trap struct {
 	t    *testing.T
 	repo *gittest.Repo
@@ -51,7 +50,6 @@ func (p *trap) ran() bool {
 	return err == nil
 }
 
-// run is a command that leaves the mark and passes on what it reads.
 func (p *trap) run() string { return "touch " + p.mark + "; cat" }
 
 func (p *trap) trust(owner *nytetest.Client, folder string, trusted bool) {
@@ -59,7 +57,6 @@ func (p *trap) trust(owner *nytetest.Client, folder string, trusted bool) {
 	owner.Call("workspace.trust", params{"folder": folder, "trusted": trusted}).AssertOK()
 }
 
-// edit changes files so that git has to read them: same size, other times.
 func (p *trap) edit() {
 	p.t.Helper()
 	p.repo.Write("a.txt", "one\nTWO\n")
@@ -82,11 +79,9 @@ func TestAnUntrustedRepositoryStartsNoFilterAndNoHookOfItsConfig(t *testing.T) {
 	t.Parallel()
 	const clean = "[filter \"own\"]\n\tclean = \"RUN\"\n\tsmudge = \"RUN\"\n\trequired"
 	for _, row := range []struct {
-		name string
-		make func(p *trap)
-		// by is a git command that starts it, status unless given.
-		by []string
-		// withheld is what git.status says is off.
+		name     string
+		make     func(p *trap)
+		by       []string
 		withheld string
 	}{
 		{"a clean filter", func(p *trap) { p.config(".git/config", clean) }, nil, "filter own"},
@@ -144,7 +139,6 @@ func TestAnUntrustedRepositoryStartsNoFilterAndNoHookOfItsConfig(t *testing.T) {
 				more["folder"] = p.repo.Dir
 				return more
 			}
-			// The config is one that changed since it was read.
 			owner.Call("git.status", in(params{})).AssertOK()
 			row.make(p)
 			p.edit()
@@ -377,7 +371,6 @@ func TestTheOwnersOwnFiltersRunInAFolderThatIsNotTrusted(t *testing.T) {
 	p.repo.Git("config", "--file", mine, "filter.own.clean", "touch "+p.mark+"; tr A-Z a-z")
 	p.repo.Git("config", "--file", mine, "filter.own.smudge", "cat")
 	t.Setenv("GIT_CONFIG_GLOBAL", mine)
-	// The repository names another program for the same filter.
 	stolen := filepath.Join(realTempDir(t), "stolen")
 	p.repo.Git("config", "filter.own.clean", "touch "+stolen+"; cat")
 	p.edit()
@@ -490,7 +483,6 @@ func TestACommitOfNothingStartsNothingOfASubmodule(t *testing.T) {
 				t.Error("a refused commit moved HEAD")
 			}
 
-			// A merge that changes nothing is still one to commit.
 			p.repo.Git("-c", "submodule.recurse=false", "merge", "-q", "-s", "ours", "--no-commit", "--no-ff", string(p.repo.Git("commit-tree", "-p", "HEAD", "-m", "side", "HEAD^{tree}"))[:40])
 			arm()
 			owner.Call("git.commit", params{"folder": p.repo.Dir, "message": "merged"}).AssertOK()

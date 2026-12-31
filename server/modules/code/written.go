@@ -31,8 +31,6 @@ var (
 
 func (q *query) inside(file string) bool { return q.rel(file) != file }
 
-// What is declared anywhere else is not the folder's to change, and neither is
-// what is installed in it, though git may not ignore it yet.
 func (q *query) ours(file string) (bool, error) {
 	if !q.inside(file) || slices.Contains(strings.Split(q.rel(file), "/"), "node_modules") {
 		return false, nil
@@ -169,8 +167,6 @@ func (q *query) targetByUse(name string, want []string, forEdit bool, prior scan
 		}
 	}
 	shift := units(name[:len(name)-len(last)])
-	// If only one declaration in the folder has the last name, the first
-	// written place leading there proves the symbol without sampling the rest.
 	if len(want) > 1 && len(inFiles) > 0 {
 		only, hasOnly, err := q.singleDeclared(last, prior)
 		if err != nil {
@@ -183,8 +179,6 @@ func (q *query) targetByUse(name string, want []string, forEdit bool, prior scan
 			}
 		}
 	}
-	// Take the first place of every file before the second of any so one busy
-	// file cannot crowd out other files before the limit is hit.
 	var asked []use
 	for round := 0; len(asked) < writtenPlacesLimit; round++ {
 		added := false
@@ -397,7 +391,6 @@ func (q *query) meant(name string, asked []use) (found *target, several, refused
 		return nil, nil, refusedFiles, nil
 	case 1:
 		one := named[0]
-		// Declarations inside the folder resolve to the declaration; external ones stay at the use site.
 		if to := one.leads[0]; len(one.leads) == 1 {
 			own, err := q.ours(to.file)
 			if err != nil {
@@ -424,7 +417,6 @@ type receiverCall struct {
 
 func (q *query) member(want []string) (*target, unresolved, error) {
 	last := want[len(want)-1]
-	// Fork so failures resolving the receiver type do not leak into the member's gaps.
 	sub := q.fork()
 	of, err := sub.target(symbolParams{Symbol: strings.Join(want[:len(want)-1], ".")})
 	if _, ok := unavailableAnswer(err); ok {

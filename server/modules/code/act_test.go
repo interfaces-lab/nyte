@@ -30,8 +30,6 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 		return planned(t, shop, renamed{Changes: plan.Changes})
 	}
 
-	// The provider resolves the action to its edit, and what it made is
-	// renamed on the text the edit leaves: one edit, with one id.
 	first := owner.Call("code.extract", params{"folder": dir, "path": "lib/price.go", "line": 2, "column": 1, "end_line": 4, "end_column": 1, "name": "sum", "plan": true})
 	plan := first.Decode[acted]("")
 	want := "diff --git a/lib/price.go b/lib/price.go\n--- a/lib/price.go\n+++ b/lib/price.go\n@@ -1,8 +1,10 @@\n def total\n-use total\n-use total\n+call sum\n call total\n call stubborn\n def stubborn\n def disabled\n class Rect\n+def sum\n+use total\n+use total\n"
@@ -48,13 +46,11 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 	}
 	sameFiles(t, "after three plans", files(t, dir), before)
 
-	// A name the provider refuses stops the whole edit.
 	if refused := call("code.extract", params{"path": "lib/price.go", "line": 2, "column": 1, "end_line": 4, "end_column": 1, "name": "refused"}); !unavailable(refused, "gopls: nothing may be named refused") {
 		t.Errorf("extracting to a name the provider refuses answers %+v, want it unavailable in its words", refused)
 	}
 	sameFiles(t, "after a name was refused", files(t, dir), before)
 
-	// Several actions are listed, and one is taken by its kind.
 	several := call("code.extract", params{"path": "lib/price.go", "line": 2, "column": 5, "to": "variable"})
 	listed := []code.Action{{Kind: "refactor.extract.variable", Title: "Extract variable"}, {Kind: "refactor.extract.variable-all", Title: "Extract 2 occurrences of total"}}
 	if !unavailable(several, "gopls offers 2 actions that match at lib/price.go:2:5; name one by kind, and by title where several have the kind") || !slices.EqualFunc(several.Actions, listed, func(a, b code.Action) bool { return a.Kind == b.Kind && a.Title == b.Title }) {
@@ -71,8 +67,6 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 		t.Errorf("extracting to what the provider has no kind for answers %+v", other)
 	}
 
-	// An edit that is resolved is formatted where the row says the provider
-	// leaves it unformatted, and a command that fails is the provider's no.
 	inline := call("code.inline", params{"path": "lib/price.go", "line": 4, "column": 6, "plan": true})
 	if want := "@@ -1,7 +1,7 @@\n def total\n use total\n use total\n-call total\n+use total\n call stubborn\n"; !strings.Contains(diffs(inline), want) || inline.Answer.State != code.Complete {
 		t.Errorf("inlining a call plans %+v, want the line the provider wrote without the spaces it left:\n%s", inline, want)
@@ -84,8 +78,6 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 		t.Errorf("inlining at a declaration answers %+v, want the provider to offer nothing there", declared)
 	}
 
-	// A command asks before it runs. What it asks and was not given is
-	// answered by name, and so is what it refuses.
 	destination := code.Input{Name: "to", Description: "destination file uri for the moved declaration", Kind: "file", Required: true}
 	needs := "gopls needs 1 input that the call does not give, or gives as it does not take it; inputs says which"
 	for to, wrong := range map[string]string{"": "not given", "lib/notes.txt": "destination file must be a go file", "../out.go": "give a path inside the folder"} {
@@ -107,8 +99,6 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 	}
 	sameFiles(t, "after what was refused", files(t, dir), before)
 
-	// The edit a command sends is collected: nothing changes for a plan, a
-	// file it makes is a row of the plan, and the whole is applied once.
 	move := call("code.move", params{"symbol": "lib/notes.go:note", "to": "lib/made.go", "plan": true})
 	rows := []code.Change{{Path: "lib/made.go", Edits: 1, Operation: "create"}, {Path: "lib/notes.go", Edits: 1}}
 	bare := slices.Clone(move.Changes)
@@ -128,7 +118,6 @@ func TestAnEditIsTakenWhereverTheProviderPutsItAndAppliedOnce(t *testing.T) {
 		t.Errorf("after the move the files are %q, want the declaration in the new file", after)
 	}
 	sameFiles(t, "the plan's diff, applied by git", planned(move), after)
-	// To a file that is there, the declaration goes to its end.
 	back := call("code.move", params{"symbol": "lib/made.go:note", "to": "lib/notes.go"})
 	if after := files(t, dir); !back.Applied || after["lib/notes.go"] != "def note\n" || after["lib/made.go"] != "" {
 		t.Errorf("moving back answers %+v and leaves %q", back, after)
@@ -167,8 +156,6 @@ func TestAnActionChangesADocumentInPlace(t *testing.T) {
 	}
 	sameFiles(t, "after an edit to a document", files(t, dir), before)
 
-	// The provider is shown the document as it is again: the same call now
-	// plans another edit.
 	delete(extract, "expect")
 	extract["plan"] = true
 	if next := owner.Call("code.extract", extract).Decode[acted](""); next.ID == plan.ID || !strings.Contains(diffs(next), "-def both\n") {
@@ -204,11 +191,9 @@ func TestAProviderWithoutAnOperationSaysSo(t *testing.T) {
 			t.Errorf("%s answers %+v, want %+v", method, got, want)
 		}
 	}
-	// A manifest no language server reads has no provider to name.
 	if got := owner.Call("code.deps", params{"folder": dir, "path": "package.json"}).Decode[acted](""); got.Answer.State != code.Unavailable || got.Answer.Provider != "" || got.Answer.Reason != "no language server serves package.json" {
 		t.Errorf("the dependencies of package.json answer %+v, want it unavailable for want of a server", got)
 	}
-	// What it offers is still reached by its kind.
 	if got := owner.Call("code.act", params{"folder": dir, "path": "lib/host.ts", "line": 5, "column": 5, "kind": "refactor.extract.variable", "plan": true}).Decode[acted](""); !strings.Contains(diffs(got), "+def newVar\n") || got.Answer.Provider != "typescript" {
 		t.Errorf("an action taken by its kind plans %+v, want the provider's edit", got)
 	}

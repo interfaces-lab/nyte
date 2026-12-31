@@ -346,7 +346,6 @@ func (c *Chats) letGoIn(ctx context.Context, tx *store.Tx, run id.Run) (done boo
 		return true, nil, err
 	}
 
-	// A call this write's batch saved isn't in work yet.
 	written, err := store.RunEntries[Message](ctx, tx, run)
 	if _, open := calls(written); err != nil || len(open) > 0 {
 		return false, nil, err

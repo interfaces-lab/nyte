@@ -48,11 +48,10 @@ const (
 )
 
 type conclusion struct {
-	outcome store.RunStatus
-	reason  string
-	failure store.Failure
-	by      stopper
-	// heldBefore says the queue was held already when the stop came.
+	outcome    store.RunStatus
+	reason     string
+	failure    store.Failure
+	by         stopper
 	heldBefore bool
 	told       bool
 	read       shown
@@ -123,8 +122,6 @@ func (c *Chats) Recover(ctx context.Context) error {
 			if err := store.SetRunStatus(ctx, tx, run, store.RunQueued, "", ""); err != nil {
 				return err
 			}
-			// The call that waited on a subagent is over, so its report has to
-			// come as a message.
 			children, err := store.ChildrenOfRun(ctx, tx, run.ID)
 			if err != nil {
 				return err
@@ -162,10 +159,6 @@ func (c *Chats) Recover(ctx context.Context) error {
 	})
 }
 
-// resumes says whether the next server takes the run up again. A continuation
-// run can't be: its input is an entry of an earlier run, and only the engine
-// that started it knew what it was recording. An inner run ended with the
-// process of the agent it ran in.
 func resumes(run store.Run, written []store.Node[Message]) bool {
 	return !run.Inner && (run.Compact != nil || slices.ContainsFunc(written, func(node store.Node[Message]) bool { return node.ID == run.Input }))
 }
@@ -200,9 +193,6 @@ func (c *Chats) retryRun(ctx context.Context, _ api.Owner, p retryParams) (api.N
 		if !resumes(run, written) || at < 0 && run.Compact == nil {
 			return apiErr(api.CodeConflict, "This run can't be tried again. Send a message instead.")
 		}
-		// The next try writes the reply from its start: some models refuse a
-		// history that ends in a reply of their own. An external agent goes on
-		// from what it wrote.
 		if at >= 0 && !run.External && cutOff(written[at].Body) {
 			if err := store.DropLast(ctx, tx, chat.ID, written[at].ID, *written[at].Parent); err != nil {
 				return err
@@ -219,8 +209,6 @@ func (c *Chats) retryRun(ctx context.Context, _ api.Owner, p retryParams) (api.N
 	})
 }
 
-// cutOff is of the reply conclude saved from what a run was still writing. One
-// the engine saved says what it used.
 func cutOff(message Message) bool {
 	return message.Role == RoleAssistant && message.Usage == nil
 }
@@ -271,8 +259,6 @@ func (c *Chats) releaseWithdrawn(ctx context.Context, _ api.Owner, p releasePara
 	return api.None{}, err
 }
 
-// give leaves what a stop of the run takes back to the caller, until it leaves
-// or its connection closes.
 func (c *Chats) give(ctx context.Context, chat id.Chat, run id.Run) (leave func()) {
 	c.mu.Lock()
 	c.giving[run]++
@@ -295,8 +281,6 @@ func (c *Chats) give(ctx context.Context, chat id.Chat, run id.Run) (leave func(
 	}
 }
 
-// unclaimed is what stops took back of the chat that is for any client to put
-// in a draft.
 func (c *Chats) unclaimed(chat id.Chat) []Withdrawn {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -395,12 +379,10 @@ func isNotFound(err error) bool {
 	return ok && refused.Code == api.CodeNotFound
 }
 
-// stopAll stops runs at once, by force where the engine doesn't confirm.
 func (c *Chats) stopAll(ctx context.Context, runs []store.Run) error {
 	halted := make([]*settling, len(runs))
 	for i, run := range runs {
 		var err error
-		// Another delete can take the chat of one of them away meanwhile.
 		if halted[i], err = c.halt(ctx, run, stopOnTheWay); err != nil && !isNotFound(err) {
 			return err
 		}
@@ -438,9 +420,6 @@ func (c *Chats) force(ctx context.Context, run id.Run) error {
 	return err
 }
 
-// waitedOn lists the live runs of the subagents a run waits on, which end with
-// it. A background one goes on, as do the agents of a workflow, which no call
-// waits on. Each has a Stop of its own.
 func (c *Chats) waitedOn(ctx context.Context, run id.Run) ([]store.Run, error) {
 	delegated, err := store.ChildrenOfRun(ctx, c.store, run)
 	errs := []error{err}
@@ -478,7 +457,6 @@ func (c *Chats) halt(ctx context.Context, run store.Run, by stopper) (*settling,
 		if err := holdQueue(ctx, tx, now.Chat); err != nil {
 			return err
 		}
-		// A run that is stopping already is held by that stop, not by what came before.
 		heldBefore = chat.Held && !now.Status.Stopping()
 		if now.Status == store.RunQueued {
 			taken, err = c.conclude(ctx, tx, now, conclusion{outcome: store.RunStopped, by: by, heldBefore: heldBefore})
@@ -642,7 +620,6 @@ func (c *Chats) settle(ctx context.Context, asked store.Run, end conclusion, fir
 		concluded(c, run)
 		c.mu.Lock()
 		if s.err == nil {
-			// A run tried again since is another engine's work.
 			if work != nil && c.working[run] == work {
 				delete(c.working, run)
 				c.wakeWorking()
@@ -758,8 +735,6 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 		if taken, waiting, err = c.takeBack(ctx, tx, chat, run, waiting, kept); err != nil {
 			return nil, err
 		}
-		// What the owner sent into the run goes on without it, and the hold was
-		// only this stop's.
 		if !kept && taken == nil && slices.ContainsFunc(waiting, ownSteer) {
 			if err := sendOn(ctx, tx, &chat); err != nil {
 				return nil, err
@@ -771,7 +746,6 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 	case len(waiting) == 0 && !chat.Held:
 		return taken, nil
 	case end.outcome == store.RunStopped && taken == nil && chat.Held && len(waiting) > 0:
-		// A stop that gave nothing back starts nothing, whatever waits.
 		return nil, nil
 	case end.outcome == store.RunFailed && failsNextToo(end.failure):
 		if err := holdQueue(ctx, tx, run.Chat); err != nil {
@@ -783,14 +757,10 @@ func (c *Chats) conclude(ctx context.Context, tx *store.Tx, run store.Run, end c
 	return taken, goOn(ctx, tx, run.Chat)
 }
 
-// failsNextToo is of a failure the next message would only meet again until the
-// owner has done something about it.
 func failsNextToo(failure store.Failure) bool {
 	return failure == store.FailureQuota || failure == store.FailureAuth || failure == store.FailureContextWindow
 }
 
-// answerOpen gives each call still open the outcome unknown, and returns the
-// chat's head after them.
 func answerOpen(ctx context.Context, tx *store.Tx, run store.Run, head *id.Entry, open []Part, unsaved map[string]*unsavedCalls) (*id.Entry, error) {
 	for _, call := range open {
 		unknown := resultMessage(call, noResult, OutcomeUnknown, nil, 0)

@@ -123,9 +123,7 @@ interface CommandSpecsInput {
   readonly terminalOpen?: boolean;
   readonly problemsOpen?: boolean;
   readonly reviewing?: number;
-  /** Undefined against a server that has no `tests.list`. */
   readonly tests?: TestCommands | undefined;
-  /** Undefined against a server that has no debugger for the editor. */
   readonly debug?: DebugCommands | undefined;
 }
 

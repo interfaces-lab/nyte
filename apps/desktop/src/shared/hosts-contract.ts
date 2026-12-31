@@ -49,7 +49,6 @@ export type LandEnd =
       readonly folder: string;
       readonly branch: string;
       readonly files: number;
-      /** The branch also holds the edits that travelled, because the agent's change builds on them. */
       readonly mixed: boolean;
       readonly left: readonly LeftBehind[];
     }
@@ -61,9 +60,7 @@ export interface ApplyEnd {
 }
 
 export interface HostsBridge {
-  /** The host this window shows, or null when it shows this machine. */
   readonly current: ShellHost | null;
-  /** The app's preferences when the page loaded, or null when no window has shared any. */
   readonly preferences: Preferences | null;
   sharePreference(key: string, value: string): void;
   onPreference(listener: (key: string, value: string) => void): () => void;
@@ -74,9 +71,7 @@ export interface HostsBridge {
   onPairing(listener: (step: PairingStep) => void): () => void;
   cancelPairing(): void;
   remove(host: string): Promise<void>;
-  /** Finds this machine's checkout of the repository in a folder of the window's host. */
   changesHere(folder: string): Promise<ChangesHere | null>;
-  /** Opens this machine's uncommitted work in a new worktree on the window's host. */
   bring(input: {
     readonly chat: string;
     readonly from: string;
@@ -92,7 +87,6 @@ export interface HostsBridge {
     readonly url: string;
     readonly path: string;
   }): Promise<void>;
-  /** Puts what a folder on the window's host changed on a new branch in this machine's checkout. */
   land(folder: string): Promise<LandEnd>;
   apply(input: { readonly move: string; readonly folder: string }): Promise<ApplyEnd>;
 }

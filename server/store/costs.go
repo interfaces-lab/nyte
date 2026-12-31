@@ -5,12 +5,10 @@ import (
 	"time"
 )
 
-// Costs is what a store was asked to do, which a machine under load doesn't
-// change, and the longest a write kept the others waiting, which it does.
+// Costs is what a store was asked to do and the longest a write kept the others waiting.
 type Costs struct {
 	Statements, Commits, Snapshots int64
-	// Read are the bytes of entries' bodies that were read, and ReadHeld those
-	// of them read while every other write waited.
+	// Read are the bytes of entries' bodies that were read, and ReadHeld those read while every other write waited.
 	Read, ReadHeld int64
 	Held           time.Duration
 }
@@ -30,7 +28,6 @@ func (s *Store) TakeCosts() Costs {
 	}
 }
 
-// hold is called only by the write loop; a race with TakeCosts loses one hold.
 func (c *costs) hold(took time.Duration) {
 	if int64(took) > c.held.Load() {
 		c.held.Store(int64(took))

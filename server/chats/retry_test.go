@@ -32,8 +32,6 @@ func TestTryAgainQueuesTheSameRunOnceHoweverOftenItIsSent(t *testing.T) {
 	waiting.Cancel()
 }
 
-// tried is a chat whose run failed and was tried again and claimed, after a
-// first try that called a tool when tool is set and left what it was writing.
 func tried(t *testing.T, tool bool) *scene {
 	t.Helper()
 

@@ -33,7 +33,6 @@ export interface LaunchRun {
 
 export interface LaunchReport {
   readonly app: string;
-  /** The launch right after an install, which stages the server and its runtime. */
   readonly first: LaunchRun;
   readonly cold: LaunchSummary;
   readonly runs: readonly LaunchRun[];

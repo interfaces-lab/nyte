@@ -3,7 +3,6 @@ import type { IpcRendererEvent } from "electron";
 import { HOSTS_CHANNELS } from "../shared/hosts-contract.ts";
 import type { HostsBridge, HostsStart, PairingStep, ShellHost } from "../shared/hosts-contract.ts";
 
-// WARNING: read before the page runs, which picks its theme and what it offers by the answer.
 const { current, preferences }: HostsStart = ipcRenderer.sendSync(
   HOSTS_CHANNELS.start,
   location.origin,

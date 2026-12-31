@@ -8,14 +8,9 @@ import (
 	"strings"
 )
 
-// movers are the git commands that write files as they move HEAD, as its log
-// names them. A commit isn't one: it takes the files as they are.
 var movers = []string{"am", "checkout", "cherry-pick", "merge", "pull", "rebase", "reset", "revert"}
 
-// HeadMoves says which commit HEAD is at, and how git itself changed the file
-// at path since HEAD was at since: the text before and after, for what git did
-// between two commits of somebody's. While it can't tell, as during a rebase or
-// when the file, which holds text, isn't as HEAD has it, it answers since again.
+// HeadMoves says which commit HEAD is at, and how git itself changed the file at path since HEAD was at since.
 func (w *Workspace) HeadMoves(ctx context.Context, path, since, text string) (head string, moves [][2]string) {
 	r, release, err := w.repository(ctx, filepath.Dir(path))
 	if err != nil {
@@ -75,8 +70,7 @@ func (w *Workspace) HeadMoves(ctx context.Context, path, since, text string) (he
 	return head, moves
 }
 
-// GitWoken is closed when something next changes in the repository of folder,
-// and never without one.
+// GitWoken is closed when something next changes in the repository of folder.
 func (w *Workspace) GitWoken(ctx context.Context, folder string) <-chan struct{} {
 	r, release, err := w.repository(ctx, folder)
 	if err != nil {

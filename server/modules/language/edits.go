@@ -41,10 +41,8 @@ type (
 		Applied       bool   `json:"applied"`
 		FailureReason string `json:"failureReason,omitzero"`
 		FailedChange  *int   `json:"failedChange,omitzero"`
-		// left is the files that stay changed though the edit failed, and planned
-		// what it was to do.
-		left    []string
-		planned []Planned
+		left          []string
+		planned       []Planned
 	}
 )
 
@@ -89,8 +87,6 @@ func (done applied) refused() error {
 	return &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("%s; the edit was undone, but not in %s", done.FailureReason, strings.Join(done.left, ", "))}
 }
 
-// applied plans an edit's steps for the files as they are now, where each fits,
-// and applies them. A folder has no text to plan.
 func (in *instance) applied(ctx context.Context, steps []change, fits func(file string, shared workspace.Shared) bool) applied {
 	files := slices.DeleteFunc(slices.Clone(steps), func(step change) bool {
 		info, err := os.Stat(step.path)
@@ -105,21 +101,36 @@ func (in *instance) applied(ctx context.Context, steps []change, fits func(file 
 	return done
 }
 
-// commanded counts a command among those that run, until done.
 func (in *instance) commanded(command *Server) (done func()) {
+	in.commands.RLock()
 	in.mu.Lock()
-	defer in.mu.Unlock()
 	in.running = append(in.running, command)
+	in.mu.Unlock()
 	return func() {
 		in.mu.Lock()
-		defer in.mu.Unlock()
 		in.running = slices.DeleteFunc(in.running, func(each *Server) bool { return each == command })
+		in.mu.Unlock()
+		in.commands.RUnlock()
 	}
 }
 
-// applyEdit applies an edit the server sends, which only a command does: what
-// asks a question can ask it again. The files have to be as the server was shown
-// them when the command began, or as the command left them.
+func (in *instance) collecting(ctx context.Context, edits *[]jsontext.Value) (done func(), err error) {
+	in.commands.Lock()
+	if err := ctx.Err(); err != nil {
+		in.commands.Unlock()
+		return nil, err
+	}
+	in.mu.Lock()
+	in.collected = edits
+	in.mu.Unlock()
+	return func() {
+		in.mu.Lock()
+		in.collected = nil
+		in.mu.Unlock()
+		in.commands.Unlock()
+	}, nil
+}
+
 func (in *instance) applyEdit(ctx context.Context, params jsontext.Value) applied {
 	var p struct {
 		Edit jsontext.Value `json:"edit"`
@@ -214,8 +225,6 @@ func changes(raw jsontext.Value) ([]change, error) {
 	return steps, nil
 }
 
-// apply applies an edit's steps to the files as the plan read them: all of
-// them, or none. A step that fails has the ones before it undone.
 func (in *instance) apply(ctx context.Context, steps []change, planned []Planned) applied {
 	in.syncing.Lock()
 	defer in.syncing.Unlock()
@@ -273,8 +282,6 @@ func (in *instance) apply(ctx context.Context, steps []change, planned []Planned
 			return applied{FailureReason: err.Error(), FailedChange: &failed, left: revert(before)}
 		}
 	}
-	// The writes under the root did not each wait for the folder's watch to
-	// see them, which takes longer than the write. It is waited for once.
 	if err := in.files.Settle(ctx, in.root); err != nil {
 		return applied{FailureReason: err.Error(), left: slices.Sorted(maps.Keys(touched))}
 	}
@@ -283,14 +290,11 @@ func (in *instance) apply(ctx context.Context, steps []change, planned []Planned
 
 var errKept = errors.New("this can't be undone")
 
-// An undoing is what undoes a step made in a file.
 type undoing struct {
 	path string
 	undo func() error
 }
 
-// revert undoes steps, the last first, and answers with the files where one
-// could not be undone, sorted.
 func revert(made []undoing) (left []string) {
 	for _, each := range slices.Backward(made) {
 		if !slices.Contains(left, each.path) && each.undo() != nil {
@@ -301,8 +305,6 @@ func revert(made []undoing) (left []string) {
 	return left
 }
 
-// textRun counts the steps, from the first, that edit texts in one folder,
-// each in a file of its own: none when the first doesn't edit a text.
 func (in *instance) textRun(steps []change) int {
 	folder, _ := in.place(steps[0].path)
 	seen := map[string]bool{}
@@ -315,11 +317,6 @@ func (in *instance) textRun(steps []change) int {
 	return len(steps)
 }
 
-// rewrite makes a run of steps that textRun counts, in one go, and answers
-// with what undoes each it made: put back the text the file had, if nobody
-// has changed it since. read has each file's text as the apply first read
-// it, still the file's while at has its version. The steps before one whose
-// text can't be read are made, and not that one.
 func (in *instance) rewrite(ctx context.Context, run []change, at map[string]string, read map[string]workspace.Shared) ([]undoing, error) {
 	folder, _ := in.place(run[0].path)
 	if folder == in.root {
@@ -356,9 +353,6 @@ func (in *instance) rewrite(ctx context.Context, run []change, at map[string]str
 	return made, cmp.Or(err, unread)
 }
 
-// step makes one change that doesn't edit a text, and answers with what
-// undoes it: nil when it changed nothing. at has the version each file is at,
-// as the steps and what undid them left it.
 func (in *instance) step(ctx context.Context, c change, at map[string]string) (undo func() error, err error) {
 	folder, path := in.place(c.path)
 	if folder == in.root {
@@ -445,15 +439,7 @@ func (in *instance) step(ctx context.Context, c change, at map[string]string) (u
 	return func() error { return errKept }, nil
 }
 
-// ordered returns edits, which LSP applies all at once to text as it was,
-// in an order that applies them one after another as documents.change does:
-// the last in the text first, and of those that start at the same place, the
-// one that ends last first, then the later in the list first, so that inserts
-// at one place keep their order. In a text with a \r\n in it, what an edit
-// writes has the line break of the line it starts on, as an editor writes a
-// line typed into it: a server such as gopls writes \n there too.
 func ordered(text string, edits []TextEdit) []workspace.Edit {
-	// crlf says of each line break whether it is a \r\n.
 	var crlf []bool
 	if strings.Contains(text, "\r\n") {
 		for at := range len(text) {

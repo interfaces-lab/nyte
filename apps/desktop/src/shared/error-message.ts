@@ -21,10 +21,7 @@ function refusalText(code: ServerErrorCode, message: string): string {
   }
 }
 
-/**
- * The message without what Electron puts in front of an error that crosses from the main process,
- * and without the server's IDs and method names.
- */
+/** The message without what Electron puts in front of an error from the main process, and without the server's IDs and method names. */
 export function errorMessage(cause: unknown): string {
   if (!(cause instanceof Error)) return String(cause);
   const message = cause.message.replace(WRAPPED, "");

@@ -37,7 +37,6 @@ export function FileCodeView(input: {
   readonly onViewer: (viewer: CodeViewHandle<undefined, undefined> | null) => void;
   readonly path: string;
   readonly name: string;
-  /** The language chosen for the file, or undefined to go by its name. */
   readonly lang: SupportedLanguages | undefined;
   readonly editKey: string;
   readonly text: () => string;
@@ -46,7 +45,6 @@ export function FileCodeView(input: {
   readonly options: CodeViewReactOptions<undefined, undefined>;
   readonly onEdited: (editor: ItemEditor, changes: readonly EditorChange[]) => void;
   readonly onEnded: (editor: ItemEditor) => void;
-  /** The view is about to unmount, its editor still holding the text. */
   readonly onUnmount: () => void;
   readonly onScroll: (top: number) => void;
 }): ReactElement {

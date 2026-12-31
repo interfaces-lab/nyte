@@ -37,15 +37,11 @@ func TestCheckListsErrorsCountsTheRestAndNamesWhoChecked(t *testing.T) {
 		{[]string{"code", "check", "main.ts", "../lib"}, "main.ts:3:5 error fake(undefined): undefined: gone\ncomplete: 1 error; 1 warning, 1 hint not listed; typescript checked 2 files\n", 3},
 		{[]string{"code", "check", "main.ts", "--severity", "warning"}, "main.ts:3:5 error fake(undefined): undefined: gone\nmain.ts:5:1 warning fake(warned): slow\ncomplete: 1 error, 1 warning; 1 hint not listed; typescript checked 1 file\n", 3},
 		{[]string{"code", "check", "main.ts", "--severity", "hint"}, "main.ts:3:5 error fake(undefined): undefined: gone\nmain.ts:4:1 hint fake(noted): tidy this\nmain.ts:5:1 warning fake(warned): slow\ncomplete: 1 error, 1 warning, 1 hint; typescript checked 1 file\n", 3},
-		// A clean check is one line.
 		{[]string{"code", "check", "notes.ts", "../lib"}, "complete: no errors; typescript checked 2 files\n", 0},
 		{[]string{"code", "check", "../README.md"}, "partial: nothing was checked; not checked: README.md (no language server serves it)\n", 4},
-		// The last line counts the files left out, and --all names each, by
-		// its path from the folder as that line does.
 		{[]string{"code", "check", "notes.ts", "../py"}, "partial: no errors; typescript checked 1 file; not checked: py/a.py and 1 more (pyright has no diagnosticProvider)\n", 4},
 		{[]string{"code", "check", "notes.ts", "../py", "../README.md", "--all"}, "not checked: README.md (no language server serves it)\nnot checked: py/a.py (pyright has no diagnosticProvider)\nnot checked: py/b.py (pyright has no diagnosticProvider)\npartial: no errors; typescript checked 1 file; not checked: README.md (no language server serves it); py/a.py and 1 more (pyright has no diagnosticProvider)\n", 4},
 		{[]string{"code", "check", "notes.ts", "../README.md"}, "partial: no errors; typescript checked 1 file; not checked: README.md (no language server serves it)\n", 4},
-		// Errors end the command the same way however much was checked.
 		{[]string{"code", "check", "main.ts", "../README.md"}, "main.ts:3:5 error fake(undefined): undefined: gone\npartial: 1 error; 1 warning, 1 hint not listed; typescript checked 1 file; not checked: README.md (no language server serves it)\n", 3},
 	} {
 		if stdout, stderr, code := runIn(t, app, home, tc.args...); stdout != tc.want || stderr != "" || code != tc.code {

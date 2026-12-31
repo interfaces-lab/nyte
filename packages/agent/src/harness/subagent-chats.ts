@@ -117,12 +117,11 @@ export function subagentChats(options: {
       }
     });
     const subagent: Shown = {
-      // WARNING: a chat that is known is told at once, as its next run waits for one the owner has going there.
       opened: (async () => {
-        const known = await before?.opened;
+        const resumed = await before?.opened;
 
         return (
-          known ??
+          resumed ??
           turn.promise.then(
             (opened) => opened.chat.id,
             () => undefined,

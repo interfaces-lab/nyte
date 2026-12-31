@@ -24,11 +24,8 @@ import (
 )
 
 const (
-	// mostFollowed is how many files that runs changed are followed at once.
 	mostFollowed = 100
-	// askAgain is how often a server is looked for that is ready for a file
-	// whose server failed.
-	askAgain = 2 * time.Second
+	askAgain     = 2 * time.Second
 )
 
 type Problems struct {
@@ -71,7 +68,6 @@ func (p *Problems) Methods() []api.Method {
 	}
 }
 
-// A folder is followed while a client watches it.
 type folder struct {
 	*Problems
 	path  string
@@ -150,16 +146,11 @@ func (p *Problems) follow(path string) (*folder, func(), error) {
 	}, nil
 }
 
-// run follows the files that are open and those written while a run goes, and
-// lets go of the others. It looks again whenever the servers of a file may
-// have changed, as when it is assigned a language.
 func (f *folder) run(ctx context.Context) {
 	var since time.Time
 	for {
 		going, moved := f.here()
 		if len(going) > 0 && since.IsZero() {
-			// A run that began before the folder was followed, or before its
-			// first write was heard of, may have written already.
 			since = slices.MinFunc(going, func(a, b chats.AtWork) int { return a.Began.Compare(b.Began) }).Began
 			f.writtenSince(ctx, since)
 		}
@@ -206,8 +197,6 @@ func (f *folder) run(ctx context.Context) {
 	}
 }
 
-// here is the runs going in the folder, in one that holds it or in one it
-// holds.
 func (f *folder) here() ([]chats.AtWork, <-chan struct{}) {
 	going, moved := f.going()
 	return slices.DeleteFunc(going, func(run chats.AtWork) bool { return !within(f.path, run.Folder) && !within(run.Folder, f.path) }), moved
@@ -218,8 +207,6 @@ func within(folder, path string) bool {
 	return err == nil && filepath.IsLocal(rel)
 }
 
-// start follows a file its language server isn't asked about yet. The caller
-// holds mu.
 func (f *folder) start(ctx context.Context, path string) {
 	if f.files[path] != nil || f.language.Named(filepath.Join(f.path, path)) == "" {
 		return
@@ -260,10 +247,7 @@ func (f *folder) wake() {
 	f.changed = make(chan struct{})
 }
 
-// report takes in what a server finds in a file now. A problem it had before
-// stays what it was, wherever in the file it is by now.
 func (f *folder) report(path string, followed *file, found []api.JSONObject, checked bool) {
-	// The write a problem comes from can be heard of after the problem.
 	f.disk.Flush()
 	going, _ := f.here()
 	typed, _ := f.Problems.files.Documents(f.path)
@@ -290,10 +274,6 @@ func (f *folder) report(path string, followed *file, found []api.JSONObject, che
 	f.wake()
 }
 
-// causes is the runs that were going when the last change that can have made
-// a new problem in a file was written to the disk. That is the last change to
-// the file, or to any file when this one is as it was when it was last
-// checked. It is none when a client made the last change to a text.
 func (f *folder) causes(path string, checked time.Time, typed map[string]time.Time, going []chats.AtWork) []id.Run {
 	byClient, onDisk := typed[path], f.written[path]
 	if !latest(byClient, onDisk).After(checked) {
@@ -331,8 +311,6 @@ func keyOf(diagnostic api.JSONObject) string {
 	return string(key)
 }
 
-// onDisk notes the files written while a run goes, but for the save of a
-// document's text.
 func (f *folder) onDisk(events []workspace.DiskEvent) {
 	going, _ := f.here()
 	if len(going) == 0 {
@@ -365,7 +343,6 @@ func (f *folder) onDisk(events []workspace.DiskEvent) {
 	f.wrote(paths, func(string) time.Time { return time.Now() })
 }
 
-// writtenSince notes the files the disk says were written since a time.
 func (f *folder) writtenSince(ctx context.Context, since time.Time) {
 	listed, _, err := f.Problems.files.Listed(ctx, f.path)
 	if err != nil {
@@ -395,7 +372,6 @@ func (f *folder) wrote(paths []string, at func(path string) time.Time) {
 	defer f.mu.Unlock()
 	for _, path := range paths {
 		if _, is := slices.BinarySearch(listed, filepath.ToSlash(path)); !is {
-			// Gone, or ignored by git, as an installed package is.
 			if file := f.files[path]; file != nil {
 				file.stop()
 				delete(f.files, path)
@@ -411,8 +387,6 @@ func (f *folder) wrote(paths []string, at func(path string) time.Time) {
 	f.wake()
 }
 
-// chatsOf is the chats of the runs that still go, without a subagent's whose
-// parent is one of them.
 func chatsOf(runs []id.Run, going []chats.AtWork) []id.Chat {
 	still := slices.DeleteFunc(slices.Clone(going), func(run chats.AtWork) bool { return !slices.Contains(runs, run.Run) })
 	var named []id.Chat

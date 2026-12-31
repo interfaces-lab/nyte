@@ -21,10 +21,6 @@ const (
 	forkedChat   = "441c280f-e13f-4b4b-a351-3c99dcb7ae78"
 )
 
-// nyte033 is what Nyte 0.3.3 itself wrote for a pinned chat whose run called
-// two tools at once and then one that failed, a copy of it, an archived chat
-// and a subagent's. The folder they ran in reads {folder}.
-//
 //go:embed testdata/nyte-0.3.3.sql
 var nyte033 string
 

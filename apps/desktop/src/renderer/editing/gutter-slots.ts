@@ -42,10 +42,7 @@ function sheetCss(lane: boolean, tests: boolean): string {
   ].join("\n");
 }
 
-/**
- * The slots in the gutter of one document as it is drawn, for the controls of its tests, its
- * breakpoints and its folds. The editor draws the lines in view, so the slots follow what it draws.
- */
+/** The slots in the gutter of one document as it is drawn, for the controls of its tests, breakpoints and folds. */
 export class GutterSlots {
   private readonly listeners = listenerSet();
 
@@ -68,12 +65,10 @@ export class GutterSlots {
 
   readonly subscribe = (listener: () => void): (() => void) => this.listeners.subscribe(listener);
 
-  /** The document as it is drawn, which the controls in its gutter are slotted into. */
   get host(): HTMLElement | undefined {
     return this.at;
   }
 
-  /** The lines with a slot of this kind that are drawn now. */
   drawn(kind: SlotKind): ReadonlySet<number> {
     return this.shown.get(kind) ?? NO_LINES;
   }
@@ -91,7 +86,6 @@ export class GutterSlots {
     this.schedule();
   }
 
-  /** Makes room for breakpoints, in a file whose program can be debugged. */
   lane(on: boolean): void {
     if (on === this.laned) return;
     this.laned = on;

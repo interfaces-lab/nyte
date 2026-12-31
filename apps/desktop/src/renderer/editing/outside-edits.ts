@@ -9,10 +9,7 @@ export interface Span {
   readonly text: string;
 }
 
-/**
- * Pierre remaps a caret inside an edit to its end, so edits as small as the change keep every caret outside them
- * where it was.
- */
+/** Pierre remaps a caret inside an edit to its end, so edits as small as the change keep every caret outside them where it was. */
 export function replaceContents(
   editor: Pick<Editor, "getFile" | "getText" | "applyEdits">,
   contents: string,
@@ -76,7 +73,6 @@ function withoutLastBreak(previous: string, { start, end, text }: Span): Span {
   if (text !== "" && start < end) return { start, end: end - 1, text: text.slice(0, -1) };
   if (text !== "") return { start: start - 1, end: end - 1, text: `\n${text.slice(0, -1)}` };
   if (previous[start - 2] !== "\r") return { start: Math.max(start - 1, 0), end: end - 1, text };
-  // WARNING: no position is between the two halves of "\r\n", so the line before is written anew.
   const line = previous.lastIndexOf("\n", start - 2) + 1;
 
   return { start: line, end: end - 1, text: previous.slice(line, start - 1) };

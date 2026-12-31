@@ -12,8 +12,7 @@ type Each struct {
 	held map[string]chan struct{}
 }
 
-// Take returns once nobody else has the key, or with ctx's error when ctx ends
-// first. Call done to let the next one have it.
+// Take returns once nobody else has the key, or with ctx's error when ctx ends first.
 func (e *Each) Take(ctx context.Context, key string) (done func(), err error) {
 	for {
 		e.mu.Lock()

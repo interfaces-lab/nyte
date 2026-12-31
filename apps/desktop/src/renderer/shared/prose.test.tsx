@@ -135,6 +135,23 @@ test("a path is cited by the text it shows, both as it draws and when the files 
   expect(again.toSorted()).toEqual(first.toSorted());
 });
 
+test("code inside a link is not cited as a path, and code inside a table cell is", () => {
+  const asked: string[] = [];
+  const cite = (target: string, from: "link" | "code") => {
+    asked.push(`${from} ${target}`);
+
+    return undefined;
+  };
+
+  mount(
+    <Markdown citeFile={cite}>
+      {"[`linked.ts`](https://example.com)\n\n| File |\n| --- |\n| `cell.ts` |\n"}
+    </Markdown>,
+  );
+  expect(asked).toContain("code cell.ts");
+  expect(asked).not.toContain("code linked.ts");
+});
+
 test("a code block that gets its language late is highlighted", async () => {
   vi.resetModules();
   const { CodeBlock } = await import("@nyte-ai/ui/markdown");

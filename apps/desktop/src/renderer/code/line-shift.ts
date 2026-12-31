@@ -2,10 +2,7 @@ import type { EditorChange } from "@nyte-ai/ui/diffs/edit";
 
 export type LineChange = Pick<EditorChange, "range" | "text">;
 
-/**
- * Where a line, counted from 1, is after an edit. Undefined when the edit took it away, or put
- * other text in its place across lines. An edit inside the line leaves it where it is.
- */
+/** Where a line, counted from 1, is after an edit; undefined when the edit took it away. */
 export function shiftLine(line: number, changes: readonly LineChange[]): number | undefined {
   let shifted = line;
 

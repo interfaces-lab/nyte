@@ -11,7 +11,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest"
 )
 
-// cancels is a log that ends a start at the first thing it is told.
 type cancels struct {
 	slog.Handler
 
@@ -28,12 +27,10 @@ func TestAStartThatEndsHalfwayLeavesTheUnsavedTextForTheNext(t *testing.T) {
 
 	r := nytetest.New(t)
 	folder := t.TempDir()
-	unsaved(t, r, folder, "notes.txt")
+	openUnsaved(t, r, folder, "notes.txt")
 	version := r.Owner().Call("documents.read", params{"folder": folder, "path": "notes.txt"}).JSON().Equals("dirty", true).Decode[string]("text")
 	r.Close()
 
-	// A text that can't be read is told as the others are put back, and a
-	// SIGTERM at that moment cancels the start.
 	broken := filepath.Join(r.Home(), "workspace", "unsaved", "broken.json")
 	if err := os.WriteFile(broken, []byte("{"), 0o600); err != nil {
 		t.Fatal(err)

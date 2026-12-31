@@ -13,8 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// An id names one text. A call that changes something with an id works on that
-// text and its file, or is refused and changes nothing.
 func TestAnIDNamesOneTextWhereverFilesGo(t *testing.T) { //nolint:tparallel // t.Setenv allows it for the subtests alone.
 	t.Setenv("PATH", ownTrash(t))
 	type move struct{ from, to string }
@@ -101,13 +99,10 @@ func TestAnIDNamesOneTextWhereverFilesGo(t *testing.T) { //nolint:tparallel // t
 							stays, returns := there == "unsaved text", moves[len(moves)-1].to == moves[0].from
 							switch {
 							case !dirty && stays && returns:
-								// The unsaved text went along with the file, and is there now.
 								want = ""
 							case !dirty && stays && restarts && !reused:
-								// No text and no file is left for the id.
 								want = ""
 							case !dirty && stays && reused:
-								// The document stayed, and its file was written anew.
 								want = "made\n"
 							}
 							if leads := now.texts[first].ID == first; leads != (want != "") || leads && now.texts[first].Text != want {
@@ -227,8 +222,6 @@ func (w *named) step(step, id string) {
 	w.changed(step, id, was, refused)
 }
 
-// changed checks that a call with id changed its text and its file alone, and
-// nothing when it was refused.
 func (w *named) changed(step, id string, was looked, refused bool) {
 	w.t.Helper()
 	now := w.look()

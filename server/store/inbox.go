@@ -42,8 +42,7 @@ type Answers struct {
 	Question string `json:"question" jsonschema:"what was asked: the question when its record asked one, the record's title otherwise"`
 }
 
-// Sender is the agent that sent a message, by its chat and the model it ran on
-// when it did.
+// Sender is the agent that sent a message, by its chat and the model it ran on.
 type Sender struct {
 	Chat  id.Chat `json:"chat"`
 	Model *Model  `json:"model,omitzero"`
@@ -169,9 +168,6 @@ func Withdrawn(ctx context.Context, from Reader, message id.Entry) (Item, id.Cha
 	return Item{ID: row.ID, Text: row.Text, Files: files}, row.Chat, true, nil
 }
 
-// unreleased comes before the run of a message a stop took back, in its
-// column, until a client has it in a draft. A row from before that was told
-// has the run alone, as one that was released.
 const unreleased = "unreleased "
 
 // Unreleased is a message a stop took back that no client has in a draft yet.

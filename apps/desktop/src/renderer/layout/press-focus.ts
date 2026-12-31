@@ -1,8 +1,4 @@
-/**
- * A focus that follows the pointer waits for the press to end: what follows the focus may move the
- * layout, and a layout that moves under a held button sends the release, and so the click, somewhere
- * else.
- */
+/** A focus that follows the pointer, held until the press ends. */
 export interface PressFocus {
   readonly press: (pointerId: number, pane: string) => void;
   readonly request: (pane: string) => void;

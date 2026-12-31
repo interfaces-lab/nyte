@@ -35,9 +35,6 @@ func (q *query) plan(server *language.Server, edit *language.Edit) (plan, error)
 	return q.buildPlan(edit, planned), nil
 }
 
-// buildPlan names the plan by its files, each by its path, where it was,
-// what is done to it and its texts before and after; a row's diff is written
-// by carried, when a plan is asked for.
 func (q *query) buildPlan(edit *language.Edit, files []language.Planned) plan {
 	made, hash := plan{edit: edit, planned: files, changes: make([]Change, len(files))}, sha256.New()
 	var size [8]byte
@@ -62,13 +59,10 @@ func (q *query) buildPlan(edit *language.Edit, files []language.Planned) plan {
 	return made
 }
 
-// carry returns plan rows and applies them unless plan-only, expecting a
-// different ID, or partial without consent.
 func (q *query) carry(server *language.Server, made plan, wanted planParams, answer Answer) (rows []Change, applied bool, err error) {
 	return carried(made, wanted, answer, func() error { return server.Apply(q.ctx, made.edit, made.planned) })
 }
 
-// carried is carry with what applies the plan.
 func carried(made plan, wanted planParams, answer Answer, apply func() error) (rows []Change, applied bool, err error) {
 	switch {
 	case wanted.Expect != "" && wanted.Expect != made.id:

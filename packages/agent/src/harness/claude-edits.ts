@@ -46,8 +46,9 @@ export function readToolEdits(output: Json, cwd: string): ChatsWrite[] {
 }
 
 function readCommandEdits(diff: Json, cwd: string): ChatsWrite[] {
-  // WARNING: a shared diff also holds what something else changed in the folder meanwhile.
-  if (diff["shared"] === true) return [];
+  const holdsOthersChanges = diff["shared"] === true;
+
+  if (holdsOthersChanges) return [];
 
   return records(diff["files"]).flatMap((file): ChatsWrite[] => {
     const name = nonEmpty(file["filePath"]);

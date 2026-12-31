@@ -37,7 +37,6 @@ func TestAServerRunsForAWorkspaceOrForAPackageAsItsRowSays(t *testing.T) {
 	})
 	scriptedServer(t, dir, "typescript-language-server", nil)
 	scriptedServer(t, dir, "basedpyright-langserver", nil)
-	// A package's own command loses to the workspace's. This one can't start.
 	broken := filepath.Join(dir, "pkg", "a", "node_modules", ".bin", "typescript-language-server")
 	if err := os.MkdirAll(filepath.Dir(broken), 0o755); err != nil {
 		t.Fatal(err)
@@ -58,8 +57,6 @@ func TestAServerRunsForAWorkspaceOrForAPackageAsItsRowSays(t *testing.T) {
 			t.Errorf("the server for %s is %+v, want it ready at %s", path, got, root)
 		}
 	}
-	// The folder a caller gives bounds the workspace, and where a command is
-	// looked for.
 	bounded := owner.Call("language.status", params{"folder": filepath.Join(dir, "pkg"), "path": "b/b.ts"}).Decode[struct {
 		Servers []language.Status `json:"servers"`
 	}]("")

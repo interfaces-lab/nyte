@@ -103,11 +103,7 @@ function keepBest(best: PathMatch[], next: PathMatch, limit: number): void {
   if (best.length > limit) best.pop();
 }
 
-/**
- * The best matches for `query` in a folder's paths: by name first, then by whole path, and in the
- * listing's order between equals. An empty query gives the first paths. The listing is indexed
- * once, on its first search.
- */
+/** The best matches for `query` in a folder's paths, by name first and then by whole path. */
 export function searchPaths(
   paths: readonly string[],
   query: string,

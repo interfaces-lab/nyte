@@ -23,7 +23,6 @@ type renamed struct {
 	Answer  code.Answer   `json:"answer"`
 }
 
-// files reads every file under a folder that git lists, by its path.
 func files(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	read := map[string]string{}
@@ -40,7 +39,6 @@ func files(t *testing.T, dir string) map[string]string {
 	return read
 }
 
-// repository is a tree in a git repository, with its servers left out of it.
 func repository(t *testing.T, tree map[string]string) string {
 	t.Helper()
 	r := gittest.New(t)
@@ -52,8 +50,6 @@ func repository(t *testing.T, tree map[string]string) string {
 	return r.Dir
 }
 
-// planned applies a plan's diffs with git to a copy of the tree the plan was
-// made for, and answers with the copy's files.
 func planned(t *testing.T, tree map[string]string, plan renamed) map[string]string {
 	t.Helper()
 	dir := repository(t, tree)
@@ -115,19 +111,16 @@ func TestARenameChangesEveryUseOrNothing(t *testing.T) {
 		t.Errorf("the same plan answered\n%s\nand then\n%s", a, b)
 	}
 
-	// What a provider refuses is answered as it said it.
 	refused := rename(params{"symbol": "lib/host.ts:host", "new_name": "refused"})
 	if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: "typescript: nothing may be named refused"}); !same(refused.Answer, want) || refused.Applied || len(refused.Changes) != 0 {
 		t.Errorf("a rename the provider refuses answers %+v, want %+v and nothing changed", refused, want)
 	}
-	// What it says on the lines after the first is why.
 	if taken, want := rename(params{"symbol": "lib/host.ts:host", "new_name": "taken"}), `typescript: host.ts:1:5: renaming this def to "taken"; host.ts:4:5: conflicts with def in same block`; taken.Answer.State != code.Unavailable || taken.Answer.Reason != want {
 		t.Errorf("a rename to a name that is taken answers %+v, want it unavailable because %s", taken.Answer, want)
 	}
 	owner.Call("code.rename", params{"folder": dir, "symbol": "lib/host.ts:host", "new_name": ""}).AssertCode(api.CodeBadRequest)
 	sameFiles(t, "after a rename that was refused", files(t, dir), before)
 
-	// A file that changed since the plan makes another edit of it.
 	edited := before["lib/host.ts"] + "use host\n"
 	if err := os.WriteFile(filepath.Join(dir, "lib", "host.ts"), []byte(edited), 0o644); err != nil {
 		t.Fatal(err)
@@ -219,7 +212,6 @@ func TestARenameThatCannotWriteOneFileWritesNone(t *testing.T) {
 	t.Parallel()
 	dir := repository(t, packages)
 	lsptest.Install(t, dir, "typescript-language-server")
-	// The rename makes the unsaved text the file's own, and nobody follows it.
 	unsaved := packages["app/main.ts"]
 	if err := os.WriteFile(filepath.Join(dir, "app", "main.ts"), []byte(strings.ReplaceAll(unsaved, "use host", "use guest")), 0o600); err != nil {
 		t.Fatal(err)
@@ -278,7 +270,6 @@ func TestATypeScriptRenameFollowsEveryNameAndLeavesOthers(t *testing.T) {
 	if done := rename("local.ts", "user }", "use"); !done.Applied || files(t, dir)["local.ts"] != "export function g(name: string) { const { user: use } = { user: name }; return { user: use }; }\n" {
 		t.Errorf("renaming a local answered %+v and left %q", done, files(t, dir)["local.ts"])
 	}
-	// Each has a namesake that is local to a function of the same file.
 	port, side := rename("props.ts", "port: number", "gate"), rename("props.ts", "side);", "edge")
 	if got := files(t, dir)["uses.ts"]; !port.Applied || !side.Applied || !strings.HasSuffix(got, "open({ gate: new Box(1).edge });\n") {
 		t.Errorf("renaming two members answered %+v and %+v and left %q", port, side, got)
@@ -307,8 +298,7 @@ func TestATypeScriptRenameFollowsEveryNameAndLeavesOthers(t *testing.T) {
 	}
 }
 
-// Each package is a project of its own, which the server loads once it is
-// shown one of its files. No file of app or web has the name makeHost or Door.
+// Each package is a project of its own, loaded once the server is shown one of its files.
 func TestTypeScriptReferencesFollowARenamedImportAndADefaultExport(t *testing.T) {
 	t.Parallel()
 	config := `{"compilerOptions": {"strict": true, "module": "esnext", "moduleResolution": "bundler", "allowImportingTsExtensions": true, "noEmit": true}, "include": ["src/**/*.ts"]}` + "\n"
@@ -336,8 +326,6 @@ func TestTypeScriptReferencesFollowARenamedImportAndADefaultExport(t *testing.T)
 		checked string
 		rows    []string
 	}{
-		// index.ts names it build, and again.ts names that assemble. Maker is
-		// written after as too, and is a type.
 		"makeHost": {"3 files mention makeHost; followed as build, assemble into 4 files", []string{
 			"app/src/again.ts:1:10 export { build as assemble } from \"../../lib/src/index.ts\";",
 			"app/src/again.ts:1:19 export { build as assemble } from \"../../lib/src/index.ts\";",
@@ -351,8 +339,6 @@ func TestTypeScriptReferencesFollowARenamedImportAndADefaultExport(t *testing.T)
 			"web/src/page.ts:1:10 import { assemble } from \"../../app/src/again.ts\";",
 			"web/src/page.ts:3:21 export const page = assemble();",
 		}},
-		// A default export has the name each file that imports its module gives
-		// it, and such a file has the module's name in the import's path.
 		"Door": {"1 file mentions Door; followed as door into 1 file", []string{
 			"app/src/gate.ts:1:8 import Gate from \"../../lib/src/door.ts\";",
 			"app/src/gate.ts:3:25 export const gate = new Gate();",
@@ -553,7 +539,6 @@ func TestTypeScriptAndGoplsRenameAcrossPackagesAndAnUnsavedDocument(t *testing.T
 	typescriptReady(t, owner.Call("code.status", params{"folder": dir, "path": "lib/src/host.ts"}).Decode[served](""))
 	before := files(t, dir)
 
-	// A plan changes nothing, and git applies its diff to the same end.
 	plans := map[string]renamed{}
 	for symbol, name := range map[string]string{"makeHost": "openHost", "Host.Serve": "Listen"} {
 		plans[symbol] = owner.Call("code.rename", params{"folder": dir, "symbol": symbol, "new_name": name, "plan": true}).Decode[renamed]("")
@@ -561,7 +546,6 @@ func TestTypeScriptAndGoplsRenameAcrossPackagesAndAnUnsavedDocument(t *testing.T
 	sameFiles(t, "after two plans", files(t, dir), before)
 	both := renamed{Changes: slices.Concat(plans["makeHost"].Changes, plans["Host.Serve"].Changes)}
 
-	// Each rename crosses two packages, on disk and in a document.
 	unsaved := map[string]string{
 		"app/src/notes.ts": "import { makeHost } from \"../../lib/src/host.ts\";\n\nexport const note = makeHost(3);\n",
 		"goapp/notes.go":   "package main\n\nimport \"example.com/lib\"\n\nvar notes = (*lib.Host).Serve\n",
@@ -592,7 +576,6 @@ func TestTypeScriptAndGoplsRenameAcrossPackagesAndAnUnsavedDocument(t *testing.T
 		if held.Text != want || !held.Dirty || after[path] != before[path] {
 			t.Errorf("the document %s holds %q (dirty %v) and its file %q, want it renamed in place, unsaved, and the file as it was", path, held.Text, held.Dirty, after[path])
 		}
-		// The plans were made before the documents changed.
 		after[path] = before[path]
 	}
 	for path, want := range map[string]string{
@@ -607,7 +590,6 @@ func TestTypeScriptAndGoplsRenameAcrossPackagesAndAnUnsavedDocument(t *testing.T
 	}
 	sameFiles(t, "the plans' diffs, applied by git", planned(t, tree, both), after)
 
-	// A name its provider refuses changes nothing.
 	library := owner.Call("code.rename", params{"folder": dir, "path": "golib/lib.go", "line": 7, "column": 14, "new_name": "renew"}).Decode[renamed]("")
 	if library.Applied || library.Answer.State != code.Unavailable || library.Answer.Provider != "gopls" || library.Answer.Reason == "" {
 		t.Errorf("renaming new, which Go declares, answers %+v, want it unavailable with what gopls said", library)

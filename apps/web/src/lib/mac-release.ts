@@ -11,11 +11,7 @@ export interface CachedRelease {
 
 const RETRY_AFTER = 5 * 60 * 1000;
 
-/**
- * The latest release, `null` when it has no Mac download. `refresh` fetches it once the one kept is
- * older than `lifetime`, and answers what it fetched. A request that fails keeps the release known
- * before it and is made again sooner.
- */
+/** The latest release, `null` when it has no Mac download. `refresh` fetches it once the one kept is older than `lifetime`. */
 export function releaseCache(url: string, lifetime: number, timeout: number) {
   let cached: CachedRelease | undefined;
   let retryAt = 0;

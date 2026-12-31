@@ -8,9 +8,7 @@ import { writeAtomically } from "./write-atomically.ts";
 const NAME = /^(?<id>[\da-f-]{36})\.json$/u;
 
 export interface KeptFiles {
-  /** Resolves once the text is on disk. */
   readonly keep: (text: ShellKeptText) => Promise<string>;
-  /** A text that can't be removed isn't listed any more, and `sweep` tries again. */
   readonly drop: (id: string) => Promise<void>;
   readonly sweep: () => Promise<void>;
   readonly list: () => Promise<readonly ShellStoredText[]>;

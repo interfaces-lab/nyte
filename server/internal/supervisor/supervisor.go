@@ -24,14 +24,10 @@ const (
 
 	OutputTail = 24 << 10
 
-	killAfter = 2 * time.Second
-	// drainFor is how long Run waits, once what the command started has ended,
-	// for its output to close.
+	killAfter      = 2 * time.Second
 	drainFor       = 250 * time.Millisecond
 	exitNotStarted = 127
-	// pidsLast is how long a PID that was in use is sure to be the same
-	// process. Past it, one the command started can have it.
-	pidsLast = time.Minute
+	pidsLast       = time.Minute
 )
 
 type Command struct {

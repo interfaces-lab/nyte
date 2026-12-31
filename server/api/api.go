@@ -240,9 +240,7 @@ type Method struct {
 // Name is the method's name, such as chats.list.
 func (m Method) Name() string { return m.core.meta.Name }
 
-// Ask calls the method from inside the server, as caller would call it over
-// a socket: params are checked and read as a client's are, and the answer is
-// the result as a client reads it. What a stream emits is dropped.
+// Ask calls the method from inside the server, as caller would call it over a socket.
 func (m Method) Ask(ctx context.Context, caller Caller, params any) (jsontext.Value, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
@@ -279,9 +277,7 @@ func Stream[C Caller, P, E, R object](name, description string, handle func(cont
 		})
 }
 
-// Snapshotter sends a watch's snapshots, each as a patch to the last where that
-// is smaller. It keeps the last one to compare with, so what a snapshot holds
-// never changes once it is sent.
+// Snapshotter sends a watch's snapshots, each as a patch to the last where that is smaller.
 type Snapshotter[E any] struct {
 	emit      func(jsontext.Value) error
 	emitPatch func(jsontext.Value) error
@@ -631,7 +627,6 @@ func (r *Registry) Running() map[string]int {
 }
 
 // Hold makes every method wait for ready before it runs, but for those named.
-// Call it before the registry serves its first call.
 func (r *Registry) Hold(ready func(context.Context) error, but ...string) {
 	r.ready, r.unheld = ready, map[string]bool{}
 	for _, name := range but {

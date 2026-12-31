@@ -109,7 +109,6 @@ func (c *Code) extract(ctx context.Context, _ api.Owner, p extractParams) (chang
 	if len(names) == 0 {
 		return changed{Answer: q.unoffered(server, "extract")}, nil
 	}
-	// Without p.To, ask for every extract kind and let the picked action select its row.
 	var (
 		rows  []language.Operation
 		among []string
@@ -160,11 +159,9 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 	case !refers.offeredBy(t.server):
 		return changed{Answer: q.lacks(t.server, refers)}, nil
 	}
-	// gopls asked to move a declaration into the file it is already in drops imports that file needs; answer it as already done.
 	if p.To != "" && filepath.Join(q.folder, p.To) == t.file {
-		return q.unchanged(t.server, p.planParams)
+		return q.carryEmptyEdit(t.server, p.planParams)
 	}
-	// A move changes uses that then reach the symbol another way, so load every file that could use it.
 	found, err := q.uses(t)
 	if refused(err) {
 		return q.none(t.server, refusalText(err)), nil
@@ -176,7 +173,7 @@ func (c *Code) move(ctx context.Context, _ api.Owner, p moveParams) (changed, er
 	if p.To != "" {
 		inputs["to"] = p.To
 	}
-	return q.perform(doing{server: t.server, file: t.file, at: span{t.at, t.at}, row: t.server.Operation("move"), chosen: p.chosen, inputs: inputs, uses: &found, spread: toSome}, p.planParams)
+	return q.perform(doing{server: t.server, file: t.file, at: span{t.at, t.at}, row: t.server.Operation("move"), chosen: p.chosen, inputs: inputs, uses: &found, spread: someUsesChange}, p.planParams)
 }
 
 func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (changed, error) {
@@ -203,9 +200,8 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 		return changed{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server, row := t.server, t.server.Operation(name)
-	d := doing{server: server, file: t.file, at: span{t.at, t.at}, row: row, spread: toEvery}
+	d := doing{server: server, file: t.file, at: span{t.at, t.at}, row: row, spread: everyUseChanges}
 
-	// Load every file that could call the function. For unused, resolve the enclosing symbol.
 	function := t
 	if p.Unused {
 		symbols, err := q.outlineAt(server, t.file)
@@ -261,9 +257,6 @@ func (c *Code) signature(ctx context.Context, _ api.Owner, p signatureParams) (c
 	return q.perform(d, p.planParams)
 }
 
-// parameterLabels queries signatureHelp at the first call site that answers
-// for name. It returns nil when no call answered, and a non-nil empty slice
-// when a call answered with zero parameters.
 func (q *query) parameterLabels(server *language.Server, name string, uses *used) ([]string, error) {
 	var triggers []string
 	_ = json.Unmarshal(server.Capability("signatureHelpProvider.triggerCharacters"), &triggers)
@@ -304,7 +297,6 @@ func (q *query) parameterLabels(server *language.Server, name string, uses *used
 		if json.Unmarshal(answer, &help) != nil || help.Signature >= len(help.Signatures) {
 			continue
 		}
-		// Match only when the active signature names this function at parameter 0.
 		signature := help.Signatures[help.Signature]
 		if signature.Active != nil {
 			help.Active = *signature.Active
@@ -409,7 +401,6 @@ func arrangeParameters(p signatureParams, labels []string, pattern, symbolName s
 		kept = append(kept, at)
 		parameters = append(parameters, at)
 	}
-	// Without labels, remove and order must name every parameter, numbers from 1 with none left out.
 	every := len(labels)
 	if labels == nil {
 		every = len(removed) + len(kept)
@@ -433,7 +424,6 @@ func arrangeParameters(p signatureParams, labels []string, pattern, symbolName s
 			parameters = append(parameters, written)
 		}
 	}
-	// Every parameter where it is, with nothing else asked, is how the function already is.
 	already := len(p.Remove)+len(p.Add)+len(p.Results) == 0 && slices.IsSorted(kept)
 	return parameters, already, nil
 }

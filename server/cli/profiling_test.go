@@ -12,9 +12,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/pproftest"
 )
 
-// spinner is a repository with a Go module in go whose time is in one
-// function, with a benchmark of it and a test that fails at once. Two
-// folders of the module each hold tests, and web is a vitest package.
 var spinner = map[string]string{
 	"go/go.mod":           "module example.com/spin\n\ngo 1.24\n",
 	"go/spin.go":          "package spin\n\n//go:noinline\nfunc Spin(n int) int {\n\ttotal := 0\n\tfor i := range n {\n\t\ttotal += i % 7\n\t}\n\treturn total\n}\n",
@@ -24,11 +21,6 @@ var spinner = map[string]string{
 	"web/package.json":    `{"scripts": {"test": "vitest --run"}}`,
 }
 
-// What a capture samples depends on how much of a processor the benchmark
-// got: on a loaded machine a second of it is under 50 samples, and the last
-// line then says so and prints no rows. So this holds a capture to what
-// holds either way, and the next test prints a profile that is always the
-// same.
 func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAgain(t *testing.T) {
 	t.Parallel()
 
@@ -45,7 +37,6 @@ func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAg
 		`; the first \d+ of \d+ functions by flat, --all prints every one; saved as (\S+/profiles/[0-9a-f]{8}/profile\.pprof)\n$`).FindStringSubmatch(stdout)
 	exit := 0
 	if captured == nil {
-		// The documented answer of a profile too thin to print rows from.
 		captured = regexp.MustCompile(`^partial: cpu profile ([0-9a-f]{8}) of go \. --bench Spin in \.` + measured + ran +
 			`(?:; none of its \d+ functions printed, --all prints them)?; saved as (\S+/profiles/[0-9a-f]{8}/profile\.pprof)` + few + `\n$`).FindStringSubmatch(stdout)
 		exit = 4
@@ -58,8 +49,6 @@ func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAg
 		t.Errorf("the profile is not where the last line says: %v", err)
 	}
 
-	// From the repository, the saved profile is answered as the capture
-	// was, with paths from there, and the same bytes each time.
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -82,7 +71,6 @@ func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAg
 		out  string
 		told string
 	}{
-		// Several packages is a command that can't run as given, and lists them.
 		{module, []string{"profile", "test", "deep"}, 2, "", "Can't profile deep: a profile is captured of one package, and it has 2\n  It has          deep/a\n                  deep/b\n"},
 		{repo, []string{"profile", "test"}, 2, "", "  It has          go go\n                  web vitest\n"},
 		{module, []string{"profile", "test", "../web"}, 5, "unavailable: ../web: vitest captures no profile: it runs each file as vite rewrites it, so a profile's lines would not be the file's\n", ""},
@@ -94,8 +82,6 @@ func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAg
 		}
 	}
 
-	// A test that is over at once gives too few samples to print, and the
-	// run's failure is said and is the exit code.
 	stdout, stderr, code = runIn(t, module, home, "profile", "test", "--run", "TestSpin")
 	thin := regexp.MustCompile(`^partial: cpu profile [0-9a-f]{8} of go \. --run TestSpin in \.` + measured + `; ran tests: 1 failed; its run failed, and nyte test lists 1 failure(?:; none of its \d+ functions printed, --all prints them)?; saved as \S+; not checked: \. \(the profile was measured from \d+ samples?, and under 50 can't say where it went: profile a benchmark, or one for longer with benchtime\)\n$`)
 	if code != 3 || stderr != "" || !thin.MatchString(stdout) {
@@ -114,8 +100,6 @@ func TestProfileCapturesABenchmarkThenAnswersFromTheSavedProfileWithoutRunningAg
 	}
 }
 
-// The numbers are those go tool pprof prints for the same profile with
-// -top, -peek and -list.
 func TestProfilePrintsASavedProfileWithPathsFromTheWorkingDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -151,7 +135,6 @@ func TestProfilePrintsASavedProfileWithPathsFromTheWorkingDirectory(t *testing.T
 			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%s\nand then\n%s\nwant exit 0 and, both times,\n%s", tc.args, code, stderr, first, again, tc.want)
 		}
 	}
-	// From the module's folder the paths are from there.
 	if stdout, stderr, code := runIn(t, module, home, "profile", "top", id); !strings.HasPrefix(stdout, "spin.go:4 example.com/spin.Spin flat 1.03s 94.5%, cum 1.08s 99.1%\n") || !strings.Contains(stdout, " of go . --bench Spin in .: ") || stderr != "" || code != 0 {
 		t.Errorf("nyte profile top in the module's folder = exit %d, stderr %q, stdout\n%s\nwant Spin in spin.go, and the profile as one of the folder itself", code, stderr, stdout)
 	}

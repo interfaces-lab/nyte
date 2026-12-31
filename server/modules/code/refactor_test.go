@@ -14,8 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// goods is a Go module with something for gopls to extract, inline, move
-// and change the parameters of, used from a second package and a test.
 var goods = map[string]string{
 	"go.mod": "module example.com/goods\n\ngo 1.24\n",
 	"price.go": `package goods
@@ -121,8 +119,7 @@ func TestGoplsExtractsInlinesMovesAndChangesParameters(t *testing.T) {
 		with         params
 		rows         []code.Change
 		leaves       string
-		// after is text a file has once the edit is applied.
-		after map[string]string
+		after        map[string]string
 	}{
 		{
 			name: "a function, named", method: "code.extract",
@@ -241,8 +238,6 @@ func TestGoplsExtractsInlinesMovesAndChangesParameters(t *testing.T) {
 				}
 			}
 			sameFiles(t, "the plan's diff, applied by git", planned(t, goods, renamed{Changes: plan.Changes}), after)
-			// The provider is shown what was applied: the edit is no longer
-			// the one planned.
 			if next := owner.Call(c.method, c.with); next.Err() == nil && next.Decode[acted]("").Applied {
 				t.Errorf("the same call applied again, though the text it was planned for is gone")
 			}
@@ -259,9 +254,6 @@ func TestGoplsMovesADeclarationAlikeWhateverItWorkedOutBefore(t *testing.T) {
 	t.Parallel()
 	needsGopls(t)
 	owner := nytetest.Trusting(t)
-	// Not shown the file, gopls takes what a declaration needs along when it
-	// has not yet checked the package, and leaves it once it has. It is
-	// shown the file, and then answers one way.
 	fresh, checked := repository(t, goods), repository(t, goods)
 	owner.Call("code.check", params{"folder": checked}).AssertOK()
 	plans := map[string]acted{}
@@ -280,9 +272,6 @@ func TestGoplsPlansWhatItsCommandLinePrints(t *testing.T) {
 	owner := nytetest.Trusting(t)
 	plan := owner.Call("code.extract", params{"folder": dir, "path": "price.go", "line": 8, "column": 2, "end_line": 14, "end_column": 3, "plan": true}).Decode[acted]("")
 
-	// gopls prints the lines its edit replaces, also those it writes back
-	// as they were, under the file's absolute path. Applied, it is the same
-	// file.
 	printed := exec.CommandContext(t.Context(), "gopls", "codeaction", "-kind=refactor.extract.function", "-exec", "-diff", "price.go:8:2-14:3")
 	printed.Dir = dir
 	out, err := printed.Output()
@@ -298,12 +287,10 @@ func TestGoplsPlansWhatItsCommandLinePrints(t *testing.T) {
 		t.Fatalf("git apply refused what gopls printed: %v\n%s", err, out)
 	}
 	sameFiles(t, "the plan, against what gopls codeaction -exec -diff prints", planned(t, goods, renamed{Changes: plan.Changes}), files(t, theirs))
-	// Written again by git, what gopls printed is the plan's diff.
 	again := gittest.At(t, theirs).Git("diff", "--no-color")
 	_, theirHunks, _ := strings.Cut(string(again), "\n+++ b/price.go\n")
 	_, ours, _ := strings.Cut(plan.Changes[0].Diff, "\n+++ b/price.go\n")
 	if strip := func(diff string) string {
-		// git names the function a hunk is in after its range.
 		var lines []string
 		for line := range strings.SplitSeq(diff, "\n") {
 			if at := strings.Index(line, " @@"); strings.HasPrefix(line, "@@") && at > 0 {
@@ -377,8 +364,6 @@ func TestGoplsSaysWhatItNeedsWhatItOffersAndWhatItRefuses(t *testing.T) {
 			t.Errorf("the answer is %+v, want it unavailable because %s", got, what)
 		}
 	}
-	// Asked for what is there already, nothing is to change. gopls answers
-	// the parameters with no change, and is not asked for the move.
 	for what, got := range map[string]acted{
 		"the parameters in the order they have": call("code.signature", params{"symbol": "Total", "order": []string{"price", "2", "label"}}),
 		"a move to the file it is in":           call("code.move", params{"symbol": "Describe", "to": "./shapes.go"}),
@@ -394,8 +379,6 @@ func TestGoplsSaysWhatItNeedsWhatItOffersAndWhatItRefuses(t *testing.T) {
 		t.Errorf("removing a parameter the function uses answers %+v, want what gopls said fails", used)
 	}
 
-	// A call gopls knows only from another view of the code is one its edit
-	// leaves, which is said, and the edit is applied only when asked.
 	left := []code.Unchecked{{What: "uses in price_plan9.go", Why: "gopls leaves them as they are", Files: []string{"price_plan9.go"}}}
 	partial := call("code.signature", params{"symbol": "Total", "remove": []string{"label"}})
 	if partial.Applied || partial.Answer.State != code.Partial || !slices.EqualFunc(partial.Answer.Unchecked, left, code.Unchecked.Same) || len(partial.Changes) != 3 {
@@ -425,8 +408,6 @@ func TestGoplsExtractsInADocumentAndLeavesItUnsaved(t *testing.T) {
 	if !strings.Contains(diffs(plan), "\n func Used() string { return Total(10000, 1000, \"unused\") }\n") {
 		t.Errorf("the plan is\n%s\nwant the diff of the unsaved text", diffs(plan))
 	}
-	// A plan with steps after the edit shows the provider other text for a
-	// while. It then answers for the document again.
 	if symbols := owner.Call("code.symbols", params{"folder": dir, "path": "price.go"}).Decode[listed](""); len(symbols.Symbols) != 2 || symbols.Symbols[1].Name != "Used" {
 		t.Errorf("after a plan the provider outlines %+v, want the document as it is", symbols.Symbols)
 	}

@@ -20,9 +20,7 @@ export type DiffScope = "staged" | "unstaged";
 export type DocumentTab =
   | {
       readonly kind: "file";
-      /** Relative to the folder, or absolute for a file outside it, which is only read. */
       readonly path: string;
-      /** For a file outside the folder, the file in it that led there. */
       readonly from?: string | undefined;
       readonly line?: number;
       readonly preview?: boolean;
@@ -31,7 +29,6 @@ export type DocumentTab =
       readonly kind: "diff";
       readonly path: string;
       readonly style: DiffStyle;
-      /** Left out, the diff is of HEAD with the work tree. */
       readonly scope?: DiffScope;
       readonly preview?: boolean;
     };
@@ -52,7 +49,6 @@ export interface TabTransfer {
 export interface PaneTabs {
   readonly tabs: readonly Tab[];
   readonly activeKey: string | null;
-  /** The tab that was in front before this one. */
   readonly lastKey?: string;
 }
 

@@ -32,10 +32,7 @@ export interface WindowTexts {
   readonly silent: boolean;
 }
 
-/**
- * Writes the text that the windows alone have to disk, then does what closes them. Resolves to false
- * when the owner would rather not, or `act` says so. The windows then still have the text.
- */
+/** Writes the text that the windows alone have to disk, then does what closes them. */
 export async function keepWhile(
   {
     windows,

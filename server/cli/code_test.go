@@ -15,8 +15,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/lsptest"
 )
 
-// hosts is a repository of two folders: lib declares host and a class, app
-// uses both, and declares a host of its own in another file.
 var hosts = map[string]string{
 	"lib/host.ts":  "def host\nclass Box\n  def open\nuse host\n",
 	"app/main.ts":  "import ../lib/host.ts\nuse host\nuse Box.open\n",
@@ -37,7 +35,6 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// runIn runs nyte with a working directory, as an agent's shell does.
 func runIn(t *testing.T, dir, home string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
 
@@ -85,8 +82,6 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 		}
 	}
 
-	// A server's row ends in the operations it lacks, whichever the engine
-	// has by now, or says it offers them all.
 	for args, want := range map[string]string{
 		"":        `^typescript: ready for 3 files, root \.\.(, lacks [a-z]+( [a-z]+)*|, offers every operation)\ncomplete: 1 language server under \.\.\n$`,
 		"main.ts": `^typescript: ready, root \.\.(, lacks [a-z]+( [a-z]+)*|, offers every operation)\ncomplete: 1 language server for main\.ts\n$`,
@@ -97,8 +92,6 @@ func TestCodeCommandsPrintRowsWithPathsFromTheWorkingDirectoryThenOneLineThatSay
 		}
 	}
 
-	// From outside, the folder is the one --folder names, and paths are still
-	// from the working directory.
 	outside := t.TempDir()
 	rel, err := filepath.Rel(outside, repo)
 	if err != nil {
@@ -170,9 +163,7 @@ func TestAGroupHasItsOwnGapsRowsAndPlaceInTheJSON(t *testing.T) {
 		want string
 		code int
 	}{
-		// What is not checked of one symbol is not said of the other.
 		{[]string{"code", "show", "host", "--refs"}, `^== host at lib/host\.ts:1:5: complete: 1 declaration; 1 use in 1 place under \.\n(.+\n){3}== host at two/host\.py:1:5: partial: 1 declaration; no uses under \.; not checked: 1 file in \. \(outside two, the root of pyright\)\n(.+\n){2}partial: 2 symbols; not all of: host at two/host\.py:1:5\n$`, 4},
-		// 200 rows are shared by however many symbols there are.
 		{[]string{"code", "refs", "many", "lib/host.ts:many"}, `^== many: complete: 151 references in 1 file under \.; printed the first 100, --all prints every row\n(.+\n){100}== lib/host\.ts:many: complete: 151 references in 1 file under \.; printed the first 100, --all prints every row\n(.+\n){100}complete: 2 symbols\n$`, 0},
 		{[]string{"code", "refs", "host", "nowhere", "--json"}, `^\{"answer":\{"state":"partial","unchecked":\[\{"what":"host at two/host\.py:1:5","why":"partial"\},\{"what":"nowhere","why":"no symbol is named nowhere [^"]+"\}\]\},"symbols":\[\{"asked":"host at lib/host\.ts:1:5","result":\{.+\},\{"asked":"nowhere","error":"[^"]+"\}\]\}\n$`, 4},
 		{[]string{"code", "refs", "lib/host.ts:host", "--json"}, `^\{"references":\[`, 0},
@@ -181,7 +172,6 @@ func TestAGroupHasItsOwnGapsRowsAndPlaceInTheJSON(t *testing.T) {
 			t.Errorf("nyte %v = exit %d, stderr %q, stdout\n%.1500s\nwant exit %d and a match of\n%s", tc.args, code, stderr, stdout, tc.code, tc.want)
 		}
 	}
-	// Only a refusal of a name that several symbols share is asked about again.
 	if stdout, stderr, code := runIn(t, repo, home, "code", "refs", "Box..open"); code != 2 || stdout != "" || !strings.Contains(stderr, `"Box..open" is not a name path`) {
 		t.Errorf("nyte code refs Box..open = exit %d, stdout %q, stderr\n%s\nwant exit 2 and that it is not a name path", code, stdout, stderr)
 	}
@@ -239,7 +229,6 @@ func TestANameSeveralSymbolsShareHasTheUsesOfEachApartAndIsRefusedElsewhere(t *t
 func TestDeclarationsWithUsesInCommonAreOneAnswerThatSaysSo(t *testing.T) {
 	t.Parallel()
 
-	// Without definitions, nothing says the alias is the function's.
 	repo := gittest.New(t).Dir
 	writeTree(t, repo, map[string]string{"host.ts": "def host\n", "index.ts": "import host.ts\nalias host\n", "main.ts": "import index.ts\nuse host\n"})
 	lsptest.Install(t, repo, "typescript-language-server", "NYTE_TEST_LACKS=definitionProvider")
@@ -251,7 +240,6 @@ func TestDeclarationsWithUsesInCommonAreOneAnswerThatSaysSo(t *testing.T) {
 	}{
 		{[]string{"code", "refs", "host"}, "host.ts:1:5 def host\nindex.ts:2:7 alias host\nmain.ts:2:5 use host\ncomplete: 3 references in 3 files under .; of 2 declarations with uses in common, as an interface's method and what implements it have; a row is a use of one of them or more\n"},
 		{[]string{"code", "show", "host", "--refs"}, "host.ts:1 function host\ndef host\nindex.ts:1-2 variable host\nimport host.ts\nalias host\nmain.ts:2 use host\ncomplete: 2 declarations; 1 use in 1 place under .; the uses are of the 2 declarations together, which have uses in common\n"},
-		// The shape is that of the question, though one answer came of it.
 		{[]string{"code", "refs", "host", "--json"}, `{"answer":{"state":"complete"},"symbols":[{"asked":"host","result":{"answer":{"state":"complete"},"outside":0,"references":[{"path":"host.ts","line":1,"column":5,"text":"def host"},{"path":"index.ts","line":2,"column":7,"text":"alias host"},{"path":"main.ts","line":2,"column":5,"text":"use host"}]}}]}` + "\n"},
 	} {
 		if stdout, stderr, code := runIn(t, repo, home, tc.args...); stdout != tc.want || stderr != "" || code != 0 {
@@ -293,7 +281,6 @@ func TestAFileWhoseLanguageServerIsNotInstalledIsUnavailableWithWhatToInstall(t 
 
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"thing.py": "def thing\n"})
-	// The guard keeps the server from asking a login shell for a longer PATH.
 	home := serve(t, "PATH="+t.TempDir(), "NYTE_SHELL_ENV=1")
 
 	const install = "install basedpyright-langserver or pyright-langserver\n"
@@ -362,9 +349,6 @@ func TestACodeCommandChecksItsArgumentsThenFailsWithoutAServerAndNeverStartsOne(
 	}
 }
 
-// shapes is a repository of two folders: lib declares a class, a kind of it
-// and a function that calls its method, and app another kind and the calls of
-// the function, two in a function and one outside any.
 var shapes = map[string]string{
 	"lib/shape.ts": "class Shape\n  def area\nclass Square\n  is Shape\n  def area\ndef total\n  call Shape.area\n",
 	"app/main.ts":  "import ../lib/shape.ts\nclass Circle\n  is Shape\n  def area\ndef start\n  call total\n  call total\n\ncall total\n",
@@ -390,7 +374,6 @@ func TestCallsAndTypesPrintEachRowWithWhatItIsToTheSymbol(t *testing.T) {
 		{[]string{"code", "calls", "../lib/shape.ts:total", "--callees"}, "../lib/shape.ts:2:7 method Shape.area\ncomplete: 1 callee\n", 0},
 		{[]string{"code", "types", "main.ts:Circle"}, "../lib/shape.ts:1:7 supertype class Shape\ncomplete: 1 supertype, no subtypes under ..\n", 0},
 		{[]string{"code", "types", "../lib/shape.ts:Shape"}, "main.ts:2:7 subtype class Circle\n../lib/shape.ts:3:7 subtype class Square\ncomplete: no supertypes, 2 subtypes under ..\n", 0},
-		// A TypeScript server lists what names the type, so its answer is never all of it.
 		{[]string{"code", "impls", "../lib/shape.ts:Shape"}, "main.ts:2:7 class Circle\n../lib/shape.ts:3:7 class Square\npartial: 2 implementations in 2 files under ..; not checked: what fits the type without naming it (typescript does not list it)\n", 4},
 		{[]string{"code", "impls", "../lib/shape.ts:Shape.area"}, "main.ts:4:7 method Circle.area\n../lib/shape.ts:5:7 method Square.area\npartial: 2 implementations in 2 files under ..; not checked: what fits the type without naming it (typescript does not list it)\n", 4},
 	} {

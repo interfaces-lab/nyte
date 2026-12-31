@@ -37,8 +37,7 @@ type Vulnerability struct {
 	At      *Site    `json:"at,omitzero" jsonschema:"for called, where this code makes the call that leads there"`
 }
 
-// Site is a place in the code a row is about, beside what the row itself is
-// at.
+// Site is a place in the code a row is about.
 type Site struct{ Location }
 
 type (
@@ -70,7 +69,6 @@ type (
 	}
 )
 
-// gopls marks the require line (module and version) and offers go get module@latest as its fix.
 var upgradeReaders = map[string]func(text string, fixes []offer) Upgrade{
 	"gopls upgrade": func(text string, fixes []offer) Upgrade {
 		found := Upgrade{}
@@ -93,7 +91,6 @@ var upgradeReaders = map[string]func(text string, fixes []offer) Upgrade{
 }
 
 var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerability, error){
-	// govulncheck emits module, package, and function traces; keep the highest reach.
 	"govulncheck": func(result jsontext.Value) ([]Vulnerability, error) {
 		var answer struct {
 			Result struct {
@@ -290,7 +287,6 @@ func (c *Code) deps(ctx context.Context, _ api.Owner, p depsParams) (depsResult,
 		if err != nil {
 			return depsResult{}, fmt.Errorf("the arguments of %s are not JSON: %w", row.Command, err)
 		}
-		// Drop any edit the command sends: listing changes nothing.
 		answer, _, because, err := q.ran(server, row, manifest, command{Command: row.Command, Arguments: arguments})
 		if err != nil {
 			return depsResult{}, err
@@ -341,7 +337,6 @@ func (q *query) readVulnerabilities(server *language.Server, row language.Operat
 }
 
 func (q *query) upgrades(server *language.Server, row language.Operation, manifest string) ([]Upgrade, string, error) {
-	// Upgrades are published asynchronously on the manifest once a project file is settled.
 	files, _, err := q.scope([]string{q.rel(filepath.Dir(manifest))})
 	if err != nil {
 		return nil, "", err
@@ -383,8 +378,6 @@ func (q *query) upgrades(server *language.Server, row language.Operation, manife
 		found = append(found, upgrade)
 	}
 	slices.SortFunc(found, func(a, b Upgrade) int { return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Column, b.Column)) })
-	// gopls omits upgrades silently when the proxy is unreachable, so return the
-	// provider's silent reason when no upgrades are reported.
 	if len(found) == 0 && row.Silent != "" {
 		return nil, row.Silent, nil
 	}

@@ -10,8 +10,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/nytetest/enginetest"
 )
 
-// On main an agent changes line 2 of ten and it is committed. On side somebody
-// else had put a line at the end, and changed line 8, and on other line 2.
 func TestWhatGitBringsInIsNoAgentsEdit(t *testing.T) {
 	t.Parallel()
 

@@ -3,7 +3,6 @@ const LOCK = "nyte.desktop.drafts:";
 /** The app's windows, which all write the same drafts. */
 export interface DraftWindows {
   readonly id: string;
-  /** Runs `then` once the window with the ID has closed or loaded again, in one window at a time. */
   readonly whenGone: (id: string, then: () => void) => void;
 }
 

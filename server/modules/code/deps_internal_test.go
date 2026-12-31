@@ -6,11 +6,7 @@ import (
 	"testing"
 )
 
-// The result is what gopls 0.24 answered gopls.vulncheck with for a module
-// that requires golang.org/x/text v0.3.0 and calls
-// language.ParseAcceptLanguage, read against testdata/vulndb: two advisories
-// written there by hand after GO-2021-0113 and GO-2022-1059, so that the
-// check ran without the network.
+// The result is what gopls 0.24 answered gopls.vulncheck with, read against testdata/vulndb.
 func TestGovulncheckFindingsAreOneRowForEachWeaknessWithHowFarTheCodeReachesIt(t *testing.T) {
 	t.Parallel()
 	result, err := os.ReadFile("testdata/gopls-vulncheck.json")
@@ -40,8 +36,6 @@ func TestGovulncheckFindingsAreOneRowForEachWeaknessWithHowFarTheCodeReachesIt(t
 		t.Errorf("the findings read as\n%+v\nwant\n%+v", found, want)
 	}
 
-	// A weakness the code only imports the package of, or only requires the
-	// module of, is said so, with no call.
 	lesser := `{"Result": {"Findings": [
 		{"osv": "GO-1", "fixed_version": "v2", "trace": [{"module": "m", "version": "v1"}]},
 		{"osv": "GO-1", "fixed_version": "v2", "trace": [{"module": "m", "version": "v1", "package": "m/p"}]},

@@ -17,9 +17,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// Override is how a folder has a server of the table started there, as the
-// folder's own file declares it and its owner lets it. The row stays the
-// table's: what it serves, how it is found and what the engine asks of it.
+// Override is how a folder starts a server of the table, as its own file declares it.
 type Override struct {
 	Wrap     []string          `json:"wrap,omitzero" jsonschema:"words put before the server's command, such as sh and a script that sets up the build's environment and then runs what follows it; {folder} stands for the folder that holds the file"`
 	Env      map[string]string `json:"env,omitzero" jsonschema:"variables added to the server's environment; {folder} in a value stands for the folder that holds the file"`
@@ -27,9 +25,7 @@ type Override struct {
 	Settings api.JSONObject    `json:"settings,omitzero" jsonschema:"merged the same way over what the row answers workspace/configuration with, by section"`
 }
 
-// Diagnoser is a language server a folder declares for what it finds wrong
-// in files, and for nothing else: no editor's request reaches it. It runs
-// once for the folder, in the folder.
+// Diagnoser is a server a folder declares only for the findings it reports in files.
 type Diagnoser struct {
 	Command   []string          `json:"command" jsonschema:"the server's command and its arguments, looked for in the folder's node_modules/.bin and then on the PATH"`
 	Languages map[string]string `json:"languages" jsonschema:"the LSP language ID it is told each file has, by the file's extension with its dot, or by its name"`
@@ -61,13 +57,10 @@ func Row(name string) bool {
 type Declared struct {
 	// Providers is how each is started there, by its name in the table.
 	Providers map[string]Override
-	// Unused is why none of it is used, as a clause: the folder is not
-	// trusted, or its file can't be read. It is empty when it is used.
+	// Unused is why none of it is used, as a clause; empty when it is used.
 	Unused string
 }
 
-// without says what the folder declares for a server that it runs without,
-// and why, as an answer about it says. It is empty when nothing is.
 func (d Declared) without(name string) string {
 	_, declares := d.Providers[name]
 	switch {
@@ -76,36 +69,21 @@ func (d Declared) without(name string) string {
 	case declares:
 		return ".nyte/code.json declares how " + name + " starts, not used: " + d.Unused
 	case len(d.Providers) == 0:
-		// A file that can't be read declares nothing that is known.
 		return ".nyte/code.json not used: " + d.Unused
 	}
 	return ""
 }
 
-// starts is what a row a folder declared something for has beside the
-// table's.
 type starts struct {
-	wrap, env []string
-	// dir is where it is started, when that isn't its root, and environ all
-	// of its environment, when that isn't Nyte's.
-	dir     string
-	environ []string
-	// needs is the folders it loads something from, whose trust it was started
-	// on, and leads those their links lead to, which it was started on not being denied. guarded says it
-	// runs in a folder that isn't trusted.
-	needs, leads []string
-	guarded      bool
-	// diagnoser says the server is one a folder declares for what it finds
-	// in files, which no editor's request reaches. refreshes says it is
-	// asked nothing until it has asked to be asked again.
+	wrap, env            []string
+	dir                  string
+	environ              []string
+	needs, leads         []string
+	guarded              bool
 	diagnoser, refreshes bool
-	// id names what was declared, so that a server started with it is not
-	// taken for one started without it, or with something else.
-	id string
+	id                   string
 }
 
-// started is a row as the folder has it started: the table's row, or a copy
-// of it with what the folder declares for it.
 func (d Declared) started(s *server, folder string) *server {
 	over, ok := d.Providers[s.name]
 	if !ok || d.Unused != "" {
@@ -121,8 +99,6 @@ func (d Declared) started(s *server, folder string) *server {
 	return &row
 }
 
-// environment writes variables as a process takes them, in the order of
-// their names.
 func environment(vars map[string]string, folder string) []string {
 	env := make([]string, 0, len(vars))
 	for _, name := range slices.Sorted(maps.Keys(vars)) {
@@ -131,14 +107,12 @@ func environment(vars map[string]string, folder string) []string {
 	return env
 }
 
-// named is a name for what was declared, the same for the same things.
 func named(declared ...any) string {
 	written, _ := json.Marshal(declared, json.Deterministic(true))
 	sum := sha256.Sum256(written)
 	return hex.EncodeToString(sum[:8])
 }
 
-// merged is a row's JSON with more put over it, object by object.
 func merged(row jsontext.Value, more api.JSONObject) jsontext.Value {
 	if len(more) == 0 {
 		return row
@@ -162,12 +136,7 @@ func merged(row jsontext.Value, more api.JSONObject) jsontext.Value {
 	return written
 }
 
-// Diagnose answers with a server a folder declares for what it finds in
-// files, named as the folder names it: started when it isn't running, waited
-// for until it is ready, and shown every file of its languages an editor has
-// open. The caller shows it each file it asks about. Nothing but this starts
-// such a server, and only in a folder its owner trusts. When it can't answer,
-// the error is an *UnservedError.
+// Diagnose answers with the server a folder declares for what it finds in files, started on demand.
 func (l *Language) Diagnose(ctx context.Context, folder, name string, row Diagnoser) (*Server, error) {
 	t := target{folder: filepath.Clean(folder), path: "."}
 	s := &server{name: name, commands: [][]string{row.Command}, languages: row.Languages, options: jsontext.Value(row.Options), settings: jsontext.Value(row.Settings)}

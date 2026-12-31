@@ -85,7 +85,6 @@ export function useTerminals({
   readonly folder: string;
   readonly layout: SplitLayout;
   readonly updateLayout: (change: (current: SplitLayout) => SplitLayout) => void;
-  /** Changes the layout and gives the focus to the pane in front. */
   readonly relayout: (change: (current: SplitLayout) => SplitLayout) => void;
   readonly newId: () => string;
   readonly kept: KeptTerminals;

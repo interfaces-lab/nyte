@@ -19,10 +19,7 @@ export function skillName(link: ShownLink): string | undefined {
   return fileName(fileLinkPath(link.url)) === SKILL_FILE ? name : undefined;
 }
 
-/**
- * The skill links among `links`, by URL. Native Markdown styles a link by its URL alone, so a URL
- * keeps the name its first skill link gave it.
- */
+/** The skill links among `links`, by URL. A URL keeps the name its first skill link gave it. */
 export function skillLinks(links: readonly ShownLink[]): SkillLinks {
   const found = new Map<string, string>();
 

@@ -145,7 +145,6 @@ func TestMain(m *testing.M) {
 
 var chat = id.NewChat()
 
-// itsServer is the home and the link the terminals of these tests are told of.
 var itsServer = agentenv.Env{Home: "/the/servers/home", Bin: "/the/servers/bin"}
 
 func start(tb testing.TB) *nytetest.Client {

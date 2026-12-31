@@ -1,6 +1,6 @@
 # iOS home, hosts, settings and system surfaces: screens, states and actions
 
-Scope: `apps/ios/src/{app,inbox,computers,settings,activity,ui}`, plus App Intents, Live Activity, deep links and notices in `apps/ios`. Chat, composer, changes, terminal and annotate screens belong to sibling files; they appear here only as routes and destinations.
+Scope: `apps/ios/src/{app,inbox,computers,settings,activity,widget,ui}`, plus App Intents, Live Activity, deep links and notices in `apps/ios`. Chat, composer, changes, terminal and annotate screens belong to sibling files; they appear here only as routes and destinations.
 
 Conventions: `{name}` is dynamic text. `{device}` is `iPhone` or `iPad` (`apps/ios/src/ui/device.ts`). `{host}` is the active host's name. "None" in Icon means the control draws no symbol. System controls with no label in source are marked as such.
 
@@ -670,7 +670,7 @@ States: out-of-range (the rule, such as "Enter {kind} from {min} to {max}."; the
 
 ## Live Activity
 
-Source: `apps/ios/src/activity/live-activity.tsx#WorkActivity`
+Source: `apps/ios/src/widget/live-activity.tsx#WorkActivity`
 
 Opens from: starts by itself on the Lock Screen while the app is in front and a chat works or needs an answer. One per host. Ends when nothing works or waits. The app has no switch for it.
 
@@ -678,14 +678,14 @@ States: working-one ("Working" and a running clock, chat title, moon mark), work
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| live-activity.open-chat | "{chat title}" | link | None | press | Opens the app at that chat through [Host link] | apps/ios/src/activity/live-activity.tsx:170 |
-| live-activity.open-only-chat | "{chat title}", single chat layout | link | Moon mark | press | Opens the app at that chat through [Host link] | apps/ios/src/activity/live-activity.tsx:142 |
-| live-activity.open-host | "{headline}" | link | hand.raised.fill or moon mark | press | Opens [Home] for that host through [Host link] | apps/ios/src/activity/live-activity.tsx:103 |
+| live-activity.open-chat | "{chat title}" | link | None | press | Opens the app at that chat through [Host link] | apps/ios/src/widget/live-activity.tsx:170 |
+| live-activity.open-only-chat | "{chat title}", single chat layout | link | Moon mark | press | Opens the app at that chat through [Host link] | apps/ios/src/widget/live-activity.tsx:142 |
+| live-activity.open-host | "{headline}" | link | hand.raised.fill or moon mark | press | Opens [Home] for that host through [Host link] | apps/ios/src/widget/live-activity.tsx:103 |
 | live-activity.open-background | Rest of the card | link | None | press | Opens [Home] for that host through [Host link] | apps/ios/src/activity/activity-sync.ts:138 |
 
 ## Dynamic Island
 
-Source: `apps/ios/src/activity/live-activity.tsx#WorkActivity`
+Source: `apps/ios/src/widget/live-activity.tsx#WorkActivity`
 
 Opens from: the same activity as [Live Activity], on devices that have the island.
 
@@ -694,9 +694,9 @@ States: minimal (glyph only), compact (glyph leading; clock for one working chat
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
 | island.open | Compact or minimal island | link | hand.raised.fill or moon mark | press | Opens [Home] for that host through [Host link] | apps/ios/src/activity/activity-sync.ts:138 |
-| island.expand | Island | gesture | None | long press | System expands the island | apps/ios/src/activity/live-activity.tsx:92 |
-| island.open-chat | "{chat title}" when expanded | link | None | press | Opens the app at that chat through [Host link] | apps/ios/src/activity/live-activity.tsx:95 |
-| island.open-host | "{headline}" when expanded | link | hand.raised.fill or moon mark | press | Opens [Home] for that host through [Host link] | apps/ios/src/activity/live-activity.tsx:93 |
+| island.expand | Island | gesture | None | long press | System expands the island | apps/ios/src/widget/live-activity.tsx:92 |
+| island.open-chat | "{chat title}" when expanded | link | None | press | Opens the app at that chat through [Host link] | apps/ios/src/widget/live-activity.tsx:95 |
+| island.open-host | "{headline}" when expanded | link | hand.raised.fill or moon mark | press | Opens [Home] for that host through [Host link] | apps/ios/src/widget/live-activity.tsx:93 |
 
 ## App Shortcuts
 
@@ -725,8 +725,8 @@ States: paired (opens the target), unpaired (only pair links work; the rest land
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
 | deep-link.pair | `{scheme}://pair?address&server&name&token` | link | None | open the link | Opens [Pair with host], or [Not found] "Can’t pair" with the reason | apps/ios/src/app/pair.tsx:8 |
-| deep-link.host | `{scheme}://host/{server}` | link | None | open the link | [Host link], then [Home] | apps/ios/src/activity/host-path.ts:3 |
-| deep-link.host-chat | `{scheme}://host/{server}/chat/{chat}` | link | None | open the link | [Host link], then the chat | apps/ios/src/activity/host-path.ts:9 |
+| deep-link.host | `{scheme}://host/{server}` | link | None | open the link | [Host link], then [Home] | apps/ios/src/widget/host-path.ts:3 |
+| deep-link.host-chat | `{scheme}://host/{server}/chat/{chat}` | link | None | open the link | [Host link], then the chat | apps/ios/src/widget/host-path.ts:9 |
 | deep-link.host-new | `{scheme}://host/{server}/new?project={id}` | link | None | open the link | [Host link], then New Agent with the folder chosen | apps/ios/src/activity/host-link.tsx:109 |
 | deep-link.active | `{scheme}://?active=1` | link | None | open the link | Opens [Home] active-only | apps/ios/src/app/(inbox)/(agents)/index.tsx:6 |
 | deep-link.new | `{scheme}://new` | link | None | open the link | Opens the New Agent screen | apps/ios/plugins/app-intents/NyteAppIntents.swift:178 |

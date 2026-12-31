@@ -13,11 +13,7 @@ type status struct {
 	files      []File
 }
 
-// stamp tells one state of a changed file from another. The change time is
-// in it because a write sets it and nothing can set it back, so an edit that
-// keeps the size and the modification time still changes the stamp.
 type stamp struct {
-	// entries are the modes and objects git lists for the file.
 	entries                 string
 	size, modified, changed int64
 }
@@ -98,7 +94,6 @@ func (r *repository) parseStatus(out string, described *Repository) []File {
 				pStart += strings.IndexByte(rest[pStart:], ' ') + 1
 				file.From, out, _ = strings.Cut(out, "\x00")
 				if rest[0] == 'C' || rest[1] == 'C' {
-					// What a file was copied from is still there, with changes of its own.
 					file.From = ""
 				}
 			}

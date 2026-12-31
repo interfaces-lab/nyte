@@ -19,9 +19,6 @@ import (
 )
 
 const (
-	// testsWithin is how long the tests may take when --timeout is not
-	// given, and answerAfter how much longer the command waits for the
-	// server, which ends the tests itself and answers with what finished.
 	testsWithin = 10 * time.Minute
 	answerAfter = 30 * time.Second
 
@@ -69,7 +66,6 @@ Exit codes: 0 complete and nothing failed, 3 a test failed or did not build,
 path that is not there, no server running), 1 any other failure.`
 )
 
-// testResult is what tests.run answers.
 type testResult struct {
 	Failures []struct {
 		Path    string `json:"path"`
@@ -125,7 +121,6 @@ type testCounts struct {
 	Skipped int `json:"skipped"`
 }
 
-// said writes the counts that are not zero, the failures first.
 func (c testCounts) said(more ...string) string {
 	var parts []string
 	if c.Failed > 0 {
@@ -141,10 +136,7 @@ func (c testCounts) said(more ...string) string {
 	return strings.Join(parts, ", ")
 }
 
-// testAsked is what the options ask the command to print.
 type testAsked struct {
-	// uncovered is the file whose lines no test ran are listed, as the
-	// server names it.
 	uncovered string
 	list      []string
 	limit     int
@@ -173,7 +165,6 @@ func testCommand(e *env) *cobra.Command {
     nyte test --uncovered server/cli/test.go`,
 		Args: cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// What a code command refuses points at nyte code --help.
 			here := func(err error) error {
 				if failed, ok := errors.AsType[*failure](err); ok && failed.reason == "usage" {
 					return usageFor(cmd, failed.headline)
@@ -268,8 +259,6 @@ func testCommand(e *env) *cobra.Command {
 				return err
 			case result.Answer.State == "unavailable":
 				return unfinished(exitUnavailable)
-			// A test that failed ends the command as an error nyte code check
-			// found does, however much ran.
 			case len(result.Failures) > 0:
 				return unfinished(exitFound)
 			case result.Answer.State != "complete":
@@ -291,8 +280,6 @@ func testCommand(e *env) *cobra.Command {
 	return cmd
 }
 
-// text is a result as the command prints it: its rows, up to the limit, then
-// the one line that says how it went.
 func (r testResult) text(s codeScope, asked testAsked) string {
 	if r.Answer.State == "unavailable" {
 		why := make([]string, len(r.Answer.Unchecked))
@@ -360,8 +347,6 @@ func (r testResult) text(s codeScope, asked testAsked) string {
 		}
 	}
 
-	// Coverage is printed for each folder, or for each file when files are
-	// listed, and for the one file whose missed lines were asked for.
 	type share struct{ covered, total int }
 	percent := func(c share) string {
 		if c.total == 0 {
@@ -392,7 +377,6 @@ func (r testResult) text(s codeScope, asked testAsked) string {
 		total[c.Unit] = share{total[c.Unit].covered + c.Covered, total[c.Unit].total + c.Total}
 	}
 	for _, in := range slices.Sorted(maps.Keys(measured)) {
-		// The one folder measured is what the last line says.
 		for _, unit := range slices.Sorted(maps.Keys(measured[in])) {
 			if len(measured) == 1 && len(total) == 1 && !slices.Contains(asked.list, "files") {
 				break

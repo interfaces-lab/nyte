@@ -10,10 +10,7 @@ interface Held {
   readonly ask: Pick<DocumentHandle["ask"], "save">;
 }
 
-/**
- * Writes every file of the folder with unsaved text, also those no tab shows. A file that was deleted
- * stays deleted: only a save of that file alone makes it again.
- */
+/** Writes every file of the folder with unsaved text, also those no tab shows; a deleted file stays deleted. */
 export async function saveAll({
   connection,
   folder,
@@ -21,7 +18,6 @@ export async function saveAll({
 }: {
   readonly connection: Pick<Connection, "call" | "supports">;
   readonly folder: string;
-  /** The documents that are open, by their pane and path. */
   readonly opened: ReadonlyMap<string, Held>;
 }): Promise<void> {
   const open = new Map(

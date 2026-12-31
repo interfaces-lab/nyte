@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// named is an item of a hierarchy, as the fake server answers one and reads
-// one back.
 type named struct {
 	Name           string `json:"name"`
 	Kind           int    `json:"kind"`
@@ -17,9 +15,6 @@ type named struct {
 	SelectionRange span   `json:"selectionRange"`
 }
 
-// extent is where the text of a word's declaration ends: after the last call
-// a def makes, and after the last line of a class, which are its is lines,
-// its methods and their calls.
 func extent(words []word, i int) point {
 	last := i
 	for j := i + 1; j < len(words); j++ {
@@ -49,8 +44,6 @@ func (f *fake) item(file string, w word) named {
 	return found
 }
 
-// hierarchy answers the requests about what calls what and what is a kind of
-// what, for the symbol at a place or the one an item names.
 func (f *fake) hierarchy(method, file string, at point, held named) any {
 	if method == "textDocument/signatureHelp" {
 		for _, w := range f.words(file) {
@@ -60,7 +53,6 @@ func (f *fake) hierarchy(method, file string, at point, held named) any {
 		}
 		return nil
 	}
-	// A question about an item is answered from the view of the item's file.
 	if parsed, err := url.Parse(held.URI); err == nil && held.URI != "" {
 		file, at = parsed.Path, held.SelectionRange.Start
 		_, shown := f.open[file]
@@ -74,8 +66,6 @@ func (f *fake) hierarchy(method, file string, at point, held named) any {
 	if !ok {
 		return nil
 	}
-	// Each use of the symbol in the files the server answers from, with the
-	// file it is in and that file's words.
 	type use struct {
 		file  string
 		words []word
@@ -90,7 +80,6 @@ func (f *fake) hierarchy(method, file string, at point, held named) any {
 			}
 		}
 	}
-	// The classes that are a kind of a class.
 	kinds := func(of word) []use {
 		var found []use
 		for _, each := range f.loaded(target) {
@@ -123,8 +112,6 @@ func (f *fake) hierarchy(method, file string, at point, held named) any {
 			}
 			return found
 		}
-		// A method is implemented by the methods of its name in the classes
-		// that are a kind of its class.
 		for _, class := range f.words(target) {
 			if class.verb != "class" || class.name != declared.class {
 				continue
@@ -166,7 +153,6 @@ func (f *fake) hierarchy(method, file string, at point, held named) any {
 			if call.how != "call" {
 				continue
 			}
-			// A call outside any def is the file's.
 			from := named{Name: filepath.Base(call.file), Kind: 2, URI: located(call.file, call.word).URI}
 			if call.of >= 0 {
 				from = f.item(call.file, call.words[call.of])

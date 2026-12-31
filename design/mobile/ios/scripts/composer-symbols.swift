@@ -1,8 +1,4 @@
-// Renders the symbols the chat composer, changes, terminal and markup boards
-// use to icons/sf/composer-*.png at 3x. SF Symbols are licensed for
-// Apple-platform UI and mockups, not for redistribution, so the PNGs stay out
-// of git. Run from design/mobile/ios:
-//   swift scripts/composer-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
 struct Symbol {
@@ -11,8 +7,6 @@ struct Symbol {
     let points: CGFloat
     let weight: NSFont.Weight
     let color: String
-    /// `SymbolView` fits a symbol in a square of its size. SwiftUI and UIKit
-    /// menus draw it at its own size.
     let boxed: Bool
 }
 

@@ -47,7 +47,6 @@ Exit codes: 0 complete, 3 the run that was profiled had a test that failed,
 several packages at a path, no server running), 1 any other failure, such
 as a profile or a function that is not there.`
 
-// profileCapture says which capture a profile is.
 type profileCapture struct {
 	ID        string `json:"id"`
 	Kind      string `json:"kind"`
@@ -78,7 +77,6 @@ type profileEdge struct {
 	Value int64  `json:"value"`
 }
 
-// profileResult is what any profile method answers.
 type profileResult struct {
 	Functions []struct {
 		Name    string        `json:"name"`
@@ -114,18 +112,13 @@ type profileResult struct {
 	Answer   codeAnswer       `json:"answer"`
 }
 
-// profileAsked is what a profile command asks the server and how it prints
-// the answer.
 type profileAsked struct {
 	method string
 	params map[string]any
-	// within is how long the server may take to answer.
 	within time.Duration
-	// byCum says the rows are sorted by cum, and limit how many are printed.
-	byCum bool
-	limit int
-	// of is the path or the profile the command is about, as it was given.
-	of string
+	byCum  bool
+	limit  int
+	of     string
 }
 
 func profileCommand(e *env) *cobra.Command {
@@ -263,8 +256,6 @@ func (e *env) profileRemove() *cobra.Command {
 	return cmd
 }
 
-// profileAction is a command that asks the server one thing about a profile
-// and prints its rows, then the line that says which capture they are of.
 func (e *env) profileAction(use, short, long, example string, takes cobra.PositionalArgs, ask func(*cobra.Command, codeScope, []string) (profileAsked, error)) *cobra.Command {
 	var (
 		folder, sample string
@@ -289,8 +280,6 @@ func (e *env) profileAction(use, short, long, example string, takes cobra.Positi
 			if err != nil {
 				return err
 			}
-			// The server cuts the functions of a top at 10, and the command
-			// the rows of the other answers at 100.
 			q.params["folder"], q.byCum, q.limit = s.folder, cum, rowLimit
 			if all {
 				q.limit = math.MaxInt
@@ -335,8 +324,6 @@ func (e *env) profileAction(use, short, long, example string, takes cobra.Positi
 				return err
 			case result.Answer.State == "unavailable":
 				return unfinished(exitUnavailable)
-			// A capture of a run with a test that failed ends as nyte test
-			// does, however much the profile says.
 			case q.method == "profile.capture" && result.Profile.Ran.Failed > 0:
 				return unfinished(exitFound)
 			case result.Answer.State != "complete":
@@ -358,9 +345,6 @@ func (e *env) profileAction(use, short, long, example string, takes cobra.Positi
 	return cmd
 }
 
-// refused writes what the server refused as a failure of the command: a path
-// with several packages lists them, and a profile or a function that is not
-// there says how to find one.
 func (q profileAsked) refused(cmd *cobra.Command, s codeScope, err error) error {
 	failed, ok := errors.AsType[*failure](err)
 	if !ok || failed.refused == nil || strings.HasPrefix(failed.refused.Message, "unknown method") {
@@ -407,8 +391,6 @@ func (q profileAsked) refused(cmd *cobra.Command, s codeScope, err error) error 
 	}
 }
 
-// amount writes what a profile measured in the unit it is in, to three
-// digits.
 func amount(value int64, unit string) string {
 	scaled := func(steps []string, by float64) string {
 		v, at := float64(value), 0
@@ -435,8 +417,6 @@ func amount(value int64, unit string) string {
 	return strconv.FormatInt(value, 10)
 }
 
-// text is an answer as a command prints it: its rows, then the one line that
-// says which capture they are of and how much it measured.
 func (r profileResult) text(s codeScope, q profileAsked) string {
 	gaps := func(lead string) string {
 		var out strings.Builder
@@ -460,9 +440,6 @@ func (r profileResult) text(s codeScope, q profileAsked) string {
 		return printed + "unavailable: " + strings.Join(why, "; ") + "\n"
 	}
 
-	// A path the profile names is printed from the working directory when it
-	// is a file of the folder, and as it is otherwise: a runtime's own files
-	// have names that are not paths.
 	place := func(path string, line int) string {
 		if _, err := os.Lstat(filepath.Join(s.folder, filepath.FromSlash(path))); path == "" || err != nil && !filepath.IsAbs(path) {
 			return printable(path)
@@ -500,7 +477,6 @@ func (r profileResult) text(s codeScope, q profileAsked) string {
 			rows = append(rows, fmt.Sprintf("  %d flat %s, cum %s: %s", line.Line, amount(line.Flat, unit), amount(line.Cum, unit), printable(strings.ReplaceAll(line.Text, "\t", " "))))
 		}
 	}
-	// what names a capture: its kind, its ID, what it ran and on which tree.
 	what := func(c profileCapture) string {
 		of := c.Kind + " profile " + c.ID + " of " + strings.TrimSpace(c.Runner+" "+printable(c.Paths))
 		if c.Run != "" {

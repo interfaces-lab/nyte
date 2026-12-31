@@ -16,7 +16,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// rowsOf writes each reference on a line as rows does, with a twin marked.
 func rowsOf(references []code.Reference) []string {
 	lines := rows(references)
 	for i, r := range references {
@@ -35,8 +34,7 @@ func TestASymbolDeclaredAgainForAnotherBuildIsListedAndRenamedWithIt(t *testing.
 		"lib/host_foreign.go": "def host\n",
 		"app/main.go":         "import ../lib/host.go\nuse host\n",
 		"app/only_foreign.go": "import ../lib/host.go\nuse host\n",
-		// The same name in a file of the other build, with no use in common.
-		"sys/sys_foreign.go": "def host\nuse host\n",
+		"sys/sys_foreign.go":  "def host\nuse host\n",
 	}
 	dir := repository(t, tree)
 	lsptest.Install(t, dir, "gopls", "NYTE_TEST_LOADS=1")
@@ -116,7 +114,6 @@ func TestANamePathIsReadWhereItIsWrittenWhenNoOutlineHasIt(t *testing.T) {
 	lsptest.Install(t, folder, "typescript-language-server", "NYTE_TEST_KNOWS="+outside)
 	owner := nytetest.Trusting(t)
 
-	// Declared outside the folder, and written inside it.
 	first := owner.Call("code.references", params{"folder": folder, "symbol": "fmt.Errorf"})
 	got := first.Decode[referenced]("")
 	want := []string{
@@ -135,13 +132,10 @@ func TestANamePathIsReadWhereItIsWrittenWhenNoOutlineHasIt(t *testing.T) {
 	if a, b := string(first.JSON().Raw("")), string(again.JSON().Raw("")); a != b {
 		t.Errorf("the same call answered\n%s\nand then\n%s", a, b)
 	}
-	// By a place it is written, it is the same symbol.
 	if at := owner.Call("code.references", params{"folder": folder, "path": "app/more.ts", "line": 3, "column": 10}).Decode[referenced](""); !slices.Equal(rows(at.References), want) || !same(at.Answer, got.Answer) {
 		t.Errorf("the references to the name at app/more.ts:3:10 are %q, %+v, want what fmt.Errorf has", rows(at.References), at.Answer)
 	}
 
-	// What isn't the folder's own is not renamed: a file outside it, and
-	// one git ignores in it.
 	for symbol, in := range map[string]string{"fmt.Errorf": outside, "dep.glue": "node_modules/dep/index.ts"} {
 		refused := owner.Call("code.rename", params{"folder": folder, "symbol": symbol, "new_name": "other"}).Decode[renamed]("")
 		if want := (code.Answer{State: code.Unavailable, Provider: "typescript", Reason: symbol + " is declared outside the folder's own files, in " + in}); !same(refused.Answer, want) || refused.Applied || len(refused.Changes) != 0 {
@@ -152,22 +146,18 @@ func TestANamePathIsReadWhereItIsWrittenWhenNoOutlineHasIt(t *testing.T) {
 		t.Errorf("dep.glue is defined at %+v, want it in node_modules", glue.Definitions)
 	}
 
-	// A name path that says more than the outline does names what the
-	// outline has, as if it were addressed with its file.
 	qualified := owner.Call("code.references", params{"folder": folder, "symbol": "lib.host"})
 	filed := owner.Call("code.references", params{"folder": folder, "symbol": "lib/host.ts:lib.host"})
 	if a, b := string(qualified.JSON().Raw("")), string(filed.JSON().Raw("")); a != b || len(qualified.Decode[referenced]("").References) != 2 {
 		t.Errorf("lib.host answered\n%s\nand with its file\n%s\nwant the same two rows", a, b)
 	}
 
-	// Written for two things, it is neither.
 	several := owner.Call("code.definition", params{"folder": folder, "symbol": "log.Print"}).AssertCode(api.CodeBadRequest).Err()
 	if want := "log.Print is written for 2 symbols; address one by the path, line and column of a place it is written:\n" +
 		filepath.Join(dir, "deps", "log.ts") + ":2:7, written at lib/one.ts:2:9\n" + filepath.Join(dir, "deps", "log2.ts") + ":2:7, written at lib/two.ts:2:9"; several == nil || several.Message != want {
 		t.Errorf("a name path written for two symbols is refused with %+v, want\n%s", several, want)
 	}
 
-	// Written nowhere, it is what a provider knows by that name.
 	known := owner.Call("code.definition", params{"folder": folder, "symbol": "fmt.Sprintf"}).Decode[defined]("")
 	if len(known.Definitions) != 1 || known.Definitions[0] != (code.Location{Path: outside, Line: 3, Column: 7, Text: "def Sprintf"}) || known.Answer.State != code.Complete {
 		t.Errorf("fmt.Sprintf is defined at %+v, %+v, want %s:3:7", known.Definitions, known.Answer, outside)
@@ -190,9 +180,8 @@ func TestGoplsAnswersForTwinsOpenFilesAndWhatADependencyDeclares(t *testing.T) {
 		"power/sleep_plan9.go":  "package power\n\nfunc Asleep() bool { return !Online() }\n",
 		"cmd/app/main.go":       "package main\n\nimport (\n\t\"fmt\"\n\n\t\"example.com/tw/power\"\n)\n\nfunc main() { fmt.Println(power.Online()) }\n",
 		"cmd/app/shut.go":       "package main\n\nimport \"io\"\n\ntype door struct{}\n\nfunc (door) Close() error { return nil }\n\nvar _ io.Reader\n",
-		// The same name in a file of another build, with no use in common.
-		"sys/online_plan9.go": "package sys\n\nfunc Online() bool { return true }\n\nfunc use() bool { return Online() }\n",
-		"sys/sys.go":          "package sys\n\nconst Version = 1\n",
+		"sys/online_plan9.go":   "package sys\n\nfunc Online() bool { return true }\n\nfunc use() bool { return Online() }\n",
+		"sys/sys.go":            "package sys\n\nconst Version = 1\n",
 	}
 	dir := repository(t, tree)
 	tree[".gitignore"] = "node_modules\n"
@@ -218,9 +207,6 @@ func TestGoplsAnswersForTwinsOpenFilesAndWhatADependencyDeclares(t *testing.T) {
 		t.Errorf("the Online of another package has %q, %+v, want its own two rows and no twin", rowsOf(other.References), other.Answer)
 	}
 
-	// A file an editor has open in the view gopls started with leaves the
-	// answer as it was, to the byte. One of another build has gopls take a
-	// second view: the rows are the same, and each mention is asked about.
 	owner.Watch("documents.open", params{"folder": dir, "path": "cmd/app/main.go"}).Next()
 	if a, b := string(first.JSON().Raw("")), string(references(params{"symbol": "power/online.go:Online"}).JSON().Raw("")); a != b {
 		t.Errorf("with an ordinary file open the call answered\n%s\nwant what it answered with none,\n%s", b, a)
@@ -231,9 +217,6 @@ func TestGoplsAnswersForTwinsOpenFilesAndWhatADependencyDeclares(t *testing.T) {
 		t.Errorf("with a file of another build open the references are\n%s\n%+v\nwant the same rows, with each mention asked about", strings.Join(rowsOf(apart.References), "\n"), apart.Answer)
 	}
 
-	// What the standard library declares is addressed as it is written, or,
-	// written nowhere, as gopls knows it by name. Its uses here are counted,
-	// and it is not renamed.
 	printed := references(params{"symbol": "fmt.Println"}).Decode[referenced]("")
 	declared := slices.IndexFunc(printed.References, func(r code.Reference) bool { return r.Declaration })
 	if len(printed.References) != 2 || declared < 0 || !strings.HasSuffix(printed.References[declared].Path, filepath.Join("fmt", "print.go")) || printed.References[1-declared].Path != "cmd/app/main.go" ||
@@ -257,7 +240,6 @@ func TestGoplsAnswersForTwinsOpenFilesAndWhatADependencyDeclares(t *testing.T) {
 		}
 	}
 
-	// A rename takes the twin with it, and each build still builds.
 	plan := owner.Call("code.rename", params{"folder": dir, "symbol": "power/online.go:Online", "new_name": "Connected", "plan": true}).Decode[renamed]("")
 	sameFiles(t, "after a plan", files(t, dir), tree)
 	done := owner.Call("code.rename", params{"folder": dir, "symbol": "power/online.go:Online", "new_name": "Connected", "expect": plan.ID}).Decode[renamed]("")
@@ -265,7 +247,6 @@ func TestGoplsAnswersForTwinsOpenFilesAndWhatADependencyDeclares(t *testing.T) {
 	if !slices.Equal(done.Changes, changed) || !done.Applied || done.Answer.State != code.Complete || !strings.HasSuffix(done.Answer.Checked, ", and renamed there") {
 		t.Errorf("the rename answers %+v, want %+v, applied and complete, with the twin renamed", done, changed)
 	}
-	// The open documents hold their own text: what is on disk is the rest.
 	for _, build := range [][]string{{"GOOS=plan9", "GOARCH=amd64"}, nil} {
 		for _, path := range []string{"./power/...", "./sys/..."} {
 			vet := exec.CommandContext(t.Context(), "go", "vet", path)
@@ -302,8 +283,6 @@ func TestAMemberATypeHasFromAnotherIsFoundWhereItIsWrittenOnAValueOfTheType(t *t
 		return owner.Call("code.references", params{"folder": dir, "symbol": symbol})
 	}
 
-	// testing.T has Fatalf from a type it embeds, which nothing here writes.
-	// The method of another type with the name is not taken for it.
 	first := call("testing.T.Fatalf")
 	got := first.Decode[referenced]("")
 	own := slices.DeleteFunc(rows(got.References), filepath.IsAbs)
@@ -315,12 +294,10 @@ func TestAMemberATypeHasFromAnotherIsFoundWhereItIsWrittenOnAValueOfTheType(t *t
 	if again := call("testing.T.Fatalf"); string(first.JSON().Raw("")) != string(again.JSON().Raw("")) {
 		t.Errorf("the same call answered\n%s\nand then\n%s", first.JSON().Raw(""), again.JSON().Raw(""))
 	}
-	// A type of the folder's own is no different.
 	if shut := call("Door.Shut").Decode[referenced](""); !slices.Equal(rows(shut.References), []string{"door.go:5:13 func (leaf) Shut() {} (declaration)", "room.go:5:8 front.Shut()"}) {
 		t.Errorf("the references to Door.Shut are %q, want the method it has from leaf and its one use", rows(shut.References))
 	}
 
-	// What no type has is not found, and what was not looked at is said.
 	for symbol, want := range map[string]string{
 		"testing.T.Nothing": "no symbol is named testing.T.Nothing in the 0 files that mention it",
 		"leave.Shut":        ", and not every place .Shut is written was asked about: address it by the path, line and column of one",
@@ -331,8 +308,7 @@ func TestAMemberATypeHasFromAnotherIsFoundWhereItIsWrittenOnAValueOfTheType(t *t
 	}
 }
 
-// TestTypeScriptReadsANameWhereItIsWritten runs the TypeScript server this
-// repository installs, when it is installed.
+// TestTypeScriptReadsANameWhereItIsWritten runs the TypeScript server this repository installs, when it is installed.
 func TestTypeScriptReadsANameWhereItIsWritten(t *testing.T) {
 	t.Parallel()
 	tsc, err := filepath.Abs("../../../node_modules/.bin/tsc")
@@ -509,7 +485,6 @@ func TestPackageQualifiedNameUsedManyTimesAndMethodCallsThroughInterfaceAndTypes
 	needsGopls(t)
 	owner := nytetest.Trusting(t)
 
-	// 80 places of one lib.Open across 10 files: both refs and rename are complete.
 	single := map[string]string{
 		"go.mod":      "module example.com/big\n\ngo 1.24\n",
 		"pkg1/lib.go": "package lib\n\nfunc Open() {}\n",
@@ -534,8 +509,6 @@ func TestPackageQualifiedNameUsedManyTimesAndMethodCallsThroughInterfaceAndTypes
 		t.Errorf("rename lib.Open = %d files, %+v; want 11 files, complete", len(plan.Changes), plan.Answer)
 	}
 
-	// 80 places of lib.Open with a second unused Open declaration: questions stay
-	// complete with the sample count, while edits treat the unsampled places as a gap.
 	extra := maps.Clone(single)
 	extra["pkg2/other.go"] = "package lib2\n\nfunc Open() {}\n"
 	extraDir := repository(t, extra)
@@ -550,7 +523,6 @@ func TestPackageQualifiedNameUsedManyTimesAndMethodCallsThroughInterfaceAndTypes
 		t.Errorf("rename lib.Open (2 decls) = %+v; want partial, not applied, gap for read at 64 of 80", extraPlan.Answer)
 	}
 
-	// 80 places of one lib.Open and 1 of another: refused for rename and refs.
 	both := maps.Clone(single)
 	both["pkg2/lib.go"] = "package lib\n\nfunc Open() {}\n"
 	both["other/other.go"] = "package other\n\nimport \"example.com/big/pkg2\"\n\nfunc callOther() { lib.Open() }\n"
@@ -568,7 +540,6 @@ func TestPackageQualifiedNameUsedManyTimesAndMethodCallsThroughInterfaceAndTypes
 		}
 	}
 
-	// Interface and two implementing types called through the same variable name x.Close.
 	ifaceDir := repository(t, map[string]string{
 		"go.mod": "module example.com/iface\n\ngo 1.24\n",
 		"iface.go": strings.Join([]string{

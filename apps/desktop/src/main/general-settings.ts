@@ -50,10 +50,7 @@ export interface GeneralSettingsStore {
   subscribe(listener: (settings: ShellGeneralSettings) => void): () => void;
 }
 
-/**
- * `firstRun` is true when Nyte has never run on this Mac. Onboarding is then owed until it finishes,
- * even across a quit. Settings kept from before onboarding existed count as onboarded.
- */
+/** `firstRun` is true when Nyte has never run on this Mac; settings kept from before onboarding existed count as onboarded. */
 export function generalSettingsStore(
   path: string,
   read: (path: string) => string = (file) => readFileSync(file, "utf8"),

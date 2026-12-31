@@ -27,7 +27,6 @@ interface Task {
   live: boolean;
 }
 
-/** Something that worked in the background and ended, which Claude then answers by itself. */
 interface Finished {
   readonly kind: "subagent" | BackgroundReport["kind"];
   readonly title: string;
@@ -50,7 +49,6 @@ export interface ClaudeBackground {
   endAll(error: string): void;
 }
 
-// WARNING: Claude never speaks of a report that a stopped turn had already taken in, so the wait for its answer has to end.
 const ANSWER_WAIT_MS = 5 * 60_000;
 
 const OUTCOMES = new Map<unknown, ChatsOutcome>([
@@ -293,8 +291,9 @@ export function trackBackground(options: {
             endTask(id, task, outcome, summary);
           }
           if (subagent?.live !== true) return;
-          // WARNING: the end of an earlier run can come after the agent gave the subagent more to do.
-          if ((nonEmpty(sent["run_id"]) ?? subagent.run) < subagent.run) return;
+          const endsEarlierRun = (nonEmpty(sent["run_id"]) ?? subagent.run) < subagent.run;
+
+          if (endsEarlierRun) return;
           const { background, parent } = subagent;
 
           endSubagent(subagent, outcome, summary);

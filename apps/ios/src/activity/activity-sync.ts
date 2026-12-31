@@ -8,12 +8,12 @@ import {
 } from "@use-voltra/ios-client";
 import { activeHostId } from "../computers/host-context.tsx";
 import { useMountEffect } from "../ui/use-mount-effect.ts";
+import { hostPath } from "../widget/host-path.ts";
+import { WORK_ACTIVITY, workActivityName, workPropsJson } from "../widget/work-props.ts";
+import type { WorkProps } from "../widget/work-props.ts";
 import { appLink } from "./app-links.ts";
-import { hostPath } from "./host-path.ts";
 import { dimmedWork, workChange } from "./shown-work.ts";
 import type { ShownWork } from "./shown-work.ts";
-import { WORK_ACTIVITY, workActivityName, workPropsJson } from "./work-props.ts";
-import type { WorkProps } from "./work-props.ts";
 
 const STALE_AFTER_MS = 15 * 60_000;
 

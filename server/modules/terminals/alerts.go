@@ -17,8 +17,7 @@ import (
 const alertEvery = 250 * time.Millisecond
 
 type alerts struct {
-	mu sync.Mutex
-	// rerun is the terminal that took these over, whose status they show.
+	mu    sync.Mutex
 	rerun *terminal
 	shown map[string]*alertShown
 	last  time.Time

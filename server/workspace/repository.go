@@ -161,15 +161,8 @@ func (r *repository) current(ctx context.Context) (*status, Cursor, error) {
 func (r *repository) rest(ctx context.Context) error {
 	settled := time.Now().Add(settleFor)
 	for {
-		r.mu.Lock()
-		looked, stale := r.looked, r.stale
-		wait := max(time.Until(settled), time.Until(r.rested))
-		if stale && wait <= 0 {
-			// WARNING: Whoever is due first looks for every watcher, so push the time on before the others see it has passed.
-			r.rested = time.Now().Add(r.pause)
-		}
-		r.mu.Unlock()
-		if !stale || wait <= 0 {
+		looked, wait := r.claimLook(settled)
+		if wait <= 0 {
 			return nil
 		}
 		timer := time.NewTimer(wait)
@@ -182,6 +175,19 @@ func (r *repository) rest(ctx context.Context) error {
 		}
 		timer.Stop()
 	}
+}
+
+func (r *repository) claimLook(settled time.Time) (looked <-chan struct{}, wait time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.stale {
+		return r.looked, 0
+	}
+	wait = max(time.Until(settled), time.Until(r.rested))
+	if wait <= 0 {
+		r.rested = time.Now().Add(r.pause)
+	}
+	return r.looked, wait
 }
 
 func (r *repository) settle(ctx context.Context) (Cursor, error) {

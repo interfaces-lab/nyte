@@ -7,7 +7,6 @@ import { dial } from "./node.ts";
 
 export const SERVER_START_MS = 180_000;
 const SERVER_STOP_MS = 5000;
-const BUILT = "/tmp/nyte-test-server";
 
 export interface TestServer {
   readonly server: Server;
@@ -37,20 +36,21 @@ const GIT_ENV = {
   LC_ALL: "C",
 };
 
+const SHARED_BUILD = "/tmp/nyte-test-server";
+
 export async function startServer(): Promise<TestServer> {
   const dir = mkdtempSync("/tmp/nyte-t-");
   const binary = process.env.NYTE_BIN ?? join(dir, "nyte");
   if (process.env.NYTE_BIN === undefined) {
-    // WARNING: a build to a new path links nyte again, in 1 GB of memory. The lock lets one build serve every test file.
     execFileSync(
       "lockf",
       [
         "-k",
-        `${BUILT}.lock`,
+        `${SHARED_BUILD}.lock`,
         "sh",
         "-c",
         'sh scripts/vt.sh go build -ldflags=-w -o="$0" ./cmd/nyte && ln "$0" "$1"',
-        BUILT,
+        SHARED_BUILD,
         binary,
       ],
       { cwd: resolve(import.meta.dirname, "../../../../server"), stdio: "inherit" },

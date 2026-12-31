@@ -7,9 +7,7 @@ import { barePath } from "../workbench/tree-paths.ts";
 
 interface TreeNamingOptions {
   readonly connection: Connection;
-  /** The folder the tree lists now. A name started in one folder is not made in another. */
   readonly folder: () => string;
-  /** Called once a new file or folder is made, with its path relative to the folder. */
   readonly onCreated: (kind: "file" | "folder", path: string) => void;
   readonly onRename: (event: FileTreeRenameEvent) => void;
 }
@@ -21,10 +19,7 @@ interface Naming {
   readonly folder: string;
 }
 
-/**
- * Names a new file or folder, and renames a row, in the tree's own field in the row. `renaming`
- * goes to the tree's options, and `start` adds a row with a free name and opens its field.
- */
+/** Names a new file or folder, and renames a row, in the tree's own field in the row. */
 export function createTreeNaming(options: TreeNamingOptions) {
   let pending: Naming | undefined;
 

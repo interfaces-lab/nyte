@@ -23,9 +23,7 @@ export interface WindowMenusOptions extends StandardMenuOptions {
 }
 
 export interface WindowMenus {
-  /** The update item of each menu, which all say how far an update is. */
   readonly updateItems: readonly MenuItem[];
-  /** After a window took the focus, closed or hid. */
   refresh(): void;
 }
 

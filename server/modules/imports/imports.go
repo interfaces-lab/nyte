@@ -1,5 +1,4 @@
-// Package imports brings the chats Claude Code and Codex had on this machine
-// into Nyte, each going on in the same session of its agent.
+// Package imports brings the chats Claude Code and Codex had on this machine into Nyte.
 package imports
 
 import (
@@ -143,12 +142,9 @@ func ChatOf(provider, session string) id.Chat {
 	return chat
 }
 
-// sessions finds the sessions on disk and leaves out those Nyte's chats ran or
-// that were imported, answering also with why each one left out was.
 func (i *Imports) sessions(ctx context.Context, since time.Time, wanted map[key]bool) ([]session, map[key]string, error) {
 	codexHome := cmp.Or(i.opts.Getenv("CODEX_HOME"), filepath.Join(i.opts.Home, ".codex"))
 	all := files(cmp.Or(i.opts.Getenv("CLAUDE_CONFIG_DIR"), filepath.Join(i.opts.Home, ".claude")), codexHome, since, wanted)
-	// The names Codex gave its threads, the last one each.
 	names := map[string]string{}
 	index, _ := os.ReadFile(filepath.Join(codexHome, "session_index.jsonl")) //nolint:gosec // G304: CODEX_HOME names where Codex keeps its threads.
 	for line := range bytes.SplitSeq(index, []byte("\n")) {
@@ -304,8 +300,6 @@ func (i *Imports) run(ctx context.Context, _ api.Owner, p runParams) (runResult,
 	return result, nil
 }
 
-// bring reads a session through the engine and makes its chat, with the
-// checkpoint that has the agent's next run go on in the session.
 func (i *Imports) bring(ctx context.Context, found session) error {
 	var said []chats.Said
 	read, err := i.read.Call(ctx, readParams{Provider: found.provider, ID: found.id, Path: found.path, Folder: found.folder}, func(s Said) error {
@@ -342,10 +336,6 @@ func (i *Imports) bring(ctx context.Context, found session) error {
 	})
 }
 
-// pick chooses the model an imported chat answers with: the one the session
-// used, when its agent offers it under that ID or under the name of its family,
-// such as opus for claude-opus-4-5; else the agent's first; else, while the
-// agent offers none, the one the session used, which may be none.
 func pick(offered []string, used string) string {
 	if slices.Contains(offered, used) {
 		return used

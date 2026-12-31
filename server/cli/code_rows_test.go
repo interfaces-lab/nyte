@@ -14,7 +14,6 @@ import (
 func TestAnOutlineOfTooManySymbolsPrintsTheOuterLevelsThatFit(t *testing.T) {
 	t.Parallel()
 
-	// Three classes, each with ten methods, each with ten variables.
 	var rows []codeRow
 	for class := range 3 {
 		name := fmt.Sprintf("C%d", class)
@@ -47,8 +46,6 @@ func TestARangeIsWholeLinesTwoPlacesOrOnePlace(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	// The last line of the first file has a tab, and a character that is two
-	// UTF-16 units. The second file ends without a newline.
 	for name, text := range map[string]string{"a.go": "one\n\ttwo \U0001F600\n", "sub/b.go": "one\r\ntwo"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
@@ -110,13 +107,10 @@ func TestAnEditThatIsUnavailableNamesTheOptionThatChangesTheAnswer(t *testing.T)
 		result codeResult
 		want   string
 	}{
-		// An input the command has an option for is that option, and a file is never the URI a provider asks for.
 		{move, unavailable(codeResult{Inputs: []codeInput{file}}), "unavailable: gopls needs --to <FILE>; nothing changed\n"},
 		{act, unavailable(codeResult{Inputs: []codeInput{file}}), "unavailable: gopls needs --input to=<FILE>; nothing changed\n"},
 		{act, unavailable(codeResult{Inputs: []codeInput{named}}), "unavailable: gopls needs --input interface=<VALUE> (fully qualified interface identifier, default error); nothing changed\n"},
-		// A command with no option for it says which command has.
 		{inline, unavailable(codeResult{Inputs: []codeInput{file}}), "unavailable: gopls needs to, which nyte code act takes as --input to=<FILE>; nothing changed\n"},
-		// What the provider refuses is said in its words, with what it would take.
 		{move, unavailable(codeResult{Inputs: []codeInput{{Name: "to", Kind: "file", Error: "destination file must be a go file"}}}), "unavailable: gopls refuses --to: destination file must be a go file; nothing changed\n"},
 		{act, unavailable(codeResult{Inputs: []codeInput{
 			{Name: "interface", Kind: "lazyEnum", Options: []string{"io.Reader", "bufio.Reader"}, Error: "Reader names 2 things"},
@@ -128,8 +122,6 @@ func TestAnEditThatIsUnavailableNamesTheOptionThatChangesTheAnswer(t *testing.T)
 		}
 	}
 
-	// With no one action to take, the actions there are rows, and the line
-	// names the option that takes one.
 	several := codeResult{
 		Actions: []codeRow{
 			{Kind: "refactor.extract.variable", Title: "Extract variable"},
@@ -147,7 +139,6 @@ func TestAnEditThatIsUnavailableNamesTheOptionThatChangesTheAnswer(t *testing.T)
 		t.Errorf("an edit with two actions of one kind prints\n%s\nwant it to end\n%s", got, want)
 	}
 
-	// What the provider or the engine says is printed as it is.
 	refused := codeResult{Answer: codeAnswer{State: "unavailable", Provider: "gopls", Reason: "gopls: adding new parameters is currently unsupported"}}
 	if got, want := move.declined(refused, ""), "unavailable: gopls: adding new parameters is currently unsupported; nothing changed\n"; got != want {
 		t.Errorf("a refusal prints %q, want %q", got, want)
@@ -160,8 +151,6 @@ func TestSeveralFixesAreToldApartByTitleAndAnOptionOfAnotherNameIsNamed(t *testi
 	e := &env{}
 	fix, implement := &codeEdit{cmd: e.fixCommand()}, &codeEdit{cmd: e.implementCommand()}
 
-	// Fixes have one kind, so a title takes one. What each fixes is said
-	// only where they are for different findings.
 	several := codeResult{
 		Actions: []codeRow{
 			{Kind: "quickfix", Title: "Convert single rune to string", Fixes: "conversion from int to string yields a string of one rune"},
@@ -217,7 +206,6 @@ partial: 1 upgrade, 3 vulnerabilities in ../go.mod; not checked: upgrades (gopls
 		t.Errorf("dependencies print\n%s\nwant\n%s", got, want)
 	}
 
-	// Only the kind asked for is counted, and one row is not counted in the plural.
 	r = codeResult{raw: []byte(`{"manifest":"go.mod","upgrades":[],"vulnerabilities":[{"id":"GO-1","summary":"Weak","module":"m","version":"v1","reach":"required"}]}`), Answer: codeAnswer{State: "complete"}}
 	if q, err = s.dependencies(&r, false, true); err != nil {
 		t.Fatal(err)

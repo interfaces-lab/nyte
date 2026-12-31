@@ -13,8 +13,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/internal/gittest"
 )
 
-// priced is a repository with a Go module in go: a test of its package
-// calls Total, one panics in Must, and a TypeScript file lies beside them.
 var priced = map[string]string{
 	"go/go.mod": "module example.com/shop\n\ngo 1.24\n",
 	"go/price.go": `package shop
@@ -92,8 +90,6 @@ local discount int = 10
 			"at price.go:12 in shop.Total: sum += price\n" + stop + "local sum int = 0\nlocal i int = 0\nlocal price int = 450\neval price * 2 int = 900\n" +
 				"partial: stopped at go/price.go:12 on breakpoint; the program was ended; not checked: nothing (not evaluated: Unable to evaluate expression: could not find symbol value for nothing)\n", 4,
 		},
-		// Paths are given and printed from the working directory, and the
-		// last line names the place from the folder.
 		{
 			repo,
 			[]string{"debug", "test", "go/price_test.go", "--run", "^TestTotal$", "--break", "go/price.go:12", "--when", "i == 2", "--eval", "sum"},
@@ -106,7 +102,6 @@ local discount int = 10
 			"at price.go:12 in shop.Total: sum += price\n" + stop + "local sum int = 450\nlocal i int = 1\nlocal price int = 1080\n" +
 				"complete: stopped at go/price.go:12 on breakpoint; the program was ended\n", 0,
 		},
-		// A test that ends before its breakpoint is an answer, and not a stop.
 		{
 			module,
 			[]string{"debug", "test", "--run", "^TestTotal$", "--break", "price.go:22"},
@@ -123,7 +118,6 @@ local discount int = 10
 			"at price.go:20 in shop.Must: panic(fmt.Sprintf(\"negative total %d\", n))\nfrom price_test.go:12 in shop.TestMust\nfrom 3 frames outside the folder\nlocal n int = -5\nout --- FAIL: TestMust (0.00s)\n" +
 				"complete: stopped at go/price.go:20 on exception, panic: \"negative total -5\"; the program was ended\n", 0,
 		},
-		// Logpoints print each hit over the whole run.
 		{
 			module,
 			[]string{"debug", "test", "--run", "^TestTotal$", "--log", "price.go:12=i={i} price={price}"},
@@ -174,7 +168,6 @@ func TestDebugKeepsAProgramForTheCommandsThatTakeItsIDAndForItsChat(t *testing.T
 	t.Parallel()
 	repo, home := debugged(t)
 	module := filepath.Join(repo, "go")
-	// as runs a command as a shell of that chat does.
 	as := func(chat string, args ...string) (stdout, stderr string, code int) {
 		t.Helper()
 		cmd := exec.CommandContext(context.WithoutCancel(t.Context()), nyte, append(args, "--home", home)...)
@@ -193,7 +186,6 @@ func TestDebugKeepsAProgramForTheCommandsThatTakeItsIDAndForItsChat(t *testing.T
 	}
 	mine, other := "chat_0198c7a1-2f3e-7000-8000-000000000001", "chat_0198c7a1-2f3e-7000-8000-000000000002"
 
-	// The adapters are the machine's, and no chat's.
 	for _, tc := range []struct {
 		args   []string
 		stdout string
@@ -235,10 +227,8 @@ func TestDebugKeepsAProgramForTheCommandsThatTakeItsIDAndForItsChat(t *testing.T
 		{mine, []string{"debug", "break", id, "price.go:15", "--when", "sum > 1000"}, "break price_test.go:6: bound\nbreak price.go:15 when sum > 1000: bound\ncomplete: 2 breakpoints in " + id + "\n", 0},
 		{mine, []string{"debug", "break", id, "price.go:5"}, "break price_test.go:6: bound\nbreak price.go:15 when sum > 1000: bound\nunavailable: go/price.go:5 did not bind (could not find statement at " + filepath.Join(module, "price.go") + ":5, please use a line with a statement); nothing was set\n", 5},
 		{mine, []string{"debug", "continue", id, "--to", "price.go:14", "--eval", "sum"}, "at price.go:14 in shop.Total: fmt.Println(\"total\", sum)\nfrom price_test.go:6 in shop.TestTotal\nfrom 3 frames outside the folder\nlocal prices = []int len: 3, cap: 3, [450,1200,300]\nlocal discount int = 10\nlocal sum int = 1800\neval sum int = 1800\ncomplete: stopped at go/price.go:14 on breakpoint\n", 0},
-		// It ends early at a stop that is not its own: the breakpoint's.
 		{mine, []string{"debug", "out", id}, "at price.go:15 in shop.Total: return sum\nfrom price_test.go:6 in shop.TestTotal\nfrom 3 frames outside the folder\nlocal prices = []int len: 3, cap: 3, [450,1200,300]\nlocal discount int = 10\nlocal sum int = 1800\nout total 1800\ncomplete: stopped at go/price.go:15 on breakpoint\n", 0},
 		{mine, []string{"debug", "break", id, "price_test.go:6", "--remove"}, "break price.go:15 when sum > 1000: bound\ncomplete: 1 breakpoint in " + id + "\n", 0},
-		// A program that runs to its end is not one that stopped.
 		{mine, []string{"debug", "continue", id}, "out PASS\ncomplete: the program exited with 0 and stopped nowhere\n", 3},
 		{mine, []string{"debug", "list"}, "complete: no kept programs\n", 0},
 	} {
@@ -253,7 +243,6 @@ func TestDebugKeepsAProgramForTheCommandsThatTakeItsIDAndForItsChat(t *testing.T
 		t.Errorf("nyte debug stack for a program that ended = exit %d, stdout %q, stderr %q; want exit 1 and why it ended", code, stdout, stderr)
 	}
 
-	// A program one chat keeps is not another's to stop.
 	stdout, _, _ = as(mine, "debug", "test", "--run", "^TestTotal$", "--break", "price.go:12", "--keep")
 	if kept = regexp.MustCompile(`kept as ([a-z0-9]{6})`).FindStringSubmatch(stdout); kept == nil {
 		t.Fatalf("nyte debug test --keep printed\n%s", stdout)

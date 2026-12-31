@@ -10,10 +10,7 @@ export function freeKey(event: Pick<KeyboardEvent, "isComposing" | "defaultPreve
   return !event.isComposing && !event.defaultPrevented;
 }
 
-/**
- * Whether a terminal leaves a key to its window: ⌘ on a Mac, and the window's own shortcuts with ⌃
- * and ⇧, ⌥ or Tab. ⌃ with a letter is the shell's.
- */
+/** Whether a terminal leaves a key to its window. */
 export function passesTerminal(
   event: KeyboardEvent,
   mac: boolean,

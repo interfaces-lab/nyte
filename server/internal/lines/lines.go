@@ -8,8 +8,7 @@ import (
 	"strings"
 )
 
-// Reach is how many differing lines are told apart. Past it, everything between
-// the lines that match at both ends is replaced.
+// Reach is how many differing lines are told apart.
 const Reach = 2000
 
 // Edit puts New in place of the lines from Start to End.
@@ -18,8 +17,7 @@ type Edit struct {
 	New        []string
 }
 
-// Touches says whether two edits of one text can't both be made: they take some
-// of the same lines out, or put lines at the same place.
+// Touches says whether two edits of one text can't both be made.
 func (e Edit) Touches(other Edit) bool {
 	return e.Start < other.End && other.Start < e.End || e.Start == other.Start && e.End == other.End
 }
@@ -80,9 +78,6 @@ func Diff(a, b []string) []byte {
 	a, b = a[head:len(a)-tail], b[head:len(b)-tail]
 	n, m := len(a), len(b)
 
-	// furthest[k+most] is how far into a the furthest path on diagonal k has
-	// come, where k is lines of a passed less lines of b. reached keeps the
-	// part of it each round started from.
 	most := n + m
 	furthest := make([]int, 2*most+2)
 	var (
@@ -111,8 +106,6 @@ search:
 	if rounds < 0 {
 		middle = slices.Concat(bytes.Repeat([]byte{'+'}, m), bytes.Repeat([]byte{'-'}, n))
 	} else {
-		// The path is walked back from the end, so middle is written last
-		// step first.
 		x, y := n, m
 		for d := rounds; d > 0; d-- {
 			was, k := reached[d], x-y

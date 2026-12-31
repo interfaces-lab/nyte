@@ -59,11 +59,7 @@ export interface AgentUpdatesOptions {
 
 type AgentStatus = Pick<ModelsProvider, "version" | "update">;
 
-/**
- * Keeps the version of each agent on this computer and updates it. Work that needs an agent goes
- * through `use`, so the agent isn't replaced under it. Once `automatic` is on, `sweep` installs a
- * release that has been out for a day while no agent is used.
- */
+/** Keeps the version of each agent on this computer and updates it while no work uses the agent. */
 export function createAgentUpdates(options: AgentUpdatesOptions) {
   const { link, log, signal, find = findInstallation, now = Date.now } = options;
   const env = agentEnv(options.env);

@@ -347,8 +347,7 @@ func (r *Record) workingSubagent() bool {
 	return r != nil && r.App == "subagent" && r.State == StateWorking && r.Chat != nil
 }
 
-// Subagents lists the subagents that agents run inside themselves and that are
-// working now. No run of their own holds them.
+// Subagents lists the subagents that agents run inside themselves and that are working now.
 func (a *Activity) Subagents() []Record {
 	a.mu.Lock()
 	defer a.mu.Unlock()

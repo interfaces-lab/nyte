@@ -45,8 +45,6 @@ func (c *Chats) title(ctx context.Context, _ api.Engine, p titleParams) (titleRe
 	return titleResult{Titled: titled}, err
 }
 
-// titledByFirst says whether the chat has the title its first message gave it,
-// which the engine can replace.
 func titledByFirst(chat store.Chat, first store.Node[Message]) bool {
 	if chat.Parent != nil || first.Body.Role != RoleUser {
 		return false

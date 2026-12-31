@@ -100,12 +100,7 @@ export function findLine(
   return found;
 }
 
-/**
- * The breakpoints, the watch expressions and the exceptions to stop at of one folder, kept across
- * restarts of the window. Another window on the folder may change them too. Each window moves the
- * lines of the files it has open by the edits it sees, so another's lines are taken only for the
- * other files.
- */
+/** The breakpoints, the watch expressions and the exceptions to stop at of one folder, kept across restarts of the window. */
 export class Breakpoints {
   private readonly folder: string;
 
@@ -151,7 +146,6 @@ export class Breakpoints {
     return this.state.breakpoints.find((held) => held.path === path && held.line === line);
   }
 
-  /** Sets a breakpoint, or changes what the one at its line does. False when there are as many as a launch takes. */
   set(
     place: { readonly path: string; readonly line: number; readonly text?: string | undefined },
     details: BreakpointDetails = {},
@@ -190,7 +184,6 @@ export class Breakpoints {
     this.put(this.state.breakpoints.filter((held) => !ids.has(held.id)));
   }
 
-  /** Takes the breakpoints of a file, or of a folder's files, to its new name. A folder may end in a slash. */
   renamed(from: string, to: string): void {
     const was = from.replace(/\/$/u, "");
     const now = to.replace(/\/$/u, "");
@@ -220,10 +213,6 @@ export class Breakpoints {
     this.write({ ...this.state, stops: { ...this.state.stops, [adapter]: [...stops] } });
   }
 
-  /**
-   * Notes a file that is open, whose text says where each breakpoint in it is. A file may be open
-   * in several panes, and each sees every edit: the first moves the lines.
-   */
   opened(path: string, view: object, text: string): () => void {
     this.open.set(path, [...(this.open.get(path) ?? []), view]);
     const lines = text.split("\n");
@@ -238,7 +227,6 @@ export class Breakpoints {
     };
   }
 
-  /** The files with a breakpoint that is on and that this window has not open. */
   shut(): readonly string[] {
     return [
       ...new Set(
@@ -249,7 +237,6 @@ export class Breakpoints {
     ];
   }
 
-  /** Puts the breakpoints of a file that isn't open where its text has them now. */
   place(path: string, text: string): void {
     if (this.open.has(path)) return;
     const lines = text.split("\n");
@@ -257,7 +244,6 @@ export class Breakpoints {
     this.move(path, (held) => findLine(lines, held.line, held.text) ?? held.line);
   }
 
-  /** Moves the breakpoints of a file with an edit. One whose line the edit took away is removed. */
   edited(
     path: string,
     view: object,

@@ -1,4 +1,3 @@
-// WARNING: the Live Activity's entry imports this, so it must stay free of React Native and app modules.
 import { chatPath, hostPath } from "./host-path.ts";
 import type { AskKind, WorkProps } from "./work-props.ts";
 

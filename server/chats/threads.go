@@ -9,7 +9,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// rootsRead is how many rows Roots reads at a time.
 const rootsRead = 200
 
 type Opening struct {
@@ -57,8 +56,7 @@ func (c *Chats) Open(ctx context.Context, call *ToolCall, opening Opening) (id.C
 	return made, err
 }
 
-// Roots lists the newest top-level chats whose titles match the query, but for
-// the call's own: count of them, in folder unless it is nil.
+// Roots lists the newest top-level chats whose titles match the query, but for the call's own: count of them, in folder unless it is nil.
 func (c *Chats) Roots(ctx context.Context, call *ToolCall, query string, folder *string, count int) ([]Row, error) {
 	var rows []store.Row
 	err := c.store.Read(ctx, func(from *store.Snapshot) error {

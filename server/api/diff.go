@@ -10,9 +10,6 @@ import (
 	"unsafe"
 )
 
-// valueDiffer writes the patch between two values of one type without writing
-// either as JSON: what they share in memory costs a comparison, so a snapshot
-// made from the last one's parts costs what changed in it.
 type valueDiffer struct {
 	differ
 	err error
@@ -24,8 +21,6 @@ func diffValues[T any](was, now *T) (patch jsontext.Value, changed bool, err err
 	return d.out, changed, d.err
 }
 
-// shape is how json writes a type: field by field, element by element, or, for
-// one that writes itself, whole.
 type shape struct {
 	fields []field
 	id     int

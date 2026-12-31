@@ -17,26 +17,20 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// transcript is a chat as chat.json has it.
 type transcript struct {
 	Title    string         `json:"title,omitzero"`
 	Model    store.Model    `json:"model,omitzero"`
 	Thinking store.Thinking `json:"thinking,omitzero"`
 	Tools    []string       `json:"tools,omitzero"`
 	Said     []chats.Said   `json:"said"`
-	// Files are the files that go along, in the order of their entries, each by
-	// the path its parts name.
-	Files []string `json:"files,omitzero"`
+	Files    []string       `json:"files,omitzero"`
 }
 
-// pack encodes a chat and picks the files that fit in room beside it, the
-// newest first. It answers with where they are.
 func pack(said *chats.Exported, room int64) (encoded []byte, files []string, err error) {
 	sent := transcript{Title: said.Title, Thinking: said.Thinking, Tools: said.Tools, Said: said.Said}
 	if said.Model != nil {
 		sent.Model = *said.Model
 	}
-	// The names of all the files are counted, whether they fit or not.
 	sent.Files = slices.Collect(maps.Keys(said.Files))
 	if encoded, err = json.Marshal(sent); err != nil {
 		return nil, nil, err
@@ -61,8 +55,6 @@ func pack(said *chats.Exported, room int64) (encoded []byte, files []string, err
 	return encoded, files, err
 }
 
-// makeChat makes the chat a package has, in folder. Its files go where the
-// server keeps those sent to the chat.
 func (m *Moves) makeChat(ctx context.Context, from *contents, chat id.Chat, folder string) (err error) {
 	var sent transcript
 	if err := from.decode(chatEntry, &sent); err != nil {
@@ -111,8 +103,6 @@ func (m *Moves) makeChat(ctx context.Context, from *contents, chat id.Chat, fold
 	return err
 }
 
-// placed has the parts name files where they are now. One that didn't go along
-// becomes a line that names it.
 func placed(parts []chats.Part, paths map[string]string) []chats.Part {
 	moved := slices.Clone(parts)
 	for i, part := range moved {
@@ -125,7 +115,6 @@ func placed(parts []chats.Part, paths map[string]string) []chats.Part {
 			continue
 		}
 		moved[i].Path = to
-		// A text that was cut names the file that has all of it.
 		for j := range moved {
 			if moved[j].Type == chats.PartText {
 				moved[j].Text = strings.ReplaceAll(moved[j].Text, part.Path, to)

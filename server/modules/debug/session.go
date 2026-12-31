@@ -31,59 +31,31 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// session is one adapter process and the one program it started. The program
-// may be in several parts, such as worker threads and child processes, where
-// its adapter debugs each in a child session of its own. A caller knows the
-// one session, and this is how the parts make it up:
-//
-// It is stopped when a thread of any part is, and the stop is of the thread
-// that stopped first. The threads that stop after it wait where they are, in
-// the order they stopped, while the rest of the program runs on. Continuing
-// lets the thread at the stop go on, and the next that waits is then the
-// stop. A step is the step's thread's until it stops again or ends: no other
-// thread's stop comes between. A pause asks every part, and the first thread
-// to stop answers it; the others are let go on. A breakpoint is set in every
-// part, and in each that starts. A part that ends takes its threads with it.
-// The session ends when the adapter's first session says the program is
-// over, and all the parts end with it.
 type session struct {
-	d      *Debug
-	id     string
-	chat   string
-	owner  *id.Chat
-	row    Adapter
-	kind   string
-	folder string
-	// real is folder with its symbolic links followed, since an adapter may
-	// name a file by either.
-	real string
-	// at is what was launched, and dir the folder the adapter runs in.
+	d            *Debug
+	id           string
+	chat         string
+	owner        *id.Chat
+	row          Adapter
+	kind         string
+	folder       string
+	real         string
 	at, dir, tmp string
 
-	cmd    *exec.Cmd
-	tree   tree.Tree
-	began  time.Time
-	said   tail
-	offers offers
-	// dial makes one more connection to the adapter, and is nil for one that
-	// takes no more.
-	dial func() (net.Conn, error)
-	// life ends when the session begins to end, and with it what waits on
-	// the adapter. begun is closed when the adapter's process has started,
-	// or never will, exited when it has ended, and gone once the session has
-	// ended and all it started is gone.
+	cmd                                  *exec.Cmd
+	tree                                 tree.Tree
+	began                                time.Time
+	said                                 tail
+	offers                               offers
+	dial                                 func() (net.Conn, error)
 	life                                 context.Context
 	cancel                               context.CancelFunc
 	begun, exited, gone                  chan struct{}
 	ending                               sync.Once
 	logged, unnamed, own, chatter, trace *regexp.Regexp
-	// exit is the file the program's exit code is written to, when the
-	// adapter never says it.
-	exit string
-	// bins are folders put before the PATH.
-	bins []string
-	// anyway says the program runs though none of its breakpoints bound.
-	anyway bool
+	exit                                 string
+	bins                                 []string
+	anyway                               bool
 
 	// acting is held by a call while it moves the program or asks about its
 	// stop, so that one caller's stop is not another's. A pause and a change
@@ -91,83 +63,47 @@ type session struct {
 	// stop, for as long as it likes. sending is held while the adapter is
 	// told to let the program run or to pause it, so that a pause is never
 	// sent ahead of what it is to stop.
-	acting, sending sync.Mutex
-	// capturing is held while a stop is read from the adapter, and telling
-	// while the adapter is told of breakpoints, so that a part that starts
-	// has the same ones as the others.
+	acting, sending    sync.Mutex
 	capturing, telling sync.Mutex
 
-	mu     sync.Mutex
-	status Status
-	stop   *Stop
-	held   []held
-	total  int
-	placed int
-	// halts is how many stops there have been, which is the number of the
-	// one it is at.
-	halts int
-	// unseen is what the owner did with a chat's program that no answer to
-	// the chat has said, and ender who ended the session, when it was not
-	// the one it belongs to.
-	unseen, ender string
-	// kept is how many clients follow it that keep it once its chat's run
-	// ends, and idle how long nothing need ask it anything before it ends.
-	kept int
-	idle time.Duration
-	// parts are the connections to the adapter, the first one first. queue
-	// has the threads that are stopped and are not the session's stop.
-	// current is the halt it is at, or the one that is read to be that, last
-	// the thread it was last at, and stepping the one a step is of.
+	mu             sync.Mutex
+	status         Status
+	stop           *Stop
+	held           []held
+	total          int
+	placed         int
+	halts          int
+	unseen, ender  string
+	kept           int
+	idle           time.Duration
 	parts          []*part
 	queue          []halt
 	current        halt
 	last, stepping thread
-	// asked are the threads a pause was asked of, and excused those of them
-	// to let go on, since another answered it.
 	asked, excused []thread
-	// assigned are the variables that were given a value at this stop. An
-	// adapter may go on listing what one held when it was first listed.
-	assigned []assigned
-	// numbers are the threads' IDs as answers have them.
-	numbers map[thread]int
-	// taking says breakpoints go to the adapter as they are set.
-	taking bool
-	// stops are the filters of the exceptions the program stops at.
-	stops []string
-	// gaps is what an answer still has to say was not done.
-	gaps []code.Unchecked
-	// code is the program's exit code, and over says the adapter said the
-	// program is over.
-	code *int
-	over bool
-	// refused is why the session can't go on, once the adapter has asked for
-	// what Nyte does not do. However the program ends after that, this is
-	// how the session did.
-	refused string
-	ended   *End
-	breaks  []*breakpoint
-	output  *supervisor.Clip
-	hits    []Hit
-	hitsCut int
-	// printed is what the program wrote, and hitting its logpoint hits, from
-	// its start, as far back as they are kept: what a client that follows
-	// has not had is taken from them.
-	printed record
-	hitting struct {
+	assigned       []assigned
+	numbers        map[thread]int
+	taking         bool
+	stops          []string
+	gaps           []code.Unchecked
+	code           *int
+	over           bool
+	refused        string
+	ended          *End
+	breaks         []*breakpoint
+	output         *supervisor.Clip
+	hits           []Hit
+	hitsCut        int
+	printed        record
+	hitting        struct {
 		from int
 		hits []Hit
 	}
-	// had and hadHits are how much of printed and of hitting a stop or an
-	// answer has had. A part may print while another is stopped, and the
-	// next answer has that.
 	had, hadHits int
-	// marked are the breakpoints whose messages are marked, by their marks'
-	// numbers, and partly is output that may be the start of one.
-	marked  []*breakpoint
-	partly  map[string]string
-	changed chan struct{}
-	// listed are the status and the stop the list of sessions last had.
-	listed struct {
+	marked       []*breakpoint
+	partly       map[string]string
+	changed      chan struct{}
+	listed       struct {
 		status Status
 		stop   *Stop
 	}
@@ -176,7 +112,6 @@ type session struct {
 }
 
 type (
-	// launching is what debug.launch asks for.
 	launching struct {
 		folder, at, kind string
 		chat             *id.Chat
@@ -189,64 +124,44 @@ type (
 		anyway           bool
 		idle             time.Duration
 	}
-	// part is one connection to the adapter: its first, or one for a child
-	// session it asked for, by the name it gave it.
 	part struct {
 		*conn
 		number      int
 		name        string
 		initialized chan struct{}
-		// told says the part has the breakpoints, and over that its part of
-		// the program is.
-		told, over bool
+		told, over  bool
 	}
-	// thread is a thread by the adapter's ID for it, which is its part's own.
 	thread struct {
 		part *part
 		id   int
 	}
-	// halt is a thread that stopped, and why.
 	halt struct {
 		thread
 		reason, said string
-		// all says every thread of the part stopped with it.
-		all bool
-		// on are the IDs of those that went on from it since.
-		on []int
-		// hits are the adapter's IDs of the breakpoints it is at.
-		hits []int
+		all          bool
+		on           []int
+		hits         []int
 	}
 	assigned struct {
 		thread
 		frame int
 		Variable
 	}
-	// record is the end of a text that grows, and where in it that begins.
 	record struct {
 		from int
 		text []byte
 	}
-	// held is a frame of the stop the session is at, with the adapter's ID
-	// for it, which is good until the program runs again.
 	held struct {
 		Frame
-		id   int
-		file string
-		// async begins the frames of what scheduled the ones above it, which
-		// are not on the stack: nothing can be asked of them.
+		id    int
+		file  string
 		async bool
 	}
 	breakpoint struct {
 		Breakpoint
-		file string
-		// in is what the adapter said of it in each part.
-		in map[*part]bound
-		// mark is its number in marked.
-		mark int
-		// passing is set on one a call put there to run to, which is
-		// removed at the next stop, and before is the one it took the line
-		// from until then. told is set once the adapter was told of it, and
-		// said once an answer said that it did not bind.
+		file                string
+		in                  map[*part]bound
+		mark                int
 		passing, told, said bool
 		before              *breakpoint
 	}
@@ -266,10 +181,8 @@ type (
 	}
 	source struct {
 		Path string `json:"path,omitzero"`
-		// Ref is set for a source only the adapter has the text of.
-		Ref int `json:"sourceReference,omitzero"`
+		Ref  int    `json:"sourceReference,omitzero"`
 	}
-	// tail keeps the end of what was written to it.
 	tail struct {
 		mu   sync.Mutex
 		kept []byte
@@ -292,8 +205,6 @@ func (t *tail) String() string {
 	return strings.TrimSpace(strings.ToValidUTF8(string(t.kept), "\uFFFD"))
 }
 
-// start makes a session for its owner, if the owner may have one more, and
-// begins to start its adapter and launch the program.
 func (d *Debug) start(row Adapter, how Launch, l launching) (*session, error) {
 	s := &session{
 		d: d, id: name(), owner: l.chat, row: row, kind: l.kind, folder: l.folder, real: l.folder, at: l.at, dir: l.dir,
@@ -352,7 +263,6 @@ func (d *Debug) start(row Adapter, how Launch, l launching) (*session, error) {
 	return s, nil
 }
 
-// breakpointAt reads a breakpoint as a call gives it.
 func (s *session) breakpointAt(asked breakParams) (*breakpoint, error) {
 	file := filepath.FromSlash(asked.Path)
 	if !filepath.IsAbs(file) {
@@ -366,8 +276,6 @@ func (s *session) breakpointAt(asked breakParams) (*breakpoint, error) {
 	return at, nil
 }
 
-// shown is a path as an answer gives it: relative to the folder, with
-// slashes, or absolute when it is outside.
 func (s *session) shown(file string) string {
 	for _, folder := range []string{s.folder, s.real} {
 		if rel, err := filepath.Rel(folder, file); err == nil && filepath.IsLocal(rel) {
@@ -377,9 +285,6 @@ func (s *session) shown(file string) string {
 	return file
 }
 
-// launch starts the adapter, connects to it, has it launch the program with
-// the breakpoints set, and returns once the program runs. It answers with
-// how the session ended when it could not get that far.
 func (s *session) launch(how Launch, l launching) *End {
 	failed := func(err error) *End {
 		if refused, ok := errors.AsType[*refusedError](err); ok {
@@ -412,8 +317,6 @@ func (s *session) launch(how Launch, l launching) *End {
 	}
 	s.exit = strings.ReplaceAll(s.row.Exit, "{tmp}", s.tmp)
 
-	// The engine listens before the adapter starts, so the adapter finds
-	// the socket there, and in a folder nothing else can reach.
 	socket, port := filepath.Join(s.tmp, "s"), 0
 	var listener net.Listener
 	switch s.row.Reach {
@@ -444,8 +347,6 @@ func (s *session) launch(how Launch, l launching) *End {
 	for name, value := range s.row.Env {
 		s.cmd.Env = append(s.cmd.Env, name+"="+value)
 	}
-	// A program that asks where it is reads PWD, and a build writes it into
-	// the paths the adapter then names files by.
 	s.cmd.Env = append(s.cmd.Env, "PWD="+s.dir, s.tree.Env())
 	s.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	s.cmd.Stderr = &s.said
@@ -482,7 +383,6 @@ func (s *session) launch(how Launch, l launching) *End {
 	go func() {
 		_ = s.cmd.Wait()
 		close(s.exited)
-		// An adapter that exits takes its session with it, whatever it left.
 		s.end(End{Why: Failed, Message: s.row.Name + " exited"})
 	}()
 
@@ -540,7 +440,7 @@ func (s *session) launch(how Launch, l launching) *End {
 	if lacks := s.lacksFilter(s.stops); lacks != "" {
 		return &End{Why: Refused, Message: lacks}
 	}
-	launched, err := s.begin(first, "launch", arguments)
+	pending, err := s.begin(first, "launch", arguments)
 	if err != nil {
 		return failed(err)
 	}
@@ -574,19 +474,16 @@ func (s *session) launch(how Launch, l launching) *End {
 		return failed(err)
 	}
 
-	// What the adapter printed while it launched, as a build does, is not
-	// the program's.
 	s.mu.Lock()
 	s.status, s.output = Running, &supervisor.Clip{Head: outputHead, Tail: outputTail}
 	s.wake()
 	s.mu.Unlock()
-	if err = s.run(first, launched); err != nil {
+	if err = s.run(first, pending); err != nil {
 		return failed(err)
 	}
 	return nil
 }
 
-// join makes a part of a connection to the adapter, and begins to read it.
 func (s *session) join(from io.Reader, to io.WriteCloser, name string) *part {
 	p := &part{conn: connect(s.row.Name, to), name: name, initialized: make(chan struct{})}
 	s.mu.Lock()
@@ -605,24 +502,19 @@ func (s *session) initialize(p *part, offers *offers) error {
 	}, offers)
 }
 
-// begin has a part launch what it is for, and returns once it is ready for
-// breakpoints. An adapter says it is with an event, before or after it
-// answers the launch, and may not answer until it is told that they are all
-// set. The answer that has not come arrives on launched, which is nil when
-// it has.
-func (s *session) begin(p *part, request string, arguments any) (launched chan message, err error) {
-	if launched, err = p.ask(request, arguments); err != nil {
+func (s *session) begin(p *part, request string, arguments any) (pending chan message, err error) {
+	if pending, err = p.ask(request, arguments); err != nil {
 		return nil, err
 	}
 	for {
 		select {
 		case <-p.initialized:
-			return launched, nil
-		case m := <-launched:
+			return pending, nil
+		case m := <-pending:
 			if err := p.answered(m, nil); err != nil {
 				return nil, err
 			}
-			launched = nil
+			pending = nil
 		case <-p.done:
 			return nil, errGone
 		case <-s.life.Done():
@@ -631,7 +523,6 @@ func (s *session) begin(p *part, request string, arguments any) (launched chan m
 	}
 }
 
-// filter has a part stop at the session's exceptions.
 func (s *session) filter(p *part) error {
 	s.mu.Lock()
 	stops := append([]string{}, s.stops...)
@@ -639,7 +530,6 @@ func (s *session) filter(p *part) error {
 	return p.request(s.life, "setExceptionBreakpoints", map[string]any{"filters": stops}, nil)
 }
 
-// lacksFilter names a filter the adapter has no exceptions for.
 func (s *session) lacksFilter(stops []string) string {
 	has := make([]string, len(s.offers.Filters))
 	for i, filter := range s.offers.Filters {
@@ -653,18 +543,17 @@ func (s *session) lacksFilter(stops []string) string {
 	return ""
 }
 
-// run lets a part run once all is set, and waits for its launch's answer.
-func (s *session) run(p *part, launched chan message) error {
+func (s *session) run(p *part, pending chan message) error {
 	if s.offers.ConfigurationDone {
 		if err := p.request(s.life, "configurationDone", nil, nil); err != nil {
 			return err
 		}
 	}
-	if launched == nil {
+	if pending == nil {
 		return nil
 	}
 	select {
-	case m := <-launched:
+	case m := <-pending:
 		return p.answered(m, nil)
 	case <-p.done:
 	case <-s.life.Done():
@@ -672,10 +561,6 @@ func (s *session) run(p *part, launched chan message) error {
 	return nil
 }
 
-// branch opens the child session the adapter asked for, on a connection of
-// its own, with the same breakpoints and exceptions as the others have. One
-// that can't be opened is left out of the session, and the next answer says
-// so.
 func (s *session) branch(parent *part, asked message) {
 	var child struct {
 		Request       string         `json:"request"`
@@ -711,13 +596,12 @@ func (s *session) branch(parent *part, asked message) {
 	}
 }
 
-// debug takes a child session from its first request to its running.
 func (s *session) debug(p *part, request string, configuration jsontext.Value) error {
 	var offers offers
 	if err := s.initialize(p, &offers); err != nil {
 		return err
 	}
-	launched, err := s.begin(p, request, configuration)
+	pending, err := s.begin(p, request, configuration)
 	if err != nil || s.life.Err() != nil {
 		return err
 	}
@@ -727,11 +611,9 @@ func (s *session) debug(p *part, request string, configuration jsontext.Value) e
 	if err := s.filter(p); err != nil {
 		return err
 	}
-	return s.run(p, launched)
+	return s.run(p, pending)
 }
 
-// broke takes a part out whose connection ended. That is news unless the
-// adapter said before that the part was over, or the session is ending.
 func (s *session) broke(p *part) {
 	s.mu.Lock()
 	if !p.over && p.told && s.ended == nil {
@@ -741,8 +623,6 @@ func (s *session) broke(p *part) {
 	s.left(p)
 }
 
-// left takes a part of the program that is over out of the session, with
-// its threads.
 func (s *session) left(p *part) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -750,14 +630,12 @@ func (s *session) left(p *part) {
 		return
 	}
 	p.over = true
-	// A suite may start a process for each of its files.
 	_ = p.to.Close()
 	s.queue = slices.DeleteFunc(s.queue, func(h halt) bool { return h.part == p })
 	if s.stepping.part == p {
 		s.stepping = thread{}
 	}
 	switch {
-	// A session that is ending keeps the stop it was at.
 	case s.status != Stopped || s.ended != nil:
 	case s.current.part == p:
 		s.status, s.stop, s.held = Running, nil, nil
@@ -768,7 +646,6 @@ func (s *session) left(p *part) {
 	go s.surface()
 }
 
-// wake tells what waits on the session that it changed. mu is held.
 func (s *session) wake() {
 	close(s.changed)
 	s.changed = make(chan struct{})
@@ -778,8 +655,6 @@ func (s *session) wake() {
 	}
 }
 
-// receive takes an event, or a request, of the adapter's. It runs where the
-// adapter is read, so it asks the adapter nothing itself.
 func (s *session) receive(p *part, m message) {
 	if m.Type == "request" {
 		if m.Command == "startDebugging" && s.dial != nil {
@@ -797,7 +672,6 @@ func (s *session) receive(p *part, m message) {
 	}
 	switch m.Event {
 	case "initialized":
-		// An adapter may say it more than once.
 		s.mu.Lock()
 		select {
 		case <-p.initialized:
@@ -868,8 +742,6 @@ func (s *session) receive(p *part, m message) {
 		s.code = &e.Code
 		s.mu.Unlock()
 	case "terminated":
-		// The program is over when the first part says so. Any other says it
-		// of itself.
 		if p.number > 0 {
 			s.left(p)
 			return
@@ -881,19 +753,12 @@ func (s *session) receive(p *part, m message) {
 	}
 }
 
-// wrote takes what an output event carries. What the program wrote is its
-// output, and at a logpoint's place it is a hit. The rest is the adapter's
-// own talk, and is dropped. What is written before the program runs is the
-// launch's, such as a compiler's errors, and is kept only to say why a
-// launch failed.
 func (s *session) wrote(category, text, file string, line int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if category != "stdout" && category != "stderr" {
 		return
 	}
-	// What is printed once the session is being ended is of that, such as a
-	// test runner's words about a worker that was killed.
 	if s.ended != nil && s.ended.Why != Exited {
 		return
 	}
@@ -914,7 +779,6 @@ func (s *session) wrote(category, text, file string, line int) {
 	s.print(text)
 }
 
-// print adds to the program's output. mu is held.
 func (s *session) print(text string) {
 	_, _ = s.output.Write([]byte(text))
 	if s.status != Starting {
@@ -922,7 +786,6 @@ func (s *session) print(text string) {
 	}
 }
 
-// hit adds a logpoint's hit. mu is held.
 func (s *session) hit(path string, line int, text string) {
 	text = strings.TrimRight(text, "\r\n")
 	if s.logged != nil {
@@ -940,7 +803,6 @@ func (s *session) hit(path string, line int, text string) {
 	s.hits = append(s.hits, hit)
 }
 
-// add adds to a record, and drops what is past its limit from its start.
 func (r *record) add(text string) {
 	r.text = append(r.text, text...)
 	if over := len(r.text) - printedLimit; over > 0 {
@@ -951,16 +813,11 @@ func (r *record) add(text string) {
 	}
 }
 
-// since is what a record has from a place in its text on, and where that
-// begins, which is later when the place is no longer kept.
 func (r *record) since(place int) (from int, text string) {
 	from = min(max(place, r.from), r.from+len(r.text))
 	return from, strings.ToValidUTF8(string(r.text[from-r.from:]), "\uFFFD")
 }
 
-// mark is what goes before a logpoint's message, or after it when the
-// number is 0, for an adapter that has the program print it. The session's
-// ID is in it, which the program can't know.
 func (s *session) mark(number int) string {
 	if number == 0 {
 		return "</nyte " + s.id + ">"
@@ -968,9 +825,6 @@ func (s *session) mark(number int) string {
 	return fmt.Sprintf("<nyte %s %d>", s.id, number)
 }
 
-// unmarked takes the hits out of a text the program printed, and answers
-// with the rest of it. What may be the start of a hit is held until the text
-// after it comes. mu is held.
 func (s *session) unmarked(stream, text string) string {
 	text = s.partly[stream] + text
 	delete(s.partly, stream)
@@ -983,7 +837,6 @@ func (s *session) unmarked(stream, text string) string {
 		}
 		inside, after, closed := strings.Cut(text[start+len(opens):], s.mark(0))
 		if !closed {
-			// A message that is this long is one that never ends.
 			if len(text)-start < printedLimit {
 				_, _ = rest.WriteString(text[:start])
 				s.partly[stream] = text[start:]
@@ -994,8 +847,6 @@ func (s *session) unmarked(stream, text string) string {
 		number, message, _ := strings.Cut(inside, ">")
 		_, _ = rest.WriteString(text[:start])
 		if n, err := strconv.Atoi(number); err == nil && n > 0 && n <= len(s.marked) {
-			// One that was hit is bound, though a program that ends at once
-			// may be over before the adapter says so.
 			at := s.marked[n-1]
 			at.Bound, at.Message = true, ""
 			s.hit(at.Path, cmp.Or(at.Moved, at.Line), broken.ReplaceAllString(message, " "))
@@ -1013,11 +864,8 @@ func (s *session) unmarked(stream, text string) string {
 	return rest.String()
 }
 
-// broken is a line break in a message, with the space around it.
 var broken = regexp.MustCompile(`\s*\n\s*`)
 
-// clipped is text cut at a rune within limit bytes, and how many bytes were
-// cut.
 func clipped(text string, limit int) (string, int) {
 	if len(text) <= limit {
 		return text, 0
@@ -1029,17 +877,13 @@ func clipped(text string, limit int) (string, int) {
 	return text[:end], len(text) - end
 }
 
-// bound is a breakpoint as the adapter answers for it.
 type bound struct {
-	// ID is how it says later that it bound it.
 	ID       *int   `json:"id"`
 	Verified bool   `json:"verified"`
 	Message  string `json:"message"`
 	Line     int    `json:"line"`
 }
 
-// bind takes what the adapter says of a breakpoint in one part. It is bound
-// when it is in any. mu is held.
 func (s *session) bind(b *breakpoint, in *part, answer bound) {
 	b.in[in] = answer
 	b.Bound, b.Message, b.Moved = false, "", 0
@@ -1061,7 +905,6 @@ func (s *session) bind(b *breakpoint, in *part, answer bound) {
 	}
 }
 
-// sync tells every part that has the breakpoints those of one file.
 func (s *session) sync(ctx context.Context, file string) error {
 	s.telling.Lock()
 	defer s.telling.Unlock()
@@ -1076,8 +919,6 @@ func (s *session) sync(ctx context.Context, file string) error {
 	return nil
 }
 
-// tell tells a part that starts all the breakpoints there are, and has it
-// told of those set from then on.
 func (s *session) tell(ctx context.Context, p *part) error {
 	s.telling.Lock()
 	defer s.telling.Unlock()
@@ -1098,8 +939,6 @@ func (s *session) tell(ctx context.Context, p *part) error {
 	return nil
 }
 
-// set tells a part the breakpoints of one file, all of them each time, as
-// the protocol has it, and takes what it says of each.
 func (s *session) set(ctx context.Context, p *part, file string) error {
 	type asked struct {
 		Line         int    `json:"line"`
@@ -1150,7 +989,6 @@ func (s *session) set(ctx context.Context, p *part, file string) error {
 	return nil
 }
 
-// lacks says what a breakpoint asks for that the adapter does not offer.
 func (s *session) lacks(at *breakpoint) string {
 	switch {
 	case at.Condition != "" && !s.offers.Conditions:
@@ -1165,12 +1003,8 @@ func (s *session) lacks(at *breakpoint) string {
 	return ""
 }
 
-// place sets a breakpoint, in place of one already at its line. It says why
-// when nothing was set: the adapter lacks what the breakpoint asks for, or
-// did not bind it and never will.
 func (s *session) place(ctx context.Context, at *breakpoint) (unset string, err error) {
 	s.mu.Lock()
-	// One set while the program is still being launched goes with the rest.
 	taking := s.taking
 	if s.status == Ended {
 		s.mu.Unlock()
@@ -1217,8 +1051,6 @@ func (s *session) place(ctx context.Context, at *breakpoint) (unset string, err 
 	return fmt.Sprintf("%s:%d did not bind (%s)", at.Path, at.Line, said), nil
 }
 
-// displace takes out a breakpoint, and puts back the one it took the line
-// from.
 func (s *session) displace(at *breakpoint) {
 	s.mu.Lock()
 	was := slices.Index(s.breaks, at)
@@ -1236,7 +1068,6 @@ func (s *session) displace(at *breakpoint) {
 	}
 }
 
-// arrive takes out the breakpoints that were put there to run to.
 func (s *session) arrive() {
 	s.mu.Lock()
 	passing := slices.DeleteFunc(slices.Clone(s.breaks), func(b *breakpoint) bool { return !b.passing })
@@ -1246,7 +1077,6 @@ func (s *session) arrive() {
 	}
 }
 
-// unplace removes the breakpoint at a place, and says whether one was there.
 func (s *session) unplace(asked breakParams) bool {
 	at, err := s.breakpointAt(asked)
 	if err != nil {
@@ -1270,8 +1100,6 @@ func (s *session) unplace(asked breakParams) bool {
 	return was >= 0
 }
 
-// stopped takes a thread that stopped. It runs where the adapter is read, so
-// that threads are taken in the order they stopped.
 func (s *session) stopped(p *part, body jsontext.Value) {
 	var e struct {
 		Reason      string `json:"reason"`
@@ -1295,7 +1123,6 @@ func (s *session) stopped(p *part, body jsontext.Value) {
 		go s.release(h.thread)
 	case s.status == Stopped && s.current.stops(h.thread):
 	default:
-		// A thread that stops again has gone on, said or not.
 		s.queue = slices.DeleteFunc(s.queue, func(q halt) bool { return q.thread == h.thread })
 		if s.status == Running && s.current.thread == h.thread {
 			s.current = halt{}
@@ -1309,15 +1136,10 @@ func (s *session) stopped(p *part, body jsontext.Value) {
 	}
 }
 
-// stops says whether a thread is stopped by the halt: it is the one that
-// did, or one of the same part when all of that stopped with it.
 func (h halt) stops(t thread) bool {
 	return h.thread == t || h.all && h.part == t.part && !slices.Contains(h.on, t.id)
 }
 
-// passed takes the threads a halt names as ones that run again though nobody
-// asked, or are gone. The others that a stop of all stopped with one of them
-// are still stopped.
 func (s *session) passed(from halt) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1356,15 +1178,10 @@ func (s *session) passed(from halt) {
 	go s.surface()
 }
 
-// release lets a thread go on that a pause stopped after another had
-// answered it.
 func (s *session) release(t thread) {
 	_ = t.part.request(s.life, "continue", map[string]any{"threadId": t.id}, nil)
 }
 
-// surface makes the first thread that waits the session's stop, once the
-// session runs. While a step goes on, only the step's own thread is it, or
-// one that stopped all the others.
 func (s *session) surface() {
 	s.capturing.Lock()
 	defer s.capturing.Unlock()
@@ -1388,12 +1205,7 @@ func (s *session) surface() {
 	}
 }
 
-// capture reads where a thread stopped and what it holds there, and then
-// says the session is stopped: what waits for a stop sees all of it at once.
-// It says whether that is so, which it is not when the thread's part of the
-// program is over or the thread has gone on. What the adapter would not answer is left out of the stop,
-// and the next answer says so.
-func (s *session) capture(h halt) bool {
+func (s *session) capture(h halt) (madeStop bool) {
 	if h.id < 0 {
 		threads, err := s.threadsOf(h.part)
 		s.mu.Lock()
@@ -1419,8 +1231,6 @@ func (s *session) capture(h halt) bool {
 
 	stop := &Stop{Reason: h.reason, Child: h.part.name, Frames: []Frame{}, Locals: []Variable{}}
 	place := 0
-	// At an exception and at a pause the frames on top are the runtime's:
-	// the place is the first in the folder's own code.
 	if h.reason == "exception" || h.reason == "pause" {
 		place = ownFrame(frames)
 	}
@@ -1453,7 +1263,7 @@ func (s *session) capture(h halt) bool {
 	}
 
 	s.mu.Lock()
-	if s.status != Running || h.part.over || s.current.thread != h.thread {
+	if !s.reading(h) {
 		s.mu.Unlock()
 		return false
 	}
@@ -1470,16 +1280,13 @@ func (s *session) capture(h halt) bool {
 		}
 	}
 
-	// The next place to run to is set by a call that has seen this stop.
 	s.arrive()
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.status != Running || h.part.over || s.current.thread != h.thread {
+	if !s.reading(h) {
 		return false
 	}
-	// The adapter may say that it bound a breakpoint after it says that the
-	// program stopped there.
 	for _, b := range s.breaks {
 		if was, ok := b.in[h.part]; ok && was.ID != nil && !was.Verified && slices.Contains(h.hits, *was.ID) && len(frames) > 0 {
 			was.Verified, was.Line = true, frames[0].Line
@@ -1509,15 +1316,16 @@ func (s *session) capture(h halt) bool {
 	return true
 }
 
-// waiting is the stop with how many other threads wait at one of their own.
+func (s *session) reading(h halt) bool {
+	return s.status == Running && !h.part.over && s.current.thread == h.thread
+}
+
 func (s *Stop) waiting(others int) *Stop {
 	now := *s
 	now.Waiting = others
 	return &now
 }
 
-// ownFrame is the first frame on the stack in the folder's own code, or the
-// top one.
 func ownFrame(frames []held) int {
 	if at := slices.IndexFunc(frames, func(f held) bool { return f.async }); at >= 0 {
 		frames = frames[:at]
@@ -1527,8 +1335,6 @@ func ownFrame(frames []held) int {
 
 func (f held) own() bool { return f.Path != "" && !filepath.IsAbs(f.Path) && !f.Library }
 
-// thrown makes the first place under the folder in an exception's trace the
-// stop's.
 func (s *session) thrown(stop *Stop, trace string) {
 	for _, found := range s.trace.FindAllStringSubmatch(trace, -1) {
 		group := func(name string) string { return found[s.trace.SubexpIndex(name)] }
@@ -1544,9 +1350,6 @@ func (s *session) thrown(stop *Stop, trace string) {
 	}
 }
 
-// number is the ID answers have for a thread: the adapter's own, or the next
-// free one when a thread of another part has that, or it is not from 1. mu
-// is held.
 func (s *session) number(t thread) int {
 	if known, ok := s.numbers[t]; ok {
 		return known
@@ -1567,7 +1370,6 @@ func (s *session) number(t thread) int {
 	return n
 }
 
-// listed is a thread as the adapter lists it.
 type listed struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
@@ -1581,7 +1383,6 @@ func (s *session) threadsOf(p *part) ([]listed, error) {
 	return answer.Threads, err
 }
 
-// stackOf asks for the top frames of a thread, and how many it has.
 func (s *session) stackOf(t thread, levels int) ([]held, int, error) {
 	var answer struct {
 		Frames []struct {
@@ -1602,7 +1403,6 @@ func (s *session) stackOf(t thread, levels int) ([]held, int, error) {
 		frames[i] = held{id: f.ID, file: f.Source.Path, async: f.Hint == "label"}
 		// The protocol has an adapter send 0 for a frame without a line.
 		frames[i].Index, frames[i].Function, frames[i].Line = i, f.Name, max(f.Line, 0)
-		// A source the adapter alone has the text of is in no file.
 		if f.Source.Ref != 0 && !filepath.IsAbs(f.Source.Path) {
 			frames[i].file, frames[i].Line = "", 0
 		}
@@ -1614,8 +1414,6 @@ func (s *session) stackOf(t thread, levels int) ([]held, int, error) {
 	return frames, max(answer.Total, len(frames)), nil
 }
 
-// frames are the top frames of a thread, up to limit, how many it has, and
-// which of them is its place. The session holds those of its stop.
 func (s *session) frames(t thread, limit int) (frames []held, total, place int, err error) {
 	s.mu.Lock()
 	current := t == s.current.thread
@@ -1636,8 +1434,6 @@ func (s *session) frames(t thread, limit int) (frames []held, total, place int, 
 	return frames, total, place, nil
 }
 
-// line is a line of a file as it is now, without the space around it, and
-// empty when the file has no line of that number.
 func line(file string, number int) string {
 	text, err := os.ReadFile(file) //nolint:gosec // G304: a source file the adapter named for a frame.
 	if err != nil {
@@ -1651,9 +1447,6 @@ func line(file string, number int) string {
 	return strings.ToValidUTF8(found, "\uFFFD")
 }
 
-// atStop is the thread a call asks about: the stop's, or the one with an ID.
-// It says why nothing can be asked of it: the program is not stopped, or
-// that thread is not.
 func (s *session) atStop(on *int) (thread, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1675,10 +1468,6 @@ func (s *session) atStop(on *int) (thread, error) {
 	return thread{}, &api.Error{Code: api.CodeNotFound, Message: fmt.Sprintf("the program has no thread %d; debug.threads has the ones there are", *on)}
 }
 
-// about says why a call is not about the program as it is now: it names
-// another stop than the one the program is at, or the owner did something
-// with a chat's program that the chat has not been told. The chat is told by
-// that, and its next call is taken.
 func (s *session) about(stop *int, chat *id.Chat) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1705,9 +1494,6 @@ func (s *session) about(stop *int, chat *id.Chat) error {
 	return nil
 }
 
-// touch notes what a call is about to do with the program, for a chat whose
-// program the owner does it with. undo takes that back when nothing was
-// done.
 func (s *session) touch(chat *id.Chat, did string) (undo func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1722,7 +1508,6 @@ func (s *session) touch(chat *id.Chat, did string) (undo func()) {
 	}
 }
 
-// seen notes that an answer had the chat's program as it is.
 func (s *session) seen(chat *id.Chat) {
 	if chat == nil {
 		return
@@ -1732,13 +1517,10 @@ func (s *session) seen(chat *id.Chat) {
 	s.unseen = ""
 }
 
-// halted says whether a thread is stopped, in a session that is. mu is held.
 func (s *session) halted(t thread) bool {
 	return s.current.stops(t) || slices.ContainsFunc(s.queue, func(h halt) bool { return h.stops(t) })
 }
 
-// frameID is the adapter's ID of a frame of a thread by its index, the
-// place's when there is none.
 func (s *session) frameID(t thread, frame *int) (int, error) {
 	asked := 0
 	if frame != nil {
@@ -1760,8 +1542,6 @@ func (s *session) frameID(t thread, frame *int) (int, error) {
 	return frames[index].id, nil
 }
 
-// scopes are the adapter's references to what holds the arguments and the
-// local variables of a frame, and its ID of the frame.
 func (s *session) scopes(ctx context.Context, t thread, frame *int) (refs []int, frameID int, err error) {
 	if frameID, err = s.frameID(t, frame); err != nil {
 		return nil, 0, err
@@ -1776,8 +1556,6 @@ func (s *session) scopes(ctx context.Context, t thread, frame *int) (refs []int,
 	if err := t.part.request(ctx, "scopes", map[string]any{"frameId": frameID}, &scopes); err != nil {
 		return nil, 0, err
 	}
-	// An adapter marks the scopes that are a frame's own. One that marks
-	// none lists the frame's own scope first.
 	for _, scope := range scopes.Scopes {
 		if scope.Hint == "arguments" || scope.Hint == "locals" {
 			refs = append(refs, scope.Ref)
@@ -1792,7 +1570,6 @@ func (s *session) scopes(ctx context.Context, t thread, frame *int) (refs []int,
 	return refs, frameID, nil
 }
 
-// locals lists the arguments and the local variables of a frame.
 func (s *session) locals(ctx context.Context, t thread, frame *int, limit, length int) ([]Variable, int, error) {
 	refs, frameID, err := s.scopes(ctx, t, frame)
 	if err != nil {
@@ -1817,8 +1594,6 @@ func (s *session) locals(ctx context.Context, t thread, frame *int, limit, lengt
 	return all, cut, nil
 }
 
-// ref is a reference as an answer has it. Two parts may each have one that
-// is the same number, so the part's own is in it.
 func (p *part) ref(own int) int {
 	if own == 0 {
 		return 0
@@ -1826,8 +1601,6 @@ func (p *part) ref(own int) int {
 	return p.number<<32 | own
 }
 
-// refers is the part and the adapter's own reference of one that an answer
-// had.
 func (s *session) refers(ref int) (*part, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1837,7 +1610,6 @@ func (s *session) refers(ref int) (*part, int, error) {
 	return nil, 0, &api.Error{Code: api.CodeConflict, Message: fmt.Sprintf("nothing has the ref %d now", ref)}
 }
 
-// inside lists what a scope, a variable or a value holds.
 func (s *session) inside(ctx context.Context, p *part, ref, limit, length int) ([]Variable, int, error) {
 	var answer struct {
 		Variables []struct {
@@ -1866,8 +1638,6 @@ func (s *session) inside(ctx context.Context, p *part, ref, limit, length int) (
 	return listed, cut, nil
 }
 
-// evaluated evaluates expressions in a frame of a thread that is stopped.
-// It answers with none when the session is not at a stop.
 func (s *session) evaluated(ctx context.Context, expressions []string, on, frame *int, length int) []Value {
 	if len(expressions) == 0 {
 		return nil
@@ -1904,8 +1674,6 @@ func (s *session) evaluated(ctx context.Context, expressions []string, on, frame
 	return values
 }
 
-// assign gives a variable a value: one of a frame's own, or with ref one
-// inside another variable. The stop's variables are read again after it.
 func (s *session) assign(ctx context.Context, p assignParams) (Value, error) {
 	t, err := s.atStop(p.Thread)
 	if err != nil {
@@ -1921,7 +1689,6 @@ func (s *session) assign(ctx context.Context, p assignParams) (Value, error) {
 	} else if refs, frameID, err = s.scopes(ctx, t, p.Frame); err != nil {
 		return Value{}, err
 	}
-	// The innermost scope that has the name is the one the program means.
 	found := -1
 	for _, ref := range refs {
 		var held struct {
@@ -1971,10 +1738,6 @@ func (s *session) assign(ctx context.Context, p assignParams) (Value, error) {
 	return now, nil
 }
 
-// resume sends the program on its way, or for pause stops it. on is the
-// thread to move, the one at the stop when absent. With to, it first sets a
-// breakpoint there, and answers with why when that did not bind: nothing ran
-// then.
 func (s *session) resume(ctx context.Context, command string, on *int, to *breakParams) (unbound string, err error) {
 	s.mu.Lock()
 	status, number := s.status, s.halts
@@ -2007,10 +1770,6 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 		}
 	}
 
-	// The session runs from before the adapter is told, so that the stop
-	// that follows is never taken for the one it is at. A thread moved in
-	// place of the one at the stop leaves that one first among those that
-	// wait.
 	s.sending.Lock()
 	s.mu.Lock()
 	if s.status != Stopped || s.halts != number {
@@ -2023,7 +1782,6 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 	if !at.stops(t) {
 		s.queue = slices.Insert(slices.DeleteFunc(s.queue, func(h halt) bool { return h.stops(t) }), 0, at)
 	}
-	// What stopped with the one at the stop is let go with it.
 	s.current.all = false
 	s.last, s.stepping = t, thread{}
 	if command != "continue" {
@@ -2043,7 +1801,6 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 	s.sending.Unlock()
 	if _, refused := errors.AsType[*refusedError](err); refused {
 		s.mu.Lock()
-		// It refuses to move a thread that went on by itself.
 		if s.status == Running && s.current.thread == at.thread {
 			s.status, s.stop, s.current, s.queue, s.stepping = Stopped, was, at, queue, thread{}
 			s.wake()
@@ -2054,8 +1811,6 @@ func (s *session) resume(ctx context.Context, command string, on *int, to *break
 	return "", s.gave(err)
 }
 
-// attend ends the wait for a step's thread, so that one that waits is the
-// session's stop.
 func (s *session) attend() {
 	s.mu.Lock()
 	s.stepping = thread{}
@@ -2063,8 +1818,6 @@ func (s *session) attend() {
 	s.surface()
 }
 
-// pause asks the thread that is named, or one of every part, to stop. The
-// first that does is the stop. When one waits at a stop already, that is it.
 func (s *session) pause(ctx context.Context, on *int) error {
 	s.sending.Lock()
 	defer s.sending.Unlock()
@@ -2114,7 +1867,6 @@ func (s *session) pause(ctx context.Context, on *int) error {
 	return err
 }
 
-// gave writes what the adapter failed a request with as the call's error.
 func (s *session) gave(err error) error {
 	if refused, ok := errors.AsType[*refusedError](err); ok {
 		return &api.Error{Code: api.CodeConflict, Message: refused.Error()}
@@ -2125,8 +1877,6 @@ func (s *session) gave(err error) error {
 	return err
 }
 
-// settle waits until the program is stopped or the session has ended, and
-// says whether over came first.
 func (s *session) settle(ctx context.Context, over <-chan time.Time) (timedOut bool, err error) {
 	for {
 		s.mu.Lock()
@@ -2145,7 +1895,6 @@ func (s *session) settle(ctx context.Context, over <-chan time.Time) (timedOut b
 	}
 }
 
-// hold keeps the session from ending as idle while a call uses it.
 func (s *session) hold() (release func()) {
 	s.mu.Lock()
 	s.holds++
@@ -2182,7 +1931,6 @@ func (s *session) snapshot() Session {
 	return s.now()
 }
 
-// now is the session as it is. mu is held.
 func (s *session) now() Session {
 	now := Session{
 		ID: s.id, Status: s.status, Adapter: s.row.Name, Kind: s.kind, Target: s.shown(s.at), Folder: s.folder, Chat: s.owner,
@@ -2202,9 +1950,6 @@ func (s *session) now() Session {
 	return now
 }
 
-// following is a session as a client that follows it has it: what the
-// program printed and hit since what the client has had, in place of all
-// since the last stop. hits is how many hits it has had.
 func (s *session) following(place int, hits *int) Session {
 	now := s.snapshot()
 	s.mu.Lock()
@@ -2221,13 +1966,10 @@ func (s *session) following(place int, hits *int) Session {
 	return now
 }
 
-// reached is how much the program has printed and hit by now. mu is held.
 func (s *session) reached() (printed, hits int) {
 	return s.printed.from + len(s.printed.text), s.hitting.from + len(s.hitting.hits)
 }
 
-// unbound are the breakpoints the adapter was told of and did not bind,
-// each named by the first answer after it was set and by none after that.
 func (s *session) unbound() []code.Unchecked {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2242,8 +1984,6 @@ func (s *session) unbound() []code.Unchecked {
 	return gaps
 }
 
-// lost writes what a call failed with when the adapter was gone: the session
-// has ended, and why, or only a part of the program broke off.
 func (s *session) lost(err error) error {
 	if err == nil || !errors.Is(err, errGone) && s.life.Err() == nil {
 		return err
@@ -2266,7 +2006,6 @@ func (s *session) lost(err error) error {
 	return ended
 }
 
-// late says what the program was doing when a call's wait was over.
 func (s *session) late(waited time.Duration) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2276,8 +2015,6 @@ func (s *session) late(waited time.Duration) string {
 	return fmt.Sprintf("still running after %d s", int(waited.Seconds()))
 }
 
-// wentOn says that the program has left the stop a call waited for, when it
-// has.
 func (s *session) wentOn() string {
 	if s.snapshot().Status == Running {
 		return "went on by itself from where it stopped"
@@ -2285,8 +2022,6 @@ func (s *session) wentOn() string {
 	return ""
 }
 
-// moved is the outcome of a call that started the program or moved it: what
-// it has of the output, no later one has again.
 func (s *session) moved(values []Value, late string) outcome {
 	s.mu.Lock()
 	now := s.now()
@@ -2295,12 +2030,8 @@ func (s *session) moved(values []Value, late string) outcome {
 	return s.answer(now, values, late)
 }
 
-// outcome is the session as any other call left it.
 func (s *session) outcome(values []Value) outcome { return s.answer(s.snapshot(), values, "") }
 
-// answer is the session as a call left it, with the answer that says how
-// the call ended. late is what the program was doing when the call's wait
-// was over, and empty when it stopped or ended in time.
 func (s *session) answer(now Session, values []Value, late string) outcome {
 	answer := code.Answer{State: code.Complete, Provider: now.Adapter}
 	if now.End != nil && (now.End.Why == Refused || now.End.Why == Failed) {
@@ -2315,8 +2046,6 @@ func (s *session) answer(now Session, values []Value, late string) outcome {
 	if late != "" {
 		answer.Unchecked = append(answer.Unchecked, code.Unchecked{What: "the program", Why: late})
 	}
-	// A session that something other than the call ended, while the call
-	// waited for it, did not give the call what it asked for.
 	if now.End != nil && slices.Contains([]Why{StoppedByOwner, Idle, RunEnded, ServerStopped}, now.End.Why) {
 		answer.Unchecked = append(answer.Unchecked, code.Unchecked{What: "the program", Why: "ended: " + s.d.why(s.id)})
 	}
@@ -2326,9 +2055,6 @@ func (s *session) answer(now Session, values []Value, late string) outcome {
 	return outcome{Session: &now, Values: values, Answer: answer}
 }
 
-// end ends the session and everything it started, once, and returns when
-// that is done. The adapter is asked to end the program and itself, and what
-// is left after stopWithin is killed.
 func (s *session) end(why End) {
 	s.ending.Do(func() {
 		s.mu.Lock()
@@ -2338,7 +2064,6 @@ func (s *session) end(why End) {
 		if why.Why == Exited {
 			why.Code = s.code
 		}
-		// An adapter that exits once its program has is not one that failed.
 		if why.Why == Failed && (s.over || s.code != nil) {
 			why = End{Why: Exited, Code: s.code}
 		}
@@ -2363,15 +2088,12 @@ func (s *session) end(why End) {
 			_ = p.to.Close()
 		}
 		if s.cmd != nil {
-			// An adapter that serves runs on, and is ended with the rest.
 			if s.row.Reach != Serves {
 				select {
 				case <-s.exited:
 				case <-time.After(stopWithin):
 				}
 			}
-			// PIDs in use when the adapter started are sure to be the same
-			// processes only for so long.
 			if time.Since(s.began) > time.Minute {
 				s.tree.Others = nil
 			}
@@ -2431,10 +2153,6 @@ func (s *session) end(why End) {
 	<-s.gone
 }
 
-// leave asks the adapter to end the program and itself, and waits until it
-// has answered, or all the program's parts are over, for as long as it may
-// take. One that serves and has said the program is over has nothing left to
-// do.
 func (s *session) leave() {
 	s.mu.Lock()
 	parts, over := slices.Clone(s.parts), s.over
@@ -2442,8 +2160,6 @@ func (s *session) leave() {
 	if len(parts) == 0 || over && s.row.Reach == Serves {
 		return
 	}
-	// Writing to an adapter that has stopped reading goes on until the
-	// connection is closed.
 	late := make(chan struct{})
 	closing := time.AfterFunc(stopWithin, func() {
 		_ = parts[0].to.Close()

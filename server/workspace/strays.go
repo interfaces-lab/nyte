@@ -9,21 +9,6 @@ import (
 	"strings"
 )
 
-// A stray is a file that git ignores or doesn't track, at a path git knows from
-// its index, a commit or a rename: a private local.env where there was a
-// template. Nyte never writes over a stray, stages it for that path or records
-// it. Whatever writes files or an index asks here:
-//
-//   - takeIn puts files into an index, the owner's or a snapshot's.
-//   - strayAt says whether one is where a file would be written, and strays
-//     asks that for a list of paths.
-//   - sparing has git itself refuse where it chooses the files.
-
-// takeIn puts what changed under asked into an index, without looking into
-// submodules, as git add does. It takes a file only for a change git lists in
-// the work tree. What is staged and has none, such as a deletion, is in the
-// index already, and a file at its path is a stray. It says whether there was
-// anything under each path.
 func (r *repository) takeIn(ctx context.Context, env []string, files []File, asked []string) ([]bool, error) {
 	var add, gone strings.Builder
 	found := make([]bool, len(asked))
@@ -61,9 +46,6 @@ func (r *repository) takeIn(ctx context.Context, env []string, files []File, ask
 	return found, nil
 }
 
-// strays are those of paths that a file can't be written to without writing
-// over a stray. committed has the object of each path in the last commit: a
-// file with that content loses nothing.
 func (r *repository) strays(ctx context.Context, st *status, paths []string, committed map[string]string) ([]string, error) {
 	asked := slices.Clone(paths)
 	for _, path := range paths {
@@ -81,7 +63,6 @@ func (r *repository) strays(ctx context.Context, st *status, paths []string, com
 	}
 	stays := func(at string) bool {
 		return !has[at] && !slices.ContainsFunc(st.files, func(f File) bool {
-			// The file was only moved to its name in another case.
 			return f.From == at && strings.EqualFold(f.Path, at) && sameFile(joinRoot(r.root, f.Path), joinRoot(r.root, at))
 		})
 	}
@@ -104,8 +85,6 @@ func (r *repository) strays(ctx context.Context, st *status, paths []string, com
 	return found, nil
 }
 
-// strayAt is whether something that stays is at a path, in a folder there, or
-// where one of the path's folders would be.
 func (r *repository) strayAt(path string, stays func(string) bool) bool {
 	if above := r.fileAbove(path); above != "" {
 		return stays(above)
@@ -122,7 +101,6 @@ func (r *repository) strayAt(path string, stays func(string) bool) bool {
 	return found
 }
 
-// fileAbove is the file that is where one of a path's folders would be, if any.
 func (r *repository) fileAbove(path string) string {
 	for at := range path {
 		if path[at] == '/' {
@@ -145,8 +123,6 @@ func sameFile(a, b string) bool {
 	return err == nil && os.SameFile(one, other)
 }
 
-// sparing has git switch refuse to write over an ignored file, which it
-// otherwise does without a word.
 func sparing(args []string) []string {
 	if commandOf(args) != "switch" {
 		return args

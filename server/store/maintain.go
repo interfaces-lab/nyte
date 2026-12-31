@@ -36,9 +36,6 @@ func (s *Store) Checkpoint(ctx context.Context) error {
 			if _, err := s.wconn.ExecContext(ctx, fmt.Sprintf("PRAGMA incremental_vacuum(%d)", reclaimChunk)); err != nil {
 				return err
 			}
-			// Checkpoint the log into the database and truncate it, never
-			// waiting for a reader still on it, so the writer doesn't
-			// either: busy says the reader kept it from finishing.
 			if _, err := s.wconn.ExecContext(ctx, "PRAGMA busy_timeout = 0"); err != nil {
 				return err
 			}

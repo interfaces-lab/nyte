@@ -113,7 +113,6 @@ export interface CodeFile {
 export interface CodeBridge {
   readonly open: (folder: string, file?: CodeFile) => void;
   readonly openNyte: (chat?: string) => void;
-  /** Turns the window to a folder: the one given, or one the user picks on this machine. */
   readonly openFolder: (folder?: string) => Promise<string | null>;
   readonly onCommand: (listener: (command: CodeMenuCommand) => void) => () => void;
   readonly onOpenFile: (listener: (path: string, line?: number) => void) => () => void;

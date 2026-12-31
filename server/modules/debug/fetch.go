@@ -25,20 +25,14 @@ import (
 )
 
 const (
-	// fetchWithin is how long a fetch may take, and unpackLimit the most it
-	// may unpack to.
 	fetchWithin = 5 * time.Minute
 	unpackLimit = 64 << 20
 )
 
-// unpacked is the folder a fetched build is unpacked in. Its name has the
-// build's hash, so another build is never taken for it.
 func (d *Debug) unpacked(row *Adapter) string {
 	return filepath.Join(d.fetched, fmt.Sprintf("%s-%s-%s", row.Name, row.Fetch.Version, row.Fetch.SHA256[:12]))
 }
 
-// onPath is where a program is on the PATH that what the debugger starts
-// gets, or empty.
 func (d *Debug) onPath(program string, chat *id.Chat) string {
 	for _, dir := range filepath.SplitList(d.path(chat)) {
 		at := filepath.Join(dir, program)
@@ -49,9 +43,6 @@ func (d *Debug) onPath(program string, chat *id.Chat) string {
 	return ""
 }
 
-// usable is a row as it can be used here: whether its adapter is there, and
-// the command that starts it. One on the PATH is used before one that was
-// fetched.
 func (d *Debug) usable(row *Adapter, chat *id.Chat) (listed Row, command []string) {
 	listed = Row{Name: row.Name, Files: row.Files, State: "ready", Launches: kinds(row)}
 	if row.Needs != "" {
@@ -89,7 +80,6 @@ func (d *Debug) install(ctx context.Context, _ api.Owner, p adapterParams) (adap
 	if err != nil {
 		return adaptersResult{}, err
 	}
-	// Of two calls at once the second waits, and finds the adapter there.
 	select {
 	case d.fetching <- struct{}{}:
 		defer func() { <-d.fetching }()
@@ -123,8 +113,6 @@ func (d *Debug) install(ctx context.Context, _ api.Owner, p adapterParams) (adap
 	return answered(true, ""), nil
 }
 
-// fetch downloads the row's build, checks it, and only then unpacks it. The
-// folder it is unpacked in gets its name last, in one step.
 func (d *Debug) fetch(ctx context.Context, row *Adapter) error {
 	from := row.Fetch
 	ctx, cancel := context.WithTimeout(ctx, fetchWithin)
@@ -167,10 +155,8 @@ func (d *Debug) fetch(ctx context.Context, row *Adapter) error {
 	return nil
 }
 
-// unpacking begins the name of a folder that is being written or removed.
 const unpacking = ".tmp-"
 
-// kept says why a build could not be written.
 func kept(err error) error {
 	if errors.Is(err, syscall.ENOSPC) {
 		return errors.New("the disk is full")
@@ -218,7 +204,6 @@ func unpack(build []byte, dir string) error {
 	}
 }
 
-// clear removes the builds of a row but one, and says whether there were any.
 func (d *Debug) clear(row *Adapter, but string) (cleared bool) {
 	held, _ := os.ReadDir(d.fetched)
 	for _, build := range held {
@@ -226,7 +211,6 @@ func (d *Debug) clear(row *Adapter, but string) (cleared bool) {
 			continue
 		}
 		cleared = true
-		// A build that is half removed is under a name nothing looks for.
 		gone := filepath.Join(d.fetched, unpacking+build.Name())
 		_ = os.Rename(filepath.Join(d.fetched, build.Name()), gone)
 		_ = os.RemoveAll(gone)
@@ -265,7 +249,6 @@ func (d *Debug) uninstall(ctx context.Context, _ api.Owner, p adapterParams) (ad
 	return adaptersResult{Adapters: []Row{listed}, Answer: code.Answer{State: code.Complete, Provider: row.Name}}, nil
 }
 
-// named is the row with a name.
 func named(name string) (*Adapter, error) {
 	at := slices.IndexFunc(Adapters, func(a Adapter) bool { return a.Name == name })
 	if at < 0 {

@@ -40,9 +40,7 @@ interface ReviewState {
   readonly comment: CommentDraft | null;
   readonly slots: ReadonlyMap<number, ReviewSlot>;
   readonly busy: boolean;
-  /** The file on disk holds edits that the unsaved text here doesn't. */
   readonly conflict: boolean;
-  /** The server can undo an edit. One of an earlier version can't. */
   readonly undoes: boolean;
 }
 
@@ -70,9 +68,7 @@ export interface ReviewSessionInput {
   readonly annotations: AnnotationLines;
   readonly onCount?: (count: number | undefined) => void;
   readonly onRemoved?: () => void;
-  /** The text while no editor holds it. */
   readonly text?: () => string;
-  /** Edits show in the source alone. Called when one is asked for while the source isn't shown. */
   readonly onShowSource?: () => void;
 }
 
@@ -137,7 +133,6 @@ function reviewSheetText(
 }
 
 interface ReviewedDocument {
-  /** Runs `work` with the version of the text once the server has all of it. */
   readonly atVersion: <Answer>(
     work: (document: { readonly id?: string; readonly document: number }) => Promise<Answer>,
   ) => Promise<Answer>;

@@ -16,16 +16,14 @@ import (
 
 var ifSafe = params{"if_safe": true}
 
-// unsaved opens the file name in folder as a document and changes its text to
-// "unsaved", without saving it. It returns the file's absolute path.
-func unsaved(t *testing.T, r *nytetest.App, folder, name string) string {
+func openUnsaved(t *testing.T, r *nytetest.App, folder, name string) (path string) {
 	t.Helper()
 
 	if runtime.GOOS != "darwin" {
 		t.Skip("following a folder needs the file events of macOS")
 	}
 
-	path := filepath.Join(folder, name)
+	path = filepath.Join(folder, name)
 	if err := os.WriteFile(path, []byte("saved"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +42,7 @@ func startSleep(t *testing.T, r *nytetest.App) string {
 	return term
 }
 
-// debugged starts a program under a debugger. It returns the program's file.
-func debugged(t *testing.T, r *nytetest.App) string {
+func launchDebugged(t *testing.T, r *nytetest.App) (program string) {
 	t.Helper()
 
 	folder, program := t.TempDir(), "worker.silent"
@@ -57,8 +54,6 @@ func debugged(t *testing.T, r *nytetest.App) string {
 	return program
 }
 
-// assertClaims fails the test unless the engine claims every run in runs again,
-// and one for a message sent now, and can finish them.
 func assertClaims(t *testing.T, r *nytetest.App, claims *claims, runs ...string) {
 	t.Helper()
 
@@ -106,7 +101,7 @@ func TestServerWorkListsTheDocumentsWithUnsavedText(t *testing.T) {
 		return paths
 	}
 
-	second, first := unsaved(t, r, folder, "b.txt"), unsaved(t, r, folder, "a.txt")
+	second, first := openUnsaved(t, r, folder, "b.txt"), openUnsaved(t, r, folder, "a.txt")
 	if err := os.WriteFile(filepath.Join(folder, "clean.txt"), []byte("saved"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +130,7 @@ func TestAStopIfSavedIsRefusedOnlyForUnsavedTextAndAStoppingServerTakesNone(t *t
 	held := claims.take()
 	openCall(t, r.Engine(), held.Run.ID, "call_push")
 
-	path := unsaved(t, r, folder, "notes.txt")
+	path := openUnsaved(t, r, folder, "notes.txt")
 	assertRefused(t, r.Owner().Call("server.stop", params{"if_saved": true}), path+" has unsaved text")
 	r.Owner().Call("documents.save", params{"folder": folder, "path": "notes.txt"}).AssertOK()
 
@@ -160,8 +155,8 @@ func TestNothingChangesUnsavedTextBetweenItsKeepingAndTheStop(t *testing.T) {
 	r := nytetest.New(t)
 	claims := holding(r.Engine())
 	folder := t.TempDir()
-	unsaved(t, r, folder, "notes.txt")
-	unsaved(t, r, folder, "dropped.txt")
+	openUnsaved(t, r, folder, "notes.txt")
+	openUnsaved(t, r, folder, "dropped.txt")
 
 	sendTo(t, r, newChat(r))
 	held := claims.take()
@@ -215,8 +210,6 @@ func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 
 	cases := []struct {
 		name string
-		// lose starts what a stop would lose. It returns what the refusal
-		// must name, and checks after it that nothing was lost.
 		lose func(*testing.T, *nytetest.App, *claims) (names string, kept func())
 	}{
 		{"an external run", func(t *testing.T, r *nytetest.App, claims *claims) (string, func()) {
@@ -264,7 +257,7 @@ func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 		{"a program under a debugger", func(t *testing.T, r *nytetest.App, _ *claims) (string, func()) {
 			t.Helper()
 
-			program := debugged(t, r)
+			program := launchDebugged(t, r)
 
 			return `"` + program + `" is under a debugger and would end`, func() {
 				r.Owner().Call("server.work", nil).JSON().Count("debugging", 1).Equals("debugging.0.target", program)
@@ -274,7 +267,7 @@ func TestASafeStopIsRefusedForEachThingItWouldLose(t *testing.T) {
 			t.Helper()
 
 			folder := t.TempDir()
-			path := unsaved(t, r, folder, "notes.txt")
+			path := openUnsaved(t, r, folder, "notes.txt")
 
 			return path + " has unsaved text", func() {
 				r.Owner().Call("documents.read", params{"folder": folder, "path": "notes.txt"}).JSON().Equals("text", "unsaved").Equals("dirty", true)
@@ -321,8 +314,6 @@ func TestASafeStopGoesAheadWhenEveryRunResumes(t *testing.T) {
 	openCall(t, r.Engine(), held.Run.ID, "call_read")
 	r.Engine().Call("runs.result", params{"run": held.Run.ID, "call": "call_read", "text": "read"}).AssertOK()
 
-	// The engine keeps its hold on this run once its claim ends, so the run
-	// is still stopping when the server stops.
 	r.Engine().Call("runs.append", params{"run": stoppedRun.Run.ID, "id": nytetest.NewID("entry"), "parts": []params{{"type": "text", "text": "looking"}}}).AssertOK()
 	r.Owner().Watch("runs.stop", params{"chat": stopped, "run": stoppedRun.Run.ID})
 	stoppedRun.claim.End()
@@ -350,9 +341,7 @@ func TestWorkThatStartsWhileASafeStopLooksRefusesIt(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name string
-		// start starts the work, in the run given or beside it. It returns
-		// what the refusal must name, and whether the run lets go meanwhile.
+		name  string
 		start func(t *testing.T, r *nytetest.App, run string) (names string, letsGo bool)
 	}{
 		{"a tool call", func(t *testing.T, r *nytetest.App, run string) (string, bool) {
@@ -372,12 +361,12 @@ func TestWorkThatStartsWhileASafeStopLooksRefusesIt(t *testing.T) {
 		{"a program under a debugger", func(t *testing.T, r *nytetest.App, _ string) (string, bool) {
 			t.Helper()
 
-			return debugged(t, r), true
+			return launchDebugged(t, r), true
 		}},
 		{"a document's change", func(t *testing.T, r *nytetest.App, _ string) (string, bool) {
 			t.Helper()
 
-			return unsaved(t, r, t.TempDir(), "notes.txt"), true
+			return openUnsaved(t, r, t.TempDir(), "notes.txt"), true
 		}},
 	}
 
@@ -464,8 +453,6 @@ func TestASafeStopDoesNotCountATerminalWhoseProgramResumes(t *testing.T) {
 
 	r := nytetest.New(t)
 
-	// The server knows Claude Code by its name and its session, so a shell
-	// under that name passes for it.
 	agent := filepath.Join(t.TempDir(), "claude")
 	if err := os.Symlink("/bin/bash", agent); err != nil {
 		t.Fatal(err)

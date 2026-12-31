@@ -12,44 +12,6 @@ import (
 	"strings"
 )
 
-// With NYTE_TEST_ACTS the fake server offers to change code, each in one of
-// the ways gopls hands an edit over. What it offers is read off the line a
-// range starts on:
-//
-//	whole lines         Extract function, which it resolves to an edit: the lines become def newFunction at the end of the file, and call newFunction stands for them
-//	use <name>          Extract variable, with its edit: def newVar goes before the line, which then uses it; and the same for every line that uses the name, as Extract <n> occurrences of <name>, when several do
-//	call <name>         Inline call to <name>, which it resolves to an edit that leaves spaces at the end of the line; a call of stubborn it resolves to a command that fails
-//	def <name>          Add test for <name>, with its edit, which writes def Test<name> at the end of the file with spaces after it; and Move declaration <name>, a command that asks for a file and sends its edit while it runs: the line goes to the end of that file, with spaces after it, and the file is made when it is not there. def disabled is listed as disabled, and nowhere in the file's name fails the command
-//	class <name>        Add methods to <name>, a command that asks for an interface by a name it looks up, as <folder>.<Class>, and sends an edit that adds is <interface>
-//
-// Formatting a file removes the space that ends a line, and with
-// NYTE_TEST_GOFMT puts an empty line between two def lines, written \n
-// whatever the file's line breaks are, as gofmt does. An edit it sends is
-// one the client may refuse, and then the command fails with the reason.
-//
-// Told what it finds at a place, it offers fixes, with their edits: for a
-// use of what nothing declares, Declare <name> and Remove the use of <name>;
-// for a warn line, Remove the warning, but only once gopls.diagnose_files has
-// been run for the file, as gopls has an analyzer's fix only then; for a note
-// line none. A class with a line lacks <Name> has finding 2420 at its name,
-// as tsc has for a class that lacks a member of an interface, and the fix
-// for it writes is <Name> in place of the line. All the warn lines it is
-// told of are removed by Fix all, which is source.fixAll and
-// source.fixAll.ts, and a file's second import of a path by Organize
-// Imports, which is source.organizeImports and source.organizeImports.ts. An
-// edit of use stale is stamped with a version the file never had.
-//
-// A file go.mod is a manifest: its lines require <name> <version> are what
-// it depends on. gopls.check_upgrades has it find that each can be upgraded
-// to v9, which it publishes for the manifest when gopls.diagnose_files is
-// next run, with the fix Upgrade to v9. gopls.upgrade_dependency writes the
-// version given into the line and a line for it into go.sum, and gopls.tidy
-// removes the lines of a name that begins with unused from both. Either
-// sends go.sum's change with the manifest's when it is shown go.sum, and
-// writes go.sum itself when it is not. A version v0 is refused, and so is
-// any version with offline in the server's NYTE_TEST_NET. The name hang never
-// answers until it is told to stop, and then first sends an edit.
-// gopls.vulncheck answers with the file NYTE_TEST_VULNS names.
 type acting struct {
 	Method string         `json:"method"`
 	ID     jsontext.Value `json:"id"`
@@ -83,19 +45,14 @@ type acting struct {
 	} `json:"params"`
 }
 
-// held is what acts answers with for a request it will answer later.
 var held = new(int)
 
-// fixing is what the fake has been brought to since it started: the files
-// it was told to finish checking, whether it looked for upgrades, and the
-// request it is holding.
 var fixing = struct {
 	settled  map[string]bool
 	upgrades bool
 	hung     jsontext.Value
 }{settled: map[string]bool{}}
 
-// lacking is the findings of the classes that lack an interface's members.
 func (f *fake) lacking(file string) []any {
 	var found []any
 	class := -1
@@ -129,8 +86,6 @@ func textEdit(fromLine, fromCharacter, toLine, toCharacter int, text string) map
 	return map[string]any{"range": span{Start: point{fromLine, fromCharacter}, End: point{toLine, toCharacter}}, "newText": text}
 }
 
-// acts answers the requests that change code. It reads the client's answer
-// to an edit it sends from reader.
 func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]any)) (result any, failure string, handled bool) {
 	var m acting
 	if os.Getenv("NYTE_TEST_ACTS") == "" || json.Unmarshal(body, &m) != nil {
@@ -144,7 +99,6 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]
 	file := fileOf(uri)
 	lines := strings.Split(f.text(file), "\n")
 	sentWithResult := false
-	// send has the client apply an edit, and answers with why it did not.
 	send := func(changes ...any) string {
 		apply := map[string]any{"id": "edit", "method": "workspace/applyEdit", "params": map[string]any{"edit": map[string]any{"documentChanges": changes}}}
 		if os.Getenv("NYTE_TEST_RUSH_EDIT") != "" {
@@ -198,7 +152,6 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]
 		verb, name, _ := strings.Cut(strings.TrimPrefix(lines[from], "  "), " ")
 		where := spot{URI: uri, Range: p.Range}
 		var offered []map[string]any
-		// What it is told it finds, it offers to fix.
 		var warned []any
 		for _, told := range p.Context.Diagnostics {
 			line := told.Range.Start.Line
@@ -224,8 +177,6 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]
 				offered = append(offered, map[string]any{"title": "Upgrade to v9", "kind": "quickfix", "diagnostics": []any{told}, "edit": map[string]any{}, "command": map[string]any{"title": "Upgrade to v9", "command": "gopls.upgrade_dependency", "arguments": []any{map[string]any{"URI": uri, "GoCmdArgs": []string{required + "@v9"}}}}})
 			}
 		}
-		// The kinds for a whole file are named as the TypeScript servers
-		// name theirs in a file of theirs.
 		whole := ""
 		if filepath.Ext(file) == ".ts" {
 			whole = ".ts"
@@ -332,7 +283,6 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]
 	case "command/resolve", "workspace/executeCommand":
 		running := m.Method == "workspace/executeCommand"
 		from := p.Arguments[0].Location.Range.Start.Line
-		// A manifest's commands name it, and what goes with it is beside it.
 		manifest := p.Arguments[0].URI
 		if len(p.Arguments[0].URIs) > 0 {
 			manifest = p.Arguments[0].URIs[0]
@@ -344,8 +294,6 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]
 			summed = string(onDisk)
 		}
 		required := strings.Split(f.text(fileOf(manifest)), "\n")
-		// depend sends what a command does to the manifest and to go.sum,
-		// or writes go.sum itself when it is not shown it.
 		depend := func(edits []any, sum string) (any, string, bool) {
 			changes := []any{replace(manifest, edits...)}
 			if had := strings.Split(summed, "\n"); shown {
@@ -480,9 +428,6 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]
 				asked["formFields"] = []any{field}
 				return asked, "", true
 			}
-			// An interface named Pair is implemented for two types, which
-			// are asked for one after the other, and one named Generic for
-			// one.
 			var arguments []string
 			numbered := func(n int) string {
 				if n == 0 {
@@ -525,7 +470,6 @@ func (f *fake) acts(body []byte, reader *bufio.Reader, write func(...map[string]
 	return nil, "", false
 }
 
-// sentArguments is a command's arguments as they were sent.
 func sentArguments(body []byte) []byte {
 	var m struct {
 		Params struct {

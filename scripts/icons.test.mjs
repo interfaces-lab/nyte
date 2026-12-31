@@ -10,8 +10,7 @@ import { MOBILE_GLYPH_NAMES } from "../apps/ios/scripts/icon-set/names.mjs";
 import * as mobileLucide from "../apps/ios/scripts/icon-set/lucide.mjs";
 /* oxlint-enable nyte-code/no-cross-package-relative-imports, import/no-namespace */
 
-// WARNING: each package pins its own React, and a glyph renders only with the React its Lucide imports.
-function renderer(packageJson) {
+function rendererWithPackageReact(packageJson) {
   const require = createRequire(new URL(packageJson, import.meta.url));
   const { createElement } = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
@@ -19,9 +18,9 @@ function renderer(packageJson) {
   return (glyph) => renderToStaticMarkup(createElement(glyph, { size: 16 }));
 }
 
-const ui = renderer("../packages/ui/package.json");
+const ui = rendererWithPackageReact("../packages/ui/package.json");
 
-const mobile = renderer("../apps/ios/package.json");
+const mobile = rendererWithPackageReact("../apps/ios/package.json");
 
 const names = [
   ...uiNames.ICON_NAMES.map((name) => ["ui", name, uiLucide.GLYPHS[name], ui]),

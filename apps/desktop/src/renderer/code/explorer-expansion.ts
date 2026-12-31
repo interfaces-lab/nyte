@@ -20,7 +20,6 @@ export interface ExpansionSource {
 
 export interface ExpansionMemory {
   readonly folders: () => readonly string[];
-  /** The open folders among `paths`. When `paths` is the whole listing, the others are forgotten. */
   readonly keepOpen: (paths: readonly string[], whole?: boolean) => readonly string[];
   readonly attach: (tree: ExpansionSource) => () => void;
   readonly clear: () => void;

@@ -109,11 +109,6 @@ func (in *instance) unregister(params jsontext.Value) {
 	}
 }
 
-// A path that is there is changed, and then created when the system says it
-// was made or moved in there: the system may say so of a file made a moment
-// before, and a server that took it for new alone would miss that it changed.
-// Changed goes first because tsc --lsp drops a change that follows a create in
-// the same batch.
 func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 	in.mu.Lock()
 	var watchers []watcher
@@ -122,9 +117,6 @@ func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 	}
 	in.mu.Unlock()
 
-	// A change to a file can change whether the server loads it, and a change
-	// to what marks a project whether it loads any file. The system names a
-	// file by where the root's links lead.
 	roots := []string{in.root}
 	if resolved, err := filepath.EvalSymlinks(in.root); err == nil {
 		roots = append(roots, resolved)
@@ -144,8 +136,6 @@ func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 		}
 	}
 	in.mu.Unlock()
-	// A file the server is shown and no editor holds is shown again as it
-	// is on disk now: the server answers for it from the text it was shown.
 	in.syncing.Lock()
 	if all {
 		for path := range in.shown {

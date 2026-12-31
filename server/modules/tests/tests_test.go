@@ -57,8 +57,6 @@ func tree(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// module is a Go module of two packages: one test of its own fails, one
-// passes and one is skipped, and the package in sub passes.
 var module = map[string]string{
 	"go.mod":        "module example.com/shop\n\ngo 1.24\n",
 	"price.go":      "package shop\n\nfunc Total(price, discount int) int {\n\tif discount > price {\n\t\treturn 0\n\t}\n\treturn price + discount\n}\n",
@@ -129,8 +127,6 @@ func TestAFailedGoTestIsARowWithItsPlaceAndMessageAndTheOthersAreCounted(t *test
 		t.Errorf("the same tests answered\n%s\nand then\n%s", a, b)
 	}
 
-	// Without fresh, go test answers the second call from its cache, and the
-	// run says for which suites.
 	owner.Call("tests.run", params{"folder": dir, "paths": []string{"sub"}}).AssertOK()
 	cached := owner.Call("tests.run", params{"folder": dir, "paths": []string{"sub"}}).Decode[ran]("")
 	if len(cached.Runs) != 1 || cached.Runs[0].Command != "go test -json ./sub/..." || !slices.Equal(cached.Runs[0].Suites, []tests.Suite{{Name: "sub", Counts: tests.Counts{Passed: 1}, Cached: true}}) {
@@ -143,8 +139,6 @@ func TestAPathRunsThePackageItIsInForThatPathAndNothingElse(t *testing.T) {
 	dir := tree(t, module)
 	owner := nytetest.New(t).Owner()
 
-	// go test runs no less than a package, so a file runs the package in its
-	// folder, and the run says so.
 	file := owner.Call("tests.run", params{"folder": dir, "paths": []string{"sub/s_test.go"}}).Decode[ran]("")
 	if len(file.Runs) != 1 || file.Runs[0].Paths != "./sub" || !slices.Equal(file.Runs[0].Wider, []tests.Wider{{Path: "sub/s_test.go", Ran: "the package in its folder"}}) {
 		t.Errorf("the file sub/s_test.go ran %+v, want ./sub, and wider saying that is its package", file.Runs)
@@ -153,8 +147,6 @@ func TestAPathRunsThePackageItIsInForThatPathAndNothingElse(t *testing.T) {
 		t.Errorf("the file's tests are %+v, %+v; want the one test of sub, passed", file.Counts, file.Answer)
 	}
 
-	// The module's own package does not build with its tests, and sub is not
-	// in it: the folder's tests pass.
 	named := owner.Call("tests.run", params{"folder": dir, "run": "TestFree/2.0"}).Decode[ran]("")
 	if len(named.Runs) != 1 || named.Runs[0].Command != "go test -json -run TestFree/2.0 ./..." {
 		t.Errorf("the tests named TestFree/2.0 ran as %+v, want -run TestFree/2.0", named.Runs)
@@ -242,7 +234,6 @@ func TestATestScriptNoRowReadsRunsAsWrittenAndAnswersPartialWithItsExitCodeAndOu
 		t.Errorf("the answer is %+v with %d failures and %q unserved; want it partial, with no row, and app/docs named as a package no row serves", got.Answer, len(got.Failures), got.Unserved)
 	}
 
-	// A file of the package runs the script too, which runs no less.
 	inside := owner.Call("tests.run", params{"folder": dir, "paths": []string{"app/docs"}}).Decode[ran]("")
 	if inside.Answer.State != code.Unavailable || len(inside.Runs) != 0 || !strings.HasPrefix(inside.Answer.Reason, "app/docs: no test runner serves it") {
 		t.Errorf("a package with no test script answers %+v with %d runs, want unavailable: the script above it is another package's", inside.Answer, len(inside.Runs))
@@ -255,8 +246,6 @@ func TestATestScriptNoRowReadsRunsAsWrittenAndAnswersPartialWithItsExitCodeAndOu
 	owner.Call("tests.run", params{"folder": dir, "paths": []string{"gone"}}).AssertCode(api.CodeNotFound)
 	owner.Call("tests.run", params{"folder": dir, "paths": []string{"../elsewhere"}}).AssertCode(api.CodeBadRequest)
 
-	// A script can't select tests by name or measure coverage, so asked for
-	// either it is not run.
 	for _, with := range []params{{"run": "one"}, {"cover": true}} {
 		with["folder"], with["paths"] = dir, []string{"app"}
 		refused := owner.Call("tests.run", with).Decode[ran]("")
@@ -282,7 +271,6 @@ func TestAScriptAbovePackagesThatRanIsLeftOutAndNamed(t *testing.T) {
 	}
 	differ(t, "what was not checked", unchecked(got.Answer), []string{". (its test script is not one a runner's row reads, and the 1 package under it ran instead)"})
 
-	// A folder of the module is the module's, not the script's above it.
 	deep := owner.Call("tests.run", params{"folder": dir, "paths": []string{"lib/deep"}}).Decode[ran]("")
 	if len(deep.Runs) != 1 || deep.Runs[0].Command != "go test -json ./deep/..." || deep.Answer.State != code.Partial {
 		t.Errorf("a folder of the module ran %+v and answered %+v, want go test ./deep/... alone", deep.Runs, deep.Answer)
@@ -315,8 +303,6 @@ func TestAPackageThatDeclaresTestsNoRowCanRunMakesTheAnswerPartial(t *testing.T)
 	if got.Answer.State != code.Partial {
 		t.Errorf("the answer is %+v, want it partial", got.Answer)
 	}
-	// Asked for alone, it is said of the package itself, and the module it is
-	// inside runs for the folder.
 	if one := owner.Call("tests.run", params{"folder": dir, "paths": []string{"php"}}).Decode[ran](""); one.Answer.State != code.Partial || !slices.Contains(unchecked(one.Answer), "php (its composer.json has tests at /scripts/test that no runner's row matches)") {
 		t.Errorf("that package alone answers %+v, want it partial, and why it did not run", one.Answer)
 	}
@@ -344,8 +330,6 @@ func TestAFolderGitIgnoresRunsWhenItIsAskedForAndNotWhenTheFolderAboveItIs(t *te
 	}
 }
 
-// vitest stands in for the runner: it writes the report the row asks for,
-// with one test that failed in the file it was asked to run.
 const vitest = `#!/bin/sh
 for arg; do
   case "$arg" in --outputFile=*) out="${arg#--outputFile=}" ;; esac
@@ -394,7 +378,6 @@ func TestARowsCommandIsFoundInThePackagesProgramsAndItsReportIsReadFromTheFileIt
 		t.Errorf("the counts are %+v and the answer %+v, want one passed, one failed and the answer complete", got.Counts, got.Answer)
 	}
 
-	// vitest measures coverage with a package that is not installed here.
 	covered := owner.Call("tests.run", params{"folder": dir, "paths": []string{"web"}, "cover": true}).Decode[ran]("")
 	if covered.Answer.State != code.Unavailable || !strings.Contains(covered.Answer.Reason, "@vitest/coverage-v8") {
 		t.Errorf("coverage without vitest's provider answers %+v, want unavailable and what it needs", covered.Answer)
@@ -422,7 +405,6 @@ func TestCoverCountsTheStatementsTheTestsRanAndUncoveredListsTheLinesTheyDidNot(
 		t.Errorf("without a file named, the lines not run are %+v and the answer %+v", got.Uncovered, got.Answer)
 	}
 
-	// With no paths, the tests of the file's folder run.
 	lines := owner.Call("tests.run", params{"folder": dir, "uncovered": "price.go"}).Decode[ran]("")
 	if !slices.Equal(lines.Uncovered, []tests.Range{{Line: 5, End: 5}}) || len(lines.Runs) != 1 || lines.Runs[0].Command != "go test -json -coverprofile={tmp}/cover.out ./..." {
 		t.Errorf("the lines of price.go no test ran are %+v after %+v, want line 5", lines.Uncovered, lines.Runs)
@@ -471,21 +453,17 @@ func TestANameNoTestThatRanHasIsNotAnsweredAsPassed(t *testing.T) {
 	} else {
 		differ(t, "what was not checked for a name no test has", unchecked(got.Answer), []string{". (no test that TestTotla matches ran)"})
 	}
-	// A test that has the name and was skipped did not run either.
 	differ(t, "what was not checked for a test that is skipped", unchecked(run("TestLater").Answer), []string{". (no test that TestLater matches ran)"})
 	differ(t, "what was not checked in two paths", unchecked(run("TestFree", "sub", "sub/s_test.go").Answer), []string{"sub (no test that TestFree matches ran)", "sub/s_test.go (no test that TestFree matches ran)"})
-	// One that ran is enough, wherever it is, and a failure is a test that ran.
 	for _, name := range []string{"TestOne", "TestTotal"} {
 		if got := run(name); got.Answer.State != code.Complete {
 			t.Errorf("--run %s answers %+v, want it complete", name, got.Answer)
 		}
 	}
-	// With no name asked for, a package with no tests has run all it has.
 	if got := owner.Call("tests.run", params{"folder": tree(t, map[string]string{"go.mod": module["go.mod"], "price.go": module["price.go"]})}).Decode[ran](""); got.Answer.State != code.Complete {
 		t.Errorf("a package with no tests answers %+v, want it complete", got.Answer)
 	}
 
-	// node --test names a file it picked no test in as a test that passed.
 	dir = tree(t, map[string]string{
 		"own.marker": "", "a.test.js": "",
 		"run.sh":          "printf 'TAP version 13\\nok 1 - adds\\nok 2 - a.test.js\\n' > \"$1\"\n",
@@ -497,8 +475,6 @@ func TestANameNoTestThatRanHasIsNotAnsweredAsPassed(t *testing.T) {
 	}
 }
 
-// waiting is a test script that starts a process, writes that process's ID
-// and the script's to a FIFO, and waits.
 func waiting(t *testing.T) (dir, fifo string) {
 	t.Helper()
 	fifo = filepath.Join(t.TempDir(), "started")
@@ -512,8 +488,6 @@ func waiting(t *testing.T) (dir, fifo string) {
 
 func started(t *testing.T, fifo string) []int {
 	t.Helper()
-	// Opened to write as well, it does not wait for the end of what was
-	// written, which macOS may never tell of.
 	from, err := os.OpenFile(fifo, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -567,8 +541,6 @@ func TestCancelingTheCallEndsEverythingTheTestsStarted(t *testing.T) {
 	gone(t, app, "tests.run", pids)
 }
 
-// gone waits until the server's call of a method ended, which it does when
-// what the tests started has: the client had its answer at once.
 func gone(t *testing.T, app *nytetest.App, method string, pids []int) {
 	t.Helper()
 	deadline := time.Now().Add(nytetest.Patience)
@@ -577,7 +549,6 @@ func gone(t *testing.T, app *nytetest.App, method string, pids []int) {
 			t.Fatalf("the call still runs after %s", nytetest.Patience)
 		}
 	}
-	// One that was killed is there until the system has taken its exit.
 	for _, pid := range pids {
 		for syscall.Kill(pid, 0) != syscall.ESRCH {
 			if time.Now().After(deadline) {
@@ -588,8 +559,6 @@ func gone(t *testing.T, app *nytetest.App, method string, pids []int) {
 	}
 }
 
-// It isn't parallel: the server inherits another NYTE_HOME and another nyte
-// from this process, which t.Setenv sets.
 func TestTestsGetTheEnvironmentAChatsShellCommandGets(t *testing.T) {
 	other := t.TempDir()
 	if err := os.WriteFile(filepath.Join(other, "nyte"), []byte("#!/bin/sh\necho another nyte\n"), 0o700); err != nil {

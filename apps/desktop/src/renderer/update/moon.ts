@@ -22,11 +22,7 @@ export interface Shadow {
 
 const between = (from: number, to: number, at: number): number => from + (to - from) * at;
 
-/**
- * The shadow over a window of `width` by `height`, or `undefined` when the moon is `FULL`. It is the
- * circle Nyte's mark takes out of each moon: it comes in over the top right corner, covers the window
- * at `NEW`, and leaves by the bottom left.
- */
+/** The shadow over a window of `width` by `height`, or `undefined` when the moon is `FULL`. */
 export function shadowAt(phase: number, width: number, height: number): Shadow | undefined {
   const waning = phase > FULL;
   const lit = waning ? 2 - phase / Math.PI : phase / Math.PI;

@@ -24,8 +24,6 @@ func (s *scene) waitsToBeTaken() []string {
 	return texts
 }
 
-// stopsSlowly has the client stop the run, whose engine confirms only once the
-// returned func is called.
 func (s *scene) stopsSlowly(client *nytetest.Client, keep bool) (stopping *nytetest.Stream, confirm func()) {
 	s.t.Helper()
 

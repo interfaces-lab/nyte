@@ -35,8 +35,6 @@ type benchMessage struct {
 	Outcome string      `json:"outcome,omitzero"`
 }
 
-// benchSeed is a store the size of a year's use: many small chats, and one
-// long one whose tool results carry most of its bytes.
 type benchSeed struct {
 	*store.Store
 	big      id.Chat
@@ -173,9 +171,7 @@ func seedBench(ctx context.Context, b *testing.B) *benchSeed {
 	return seed
 }
 
-// BenchmarkStore times what the API asks of the store, decoding included:
-//
-//	sh scripts/vt.sh go test -run '^$' -bench Store -benchmem ./store/
+// BenchmarkStore times what the API asks of the store, decoding included.
 func BenchmarkStore(b *testing.B) {
 	ctx := b.Context()
 	s := seedBench(ctx, b)

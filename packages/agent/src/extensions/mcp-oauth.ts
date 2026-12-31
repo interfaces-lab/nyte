@@ -34,9 +34,9 @@ export function oauthStore(server: Server, name: string, url: string): McpOAuthS
     async save(state) {
       for (let attempt = 1; ; attempt += 1) {
         const { held, version } = await read();
+        const signedOutWhileRefreshing = refreshing && held[key] === undefined;
 
-        // WARNING: the server was signed out of or removed while the provider answered.
-        if (refreshing && held[key] === undefined) return;
+        if (signedOutWhileRefreshing) return;
         try {
           await server.call("blobs.write", {
             name: BLOB,

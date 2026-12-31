@@ -24,23 +24,29 @@ type reported struct {
 	unfinished string
 }
 
-// noted is one raw finding from a checker report: path is absolute or relative
-// to the folder the checker ran in, empty with no place; line and column count
-// from 1, 0 when absent; counts is "points" for code points; severity is -1
-// when the report gives none.
 type noted struct {
 	path                  string
 	line, column          int
-	counts                string
+	columns               columnUnit
 	severity              int
 	code, source, message string
 }
+
+type columnUnit string
+
+const (
+	utf16Units columnUnit = "utf16"
+	codePoints columnUnit = "points"
+	utf8Bytes  columnUnit = "bytes"
+)
 
 var reportReaders = map[string]func(io.Reader, *CheckerRow) (reported, error){
 	"sarif":        readSARIF,
 	"react-doctor": readReactDoctor,
 	"lines":        readLines,
 }
+
+const noSeverity = -1
 
 func severityNamed(word string) int {
 	switch strings.ToLower(word) {
@@ -53,7 +59,7 @@ func severityNamed(word string) int {
 	case "hint", "help", "none":
 		return 3
 	}
-	return -1
+	return noSeverity
 }
 
 func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
@@ -134,7 +140,6 @@ func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
 			read.unfinished = cmp.Or(firstLine(why), reportIncomplete)
 		}
 		for _, result := range run.Results {
-			// A result of kind pass or notApplicable is no finding.
 			if result.Kind == "pass" || result.Kind == "notApplicable" {
 				continue
 			}
@@ -158,7 +163,7 @@ func readSARIF(r io.Reader, _ *CheckerRow) (reported, error) {
 				}
 				found.path, found.line, found.column = path, at.Region.StartLine, at.Region.StartColumn
 				if run.ColumnKind == "unicodeCodePoints" {
-					found.counts = "points"
+					found.columns = codePoints
 				}
 			}
 			read.findings = append(read.findings, found)
@@ -246,7 +251,6 @@ func readReactDoctor(r io.Reader, _ *CheckerRow) (reported, error) {
 
 const linesPattern = `^(?P<path>[^\s:]+):(?P<line>\d+):(?:(?P<column>\d+):)?\s*(?:(?P<severity>error|warning|info|note|hint):\s*)?(?P<message>.+)$`
 
-// Such output never says whether the checker finished, so unfinished stays empty.
 func readLines(r io.Reader, row *CheckerRow) (reported, error) {
 	pattern := regexp.MustCompile(cmp.Or(row.Pattern, linesPattern))
 	var read reported
@@ -257,7 +261,7 @@ func readLines(r io.Reader, row *CheckerRow) (reported, error) {
 		if found == nil {
 			continue
 		}
-		finding := noted{severity: -1}
+		finding := noted{severity: noSeverity}
 		for i, name := range pattern.SubexpNames() {
 			switch name {
 			case "path":

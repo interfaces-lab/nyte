@@ -35,7 +35,6 @@ export function keptBounds(
 
 export interface BoundsKeeper {
   bounds(): Rect | undefined;
-  /** Keeps where the window is when it closes, for the next one. */
   follow(window: {
     getNormalBounds(): Rect;
     on(event: "close", listener: () => void): unknown;

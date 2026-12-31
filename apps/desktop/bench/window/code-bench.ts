@@ -23,11 +23,9 @@ import type { Spread } from "./window-report.ts";
 const execute = promisify(execFile);
 
 export interface CodeReport {
-  /** What was seen at each step, in the order the steps were taken. */
   readonly seen: readonly { readonly step: string; readonly shows: string }[];
   readonly open: {
     readonly ms: Spread;
-    /** The calls the window makes for each file it opens, and those it makes once. */
     readonly eachFile: Readonly<Record<string, number>>;
     readonly once: Readonly<Record<string, number>>;
   };
@@ -146,10 +144,7 @@ function counted(calls: readonly string[]): Record<string, number> {
   return counts;
 }
 
-/**
- * Drives Nyte Code's tests and debugger as the owner does, in the real window against the real
- * server, `go`, `dlv` and `node`. js-debug is downloaded by the panel's own button.
- */
+/** Drives Nyte Code's tests and debugger as the owner does, in the real window against the real server, `go`, `dlv` and `node`. */
 export async function codeSession(
   context: Context,
   app: BenchApp,

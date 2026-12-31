@@ -68,8 +68,7 @@ function restoreEdit(owner: DraftOwner, original: UserContent): OpenEdit | undef
   };
 }
 
-// WARNING: An edit another window typed in or ended has to show here, or this window saves its older text over it.
-composerDrafts.onAdopted((owner) => {
+function takeOtherWindowsEdit(owner: DraftOwner): void {
   const open = edits.get(owner);
 
   if (open === undefined) return;
@@ -86,7 +85,9 @@ composerDrafts.onAdopted((owner) => {
     });
   }
   listeners.notify();
-});
+}
+
+composerDrafts.onAdopted(takeOtherWindowsEdit);
 
 function readEdit(owner: DraftOwner, original: UserContent): OpenEdit | undefined {
   const open = edits.get(owner);

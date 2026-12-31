@@ -12,7 +12,7 @@ import {
   runIsActive,
 } from "@nyte-ai/sdk/view";
 import type { ChatMarks, TaskState } from "@nyte-ai/sdk/view";
-import { ASKS } from "../activity/activity-story.ts";
+import { ASKS } from "../widget/activity-story.ts";
 import { runState, STATE_PRIORITY } from "../ui/run-state.ts";
 import type { RunState } from "../ui/run-state.ts";
 

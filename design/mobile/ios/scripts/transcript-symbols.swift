@@ -1,11 +1,6 @@
-// Renders the symbols the transcript half of chat uses to icons/sf/transcript-*.png at 3x.
-// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the
-// PNGs stay out of git. Run from design/mobile/ios:
-//   swift scripts/transcript-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
-/// A symbol as the app draws it. `box` is the square `SymbolView` fits a symbol in; without one
-/// the image keeps the symbol's own size, as SwiftUI's `Image` and `Label` do.
 struct Symbol {
     let file: String
     let name: String
@@ -27,17 +22,14 @@ let destructive = "FF3B30"
 let nightLabel = "F0EFED"
 let nightSecondary = "BCBAB6"
 
-/// `Glyph` and `StatusGlyph`: semibold, fitted in a square.
 func glyph(_ file: String, _ name: String, _ size: CGFloat, _ color: String, level: Double? = nil) -> Symbol {
     Symbol(file: file, name: name, points: size, weight: .semibold, color: color, box: true, level: level)
 }
 
-/// A menu item's image.
 func menu(_ file: String, _ name: String, _ color: String = label) -> Symbol {
     Symbol(file: "menu-\(file)", name: name, points: 16, weight: .regular, color: color)
 }
 
-/// The image in a `GlassButton`: body, semibold.
 func button(_ file: String, _ name: String, _ color: String = label) -> Symbol {
     Symbol(file: "button-\(file)", name: name, points: 17, weight: .semibold, color: color)
 }

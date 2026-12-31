@@ -15,10 +15,6 @@ import (
 func TestWhatAFolderDeclaresIsNamedUntilItIsTrustedAndUsedAfter(t *testing.T) {
 	t.Parallel()
 
-	// The folder declares how its language server starts, a checker that
-	// only exits with a code, one that prints lines, and a package with no
-	// tests beside one that has a runner. A checker that exits with 1 found
-	// something.
 	files := map[string]string{
 		"lib/host.ts":  "def host\n",
 		"app/main.ts":  "import ../lib/host.ts\nuse host\n",
@@ -68,8 +64,6 @@ func TestWhatAFolderDeclaresIsNamedUntilItIsTrustedAndUsedAfter(t *testing.T) {
 		t.Fatalf("nyte api call workspace.trust = exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 
-	// A checker that says something of the folder is a row with the path
-	// alone, and one that names no source is named itself.
 	want := ".. error gate: gate exited 1\nmain.ts:2:1 error notes: host is used here\ncomplete: 2 errors; gate checked 1 file, notes checked 1 file, typescript checked 1 file\n"
 	if stdout, stderr, code := runIn(t, app, home, "code", "check", "main.ts"); stdout != want || stderr != "" || code != 3 {
 		t.Errorf("nyte code check main.ts in the trusted folder = exit %d, stderr %q, stdout\n%s\nwant exit 3 and\n%s", code, stderr, stdout, want)
@@ -82,7 +76,6 @@ func TestWhatAFolderDeclaresIsNamedUntilItIsTrustedAndUsedAfter(t *testing.T) {
 		t.Errorf("nyte code status main.ts in the trusted folder = exit %d, stderr %q, stdout\n%s\nwant a last line that names the declared checkers and nothing left unused", code, stderr, stdout)
 	}
 
-	// The package the folder says has no tests is named, and nothing runs there.
 	stdout, stderr, code := runIn(t, repo, home, "test")
 	if last := regexp.MustCompile(`^complete: no tests ran; go \./\.\.\. in \.; no tests in tools\n$`); !last.MatchString(stdout) || stderr != "" || code != 0 {
 		t.Errorf("nyte test in the trusted folder = exit %d, stderr %q, stdout\n%s\nwant exit 0 and one line that ends in no tests in tools", code, stderr, stdout)

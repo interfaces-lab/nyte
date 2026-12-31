@@ -83,7 +83,6 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 			Equals("includeCompletionsWithSnippetText", true).
 			Equals("includeInlayParameterNameHints", "all").
 			Equals("includeInlayFunctionLikeReturnTypeHints", true).
-			// A rename at a use of an import renames the symbol, and not only the import.
 			Equals("providePrefixAndSuffixTextForRename", true)
 	})
 	started.Scope("result.asked", func(asked *nytetest.JSON) {
@@ -100,8 +99,6 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 			Equals("4", nil)
 	})
 	started.Equals("result.pushed.completions.completeFunctionCalls", true)
-	// Neither TypeScript server fetches types by itself: one is started
-	// with that off, the other reads it from the settings it asks for.
 	started.Equals("result.initialize.initializationOptions.disableAutomaticTypingAcquisition", true).
 		Equals("result.asked.0.tsserver.automaticTypeAcquisition.enabled", false).
 		Equals("result.pushed.js/ts.tsserver.automaticTypeAcquisition.enabled", false)
@@ -113,9 +110,6 @@ func TestAServerIsToldWhatTheEditorHandlesAndAnsweredTheSettingsItAsksFor(t *tes
 		Equals("result.initialize.initializationOptions.hints.compositeLiteralFields", true).
 		Equals("result.pushed", nil)
 
-	// A server is told what its row adds beside what every server is told:
-	// gopls that the client answers a question that takes a file or a name
-	// it looks up, and no other kind, and to offer to move a declaration.
 	gopls.Equals("result.initialize.capabilities.experimental.interactiveResolve.inputTypes", []string{"file", "lazyEnum"}).
 		Equals("result.initialize.capabilities.textDocument.codeAction.dataSupport", true).
 		Equals("result.initialize.initializationOptions.moveDeclaration", true).
@@ -316,7 +310,6 @@ func TestUnsavedTextInOneFileIsFoundWrongInAnother(t *testing.T) {
 	found := owner.Watch("language.diagnostics", params{"folder": dir, "path": "b.ts"})
 	found.Next().Count("diagnostics", 0)
 
-	// Nobody asks what is wrong in a.ts.
 	change := func(text string) {
 		version = owner.Call("documents.change", params{"folder": dir, "path": "a.ts", "version": version, "changes": []params{{"text": text}}}).Decode[int]("version")
 	}

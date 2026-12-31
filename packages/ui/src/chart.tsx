@@ -97,12 +97,7 @@ export interface BarChartProps {
   readonly format: (value: number) => string;
   /** The bars' height in pixels, without the axis or the series names. @default 88 */
   readonly height?: number;
-  /**
-   * The most bucket labels the axis shows. It shows fewer when they would collide at the chart's
-   * width, always keeping the first and the last.
-   *
-   * @default 5
-   */
+  /** The most bucket labels the axis shows, fewer when they would collide. @default 5 */
   readonly ticks?: number;
   readonly className?: string;
   readonly style?: CSSProperties;

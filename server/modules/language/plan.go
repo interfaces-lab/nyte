@@ -14,15 +14,10 @@ import (
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
 
-// An Edit is a workspace edit a server answered with, as LSP writes one, read
-// once so that it can be joined with another, planned and applied.
+// An Edit is a workspace edit a server answered with, read so it can be joined, planned and applied.
 type Edit struct{ steps []change }
 
-// Planned is what applying an Edit does to one file, named by its absolute
-// path: its text before and after, whether the edit makes the file or
-// removes it, and the spans of the text before that it changes. A file an
-// edit moves is removed at one path and made at another; a file Moved moves
-// is at its new path, with From its old one.
+// Planned is what applying an Edit does to one file, named by its absolute path.
 type Planned struct {
 	File, From    string
 	Before, After string
@@ -36,9 +31,7 @@ func ReadEdit(raw jsontext.Value) (*Edit, error) {
 	return &Edit{steps: steps}, err
 }
 
-// EditFromPlanned builds an Edit for the planned changes without a JSON
-// round-trip, leaving the version nil and computing each file's final spans
-// from diff.
+// EditFromPlanned builds an Edit for the planned changes without a JSON round-trip.
 func EditFromPlanned(planned []Planned, diff func(before, after string) []TextEdit) (*Edit, []Planned) {
 	out := slices.Clone(planned)
 	steps := make([]change, 0, len(out))
@@ -91,16 +84,10 @@ func (e *Edit) Reword(is Replaced, text string) {
 // Empty says the edit changes nothing: it has no change in it.
 func (e *Edit) Empty() bool { return len(e.steps) == 0 }
 
-// Join adds to an edit what another does that it doesn't: the edits to a
-// file's text that it lacks, and the files it doesn't touch. A server that
-// answers for a file from one view of the code and for another file from a
-// second gives two edits for one change, which mostly say the same. Two
-// edits that change one span of a text differently can't be joined.
+// Join adds to an edit what another does that it doesn't.
 func (e *Edit) Join(more *Edit) error { return e.join(more, "") }
 
-// JoinRename joins two renames to one name. Where each keeps the old name
-// beside the new one for the other's sake, both are renamed, and the new name
-// stands alone.
+// JoinRename joins two renames to one new name.
 func (e *Edit) JoinRename(more *Edit, newName string) error { return e.join(more, newName) }
 
 func (e *Edit) join(more *Edit, newName string) error {
@@ -137,14 +124,11 @@ func before(a, b workspace.Position) bool {
 	return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Character, b.Character)) < 0
 }
 
-// text is a file's text as its editors share it. Its version is
-// workspace.Absent when neither the file nor a document for it is there.
 func (in *instance) text(file string) (workspace.Shared, error) {
 	folder, path := in.place(file)
 	return in.files.Text(folder, path, "")
 }
 
-// place is the folder a file is changed in, and its path there.
 func (in *instance) place(file string) (folder, path string) {
 	if rel, ok := in.within(file); ok {
 		return in.root, rel
@@ -152,23 +136,14 @@ func (in *instance) place(file string) (folder, path string) {
 	return filepath.Dir(file), filepath.Base(file)
 }
 
-// Plan says what applying an edit would do, file by file in path order,
-// without doing it. The text before is the text the server answers from,
-// unsaved text included. An edit that can't be applied to it is a conflict: one
-// to a file that isn't there, one made for a version of a text the server is no
-// longer shown, or one to a file that changed since the question was asked.
-// An edit joined from what others answered too fits the text any of them
-// answers from.
+// Plan says what applying an edit would do, file by file in path order, without doing it.
 func (s *Server) Plan(e *Edit, others ...*Server) ([]Planned, error) {
 	return s.in.plan(nil, e.steps, func(file string, shared workspace.Shared) bool {
 		return s.fits(file, shared) || slices.ContainsFunc(others, func(other *Server) bool { return other.fits(file, shared) })
 	})
 }
 
-// Moved is an edit planned before what is at from moves to to, and its plan,
-// as they apply after the move: what was at from, or in it, is at to, and a
-// file the plan changes there has From, its path before. The plan gains each
-// file in moved that it doesn't change, at its new path, and is sorted by path.
+// Moved plans an edit and its plan as they apply after what is at from moves to to.
 func (e *Edit) Moved(planned []Planned, moved []string, from, to string) (*Edit, []Planned) {
 	steps := slices.Clone(e.steps)
 	for i := range steps {
@@ -205,8 +180,6 @@ func relocated(path, from, to string) (string, bool) {
 	return path, false
 }
 
-// current says whether a text is the one a file had under a version. A server can
-// name a file it was never shown as version 0.
 func (in *instance) current(file string, version int, text string) bool {
 	rel, _ := in.within(file)
 	in.syncing.Lock()
@@ -216,11 +189,7 @@ func (in *instance) current(file string, version int, text string) bool {
 	return version == 0 && !shown || shown && now.number == version && now.sum == sum || in.line.texts.had(file, version, sum)
 }
 
-// Further says what a plan would do if an edit were applied after it: an
-// edit made for the texts the plan leaves, as a server answers one that was
-// shown them. A file the plan doesn't change is read as Plan reads it. The
-// spans are the plan's own: those of the further edit are of a text no file
-// has.
+// Further says what a plan would do if an edit were applied after it.
 func (s *Server) Further(planned []Planned, e *Edit) ([]Planned, error) {
 	steps := slices.Clone(e.steps)
 	for i := range steps {
@@ -230,7 +199,6 @@ func (s *Server) Further(planned []Planned, e *Edit) ([]Planned, error) {
 }
 
 func (in *instance) plan(planned []Planned, steps []change, fits func(file string, shared workspace.Shared) bool) ([]Planned, error) {
-	// While the steps are followed, Made says a file wasn't there before.
 	type file struct {
 		Planned
 		there, unsaved bool
@@ -323,11 +291,7 @@ func (in *instance) plan(planned []Planned, steps []change, fits func(file strin
 	return further, nil
 }
 
-// Apply applies an edit as language.apply applies one, if every file is
-// still as the plan read it. When one isn't, the call is a conflict and
-// nothing is changed. A file a document holds changes in the document and
-// stays unsaved, and any other changes on disk. A call that is canceled
-// before this changes nothing, and one canceled during it is applied whole.
+// Apply applies an edit if every file is still as the plan read it, and is a conflict when one isn't.
 func (s *Server) Apply(ctx context.Context, e *Edit, planned []Planned) error {
 	if err := ctx.Err(); err != nil {
 		return err

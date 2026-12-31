@@ -1,7 +1,4 @@
-// Package code answers questions about code for agents, the CLI and the
-// editor alike: where a symbol is, what refers to it, what a file holds. It
-// asks the language servers, and has no code for any one language. Every
-// answer ends by saying how much of the question was checked.
+// Package code answers questions about code for agents, the CLI and the editor alike.
 package code
 
 import (
@@ -19,8 +16,6 @@ import (
 
 	"github.com/interfaces-lab/nyte/server/api"
 	"github.com/interfaces-lab/nyte/server/internal/abs"
-	"github.com/interfaces-lab/nyte/server/internal/agentenv"
-	"github.com/interfaces-lab/nyte/server/internal/tree"
 	"github.com/interfaces-lab/nyte/server/modules/language"
 	"github.com/interfaces-lab/nyte/server/workspace"
 )
@@ -29,24 +24,17 @@ type Code struct {
 	files    *workspace.Workspace
 	language *language.Language
 	after    func(time.Duration) <-chan time.Time
-	// A command a folder declares as a checker is in trees, so that it ends
-	// with the call and with the server, and gets env, as a chat's shell
-	// command does. declares answers with what a folder declares.
-	trees    *tree.Ledger
-	env      agentenv.Env
+	checkers Commands
 	declares func(ctx context.Context, folder string) (Declared, error)
-	// kept has the moves code.relocate planned, for an expect.
-	kept keptMoves
+	kept     keptMoves
 }
 
-// New makes the engine. after is how it waits; time.After when nil. declares
-// answers with what a folder declares for it, as its owner lets it, and
-// checkers has what a command among that is started with.
+// New makes the engine; a nil after waits with time.After.
 func New(files *workspace.Workspace, servers *language.Language, after func(time.Duration) <-chan time.Time, checkers Commands, declares func(ctx context.Context, folder string) (Declared, error)) *Code {
 	if after == nil {
 		after = time.After
 	}
-	return &Code{files: files, language: servers, after: after, trees: checkers.Trees, env: checkers.Env, declares: declares}
+	return &Code{files: files, language: servers, after: after, checkers: checkers, declares: declares}
 }
 
 type State string
@@ -61,8 +49,7 @@ func (State) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "string", Enum: []any{Complete, Partial, Unavailable}}
 }
 
-// Answer ends every result of the engine. It says how much of the question
-// was checked, so that an empty list never stands for checked and clean.
+// Answer ends every result of the engine, and says how much of the question was checked.
 type Answer struct {
 	State     State       `json:"state" jsonschema:"complete: everything checked says was checked. partial: so was it, except for what unchecked lists. unavailable: nothing was, for the reason given"`
 	Provider  string      `json:"provider,omitzero" jsonschema:"the language server that answered, or that serves the file and could not; absent when none serves it or several answered"`
@@ -338,8 +325,6 @@ func (c *Code) symbols(ctx context.Context, _ api.Owner, p symbolsParams) (symbo
 		}
 		looked = append(looked, workspace.Mention{Text: word})
 	}
-	// A symbol is found by its own name, not by what it is inside: the query
-	// has to reach into the last name of its path.
 	read, err := q.scan(looked, func(s symbol) bool {
 		if len(s.path) == 0 {
 			return false

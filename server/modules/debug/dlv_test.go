@@ -14,8 +14,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/debug"
 )
 
-// shop is a Go module whose tests call into price.go: one passes, one
-// panics, and one starts a child and waits for nothing.
 var shop = map[string]string{
 	"go.mod": "module example.com/shop\n\ngo 1.24\n",
 	"price.go": `package shop
@@ -142,7 +140,6 @@ func TestDlvStopsInATestsCalleeAndAnswersInOneCallThenIsGoneWithTheTest(t *testi
 	if got.Session.Status != debug.Ended || got.Session.End.Why != debug.Asked {
 		t.Errorf("the session is %+v, want it ended as asked", got.Session)
 	}
-	// The test, and what started it for dlv, are gone with the call.
 	gone(t, value(t, got.Values, "pid"), value(t, got.Values, "parent"))
 	differ(t, "the sessions left", sessions(t, owner, nil), []string{})
 }
@@ -248,7 +245,6 @@ func TestADlvSessionIsSteppedAskedAndStoppedAndTakesTheTestsChildWithIt(t *testi
 	}
 	owner.Call("debug.stack", params{"session": id}).AssertCode(api.CodeEnded)
 
-	// A test that started a child is stopped where it is: the child goes too.
 	second := call("debug.launch", params{"folder": dir, "kind": "test", "path": ".", "run": "^TestChild$", "keep": true, "breakpoints": []params{{"path": "price.go", "line": 23}}, "evaluate": []string{"pid", "parent", "item.Cents"}})
 	pids := []string{value(t, second.Values, "pid"), value(t, second.Values, "parent"), value(t, second.Values, "item.Cents")}
 	for _, pid := range pids {
@@ -278,7 +274,6 @@ func TestDlvRunsAMainPackageAndSaysWhatDoesNotBuildInTheCompilersWords(t *testin
 		t.Errorf("the program left the session %+v, ended %+v; want its package run with its arguments to its exit code 2", s, s.End)
 	}
 
-	// The tests build only with a tag, which the folder declares.
 	untrusted := owner.Call("debug.launch", params{"folder": dir, "kind": "test", "path": ".", "run": "^TestSpecial$", "breakpoints": []params{{"path": "tagged_test.go", "line": 6}}}).Decode[outcome]("")
 	if untrusted.Answer.State != code.Unavailable || !strings.HasPrefix(untrusted.Answer.Reason, "dlv refused launch: Failed to launch: Build error") || !strings.Contains(untrusted.Session.Output, "undefined: Special") {
 		t.Errorf("tests that don't build are answered %+v with the output %q; want unavailable, with the compiler's words", untrusted.Answer, untrusted.Session.Output)
@@ -353,7 +348,6 @@ func TestLoops(t *testing.T) {
 	set := owner.Call("debug.set", params{"session": id, "name": "sum", "value": "7"}).Decode[outcome]("")
 	differ(t, "a variable that was set", []string{value(t, set.Values, "sum"), local(t, set.Session.Stop, "sum")}, []string{"7", "7"})
 
-	// A client that joins now has what was printed before the stop.
 	following := owner.Watch("debug.watch", params{"session": id, "printed": zero})
 	first := until(following, func(debug.Session) bool { return true })
 	differ(t, "what the first event has", *first.Printed, debug.Printed{Next: 16, Text: "first\ntotal 450\n"})
@@ -362,7 +356,6 @@ func TestLoops(t *testing.T) {
 	until(following, func(s debug.Session) bool { text += s.Printed.Text; return s.Status == debug.Ended })
 	differ(t, "what came after", text, "last 7\nPASS\n")
 
-	// A breakpoint is changed while the test runs.
 	id = owner.Call("debug.launch", params{"folder": dir, "kind": "test", "path": ".", "run": "^TestLoops$", "wait": zero}).Decode[outcome]("").Session.ID
 	until(owner.Watch("debug.watch", params{"session": id}), func(s debug.Session) bool { return s.Output == "up\n" })
 	bound := owner.Call("debug.breakpoint", params{"session": id, "path": "price.go", "line": 33}).Decode[outcome]("").Session

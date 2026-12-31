@@ -16,9 +16,6 @@ type assignParams struct {
 	Language string   `json:"language,omitzero" jsonschema:"the LSP language ID to serve the file as, such as typescript, typescriptreact, javascript, go or python, or one no server has, such as json or plaintext; absent to serve it by its name again"`
 }
 
-// assign has a file served as the language a client assigns it, and closes it
-// in the servers it was shown to, so that those that serve it open it again
-// as that language.
 func (l *Language) assign(_ context.Context, _ api.Owner, p assignParams) (api.None, error) {
 	t, err := locate(string(p.Folder), p.Path)
 	if err != nil {
@@ -51,9 +48,6 @@ func (l *Language) assign(_ context.Context, _ api.Owner, p assignParams) (api.N
 	return api.None{}, nil
 }
 
-// language is the language a server takes a file to be in: the one assigned to
-// the file where the server has it among its languages, or else the one of its
-// name. It is empty for a file the server doesn't serve.
 func (l *Language) language(s *server, file string) string {
 	l.assigning.Lock()
 	id, assigned := l.assigned[file]

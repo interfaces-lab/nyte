@@ -1,12 +1,6 @@
-// Renders the symbols the redesigned chat and transcript boards add to
-// icons/sf/chatA-*.png at 3x. SF Symbols are licensed for Apple-platform UI and
-// mockups, not for redistribution, so the PNGs stay out of git. Run from
-// design/mobile/ios:
-//   swift scripts/chat-A-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
-/// `box` fits the symbol in a square of `points`, as `SymbolView` does. `level`
-/// is the variable value of a symbol such as `progress.indicator`.
 struct Symbol {
     let file: String
     let name: String
@@ -19,7 +13,6 @@ struct Symbol {
 
 let white = "FFFFFF"
 
-// The arrow of the "Answer question" pill, which is filled with the accent.
 let symbols = [
     Symbol(file: "button-arrow-down-white", name: "arrow.down", points: 17, weight: .semibold, color: white),
 ]

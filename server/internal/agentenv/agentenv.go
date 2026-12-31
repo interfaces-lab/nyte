@@ -1,8 +1,6 @@
 // Package agentenv is the environment of a process a server starts for an
 // agent: a shell tool's command, a background job and the engine, which passes
-// it on to Claude Code, Codex and the ACP agents. A nyte command run in one
-// reaches the server that started it, on that server's build. A shell the
-// owner opens in a terminal is theirs and gets none of it.
+// it on to Claude Code, Codex and the ACP agents.
 package agentenv
 
 import (
@@ -21,23 +19,18 @@ const (
 	Chat = "NYTE_CHAT"
 )
 
-// Env is a server's home and the folder of its link to itself. The zero Env
-// is a server without a home, which adds nothing to what it starts.
+// Env is a server's home and the folder of its link to itself.
 type Env struct {
 	// Home is the server's home directory.
 	Home string
-	// Bin is a folder the server keeps to itself. It holds a link named nyte
-	// to the server's executable, and nothing else.
+	// Bin is a folder the server keeps to itself.
 	Bin string
 }
 
-// Nyte is the path of the link. A nyte of another build that is given a
-// command for this server runs the link in its place.
+// Nyte is the path of the link.
 func (e Env) Nyte() string { return filepath.Join(e.Bin, "nyte") }
 
-// Link points Bin's nyte at this executable. The link moves in one step, so a
-// process that runs nyte while a server starts gets the old build or the new
-// one, never a missing command.
+// Link points Bin's nyte at this executable.
 func (e Env) Link() error {
 	self, err := procinfo.Executable()
 	if err != nil {
@@ -63,10 +56,7 @@ func (e Env) Path() string {
 	return e.Bin + string(os.PathListSeparator) + os.Getenv("PATH")
 }
 
-// Vars are the variables to put after the server's own environment for a
-// process that works for chat, or for no chat when it is nil. They set
-// NYTE_HOME to the server's home, whatever the server inherited, and put Bin
-// first on the PATH, ahead of any other nyte.
+// Vars are the variables to put after the server's own environment for a process that works for chat.
 func (e Env) Vars(chat *id.Chat) []string {
 	if e == (Env{}) {
 		return nil

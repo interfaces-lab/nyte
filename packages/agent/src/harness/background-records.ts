@@ -1,10 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { IdChat, Params } from "@nyte-ai/sdk/server";
+import { RECORD_TITLE_CHARS } from "@nyte-ai/sdk/view";
 import type { Link } from "../link.ts";
 import type { BackgroundReport } from "./harness.ts";
 
 const UPDATE_EVERY_MS = 250;
-const TITLE_CHARS = 250;
 
 interface Held {
   next: BackgroundReport | undefined;
@@ -19,10 +19,7 @@ export interface BackgroundRecords {
 
 const APPS = { command: "job", workflow: "subagent" } as const;
 
-/**
- * Shows the commands and workflows an agent runs itself as activity records of its chat. The records
- * belong to the agent's session, not to a run, because these go on after the run that started them.
- */
+/** Shows the commands and workflows an agent runs itself as activity records of the agent's session, which outlive the run that started them. */
 export function backgroundRecords(options: {
   readonly link: Link;
   readonly chat: IdChat;
@@ -44,7 +41,7 @@ export function backgroundRecords(options: {
           id: `${chat}/task_${task}`,
           app: APPS[kind],
           state,
-          title: title.slice(0, TITLE_CHARS),
+          title: title.slice(0, RECORD_TITLE_CHARS),
           msg,
           chat,
           ...(state === "working" ? { actions: [{ id: "stop", label: "Stop" }] } : {}),

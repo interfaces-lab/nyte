@@ -15,8 +15,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/store"
 )
 
-// after makes a move or fork of the chat, and meanwhile once it has read the
-// path and before its write.
 func (s *scene) after(method string, input params, meanwhile func()) *nytetest.Result {
 	s.t.Helper()
 
@@ -56,8 +54,7 @@ func TestAForkWhoseChatChangesAfterItReadThePath(t *testing.T) {
 	first := []string{"user: first", "assistant: answer"}
 
 	cases := []struct {
-		name string
-		// starts is what the chat has past its first turn.
+		name      string
 		starts    func(*scene)
 		meanwhile func(s *scene, made string)
 		refused   api.Code

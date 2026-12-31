@@ -18,8 +18,6 @@ import (
 	"github.com/interfaces-lab/nyte/server/api"
 )
 
-// idle are the settings beside those in copied that start nothing in a commit or
-// a push. A section without names is idle as a whole.
 var idle = map[string][]string{
 	"alias":       nil,
 	"branch":      nil,
@@ -49,17 +47,10 @@ func startsNothing(section, variable string) bool {
 	return known && (names == nil || slices.Contains(names, variable)) || slices.Contains(copied[section], variable)
 }
 
-// uncovered refuses to say what a commit is made of when git would start
-// something that isn't in it. The folder is trusted by itself then, or not.
 func uncovered(what string) error {
 	return &api.Error{Code: api.CodeConflict, Message: "Git would use " + what + " here, and Nyte can't check what that starts, so nothing was committed. Trust the folder first to commit with it."}
 }
 
-// runs names what a commit would start once the folder is trusted by what is in
-// it: the config as git reads it, with all it includes, the hook files, and the
-// files that filters, named hooks and signing have as their command. It refuses
-// when a setting would start anything else, or isn't known to start nothing.
-// What a hook or a command calls in turn can't be told, and isn't in it.
 func (r *repository) runs(ctx context.Context, from *settings) (string, error) {
 	g, err := GitOf(ctx, r.root)
 	if err != nil {
@@ -120,7 +111,6 @@ func (r *repository) runs(ctx context.Context, from *settings) (string, error) {
 		case slices.Contains(from.signs, name):
 			what = "program " + name
 			if name != "gpg.ssh.defaultkeycommand" {
-				// Git starts it without a shell, so all of it is the path.
 				file, err := programFile(at, value)
 				if err := add(what, []string{file}, err); err != nil {
 					return "", err
@@ -128,7 +118,6 @@ func (r *repository) runs(ctx context.Context, from *settings) (string, error) {
 				continue
 			}
 		case section == "filter", section == "hook", section == "gpg", connecting(section, variable), startsNothing(section, variable):
-			// The filters and signing that a commit runs are above, and a push is checked for its own.
 			continue
 		default:
 			return "", uncovered("the setting " + name)
@@ -162,11 +151,8 @@ func addFile(sum io.Writer, path string) error {
 	return err
 }
 
-// takesProgram is an option such as sh -c, after which comes a command.
 var takesProgram = regexp.MustCompile(`^-[A-Za-z]*c$`)
 
-// commandFiles are the programs a command starts and the files it names. It
-// refuses a command that only a shell could read.
 func commandFiles(at, command string) ([]string, error) {
 	commands, err := shellWords(command)
 	if err != nil {
@@ -174,7 +160,6 @@ func commandFiles(at, command string) ([]string, error) {
 	}
 	var files []string
 	for _, words := range commands {
-		// These change what the words after them mean.
 		if strings.Contains(words[0], "=") || slices.Contains([]string{"cd", "alias", "unalias", "command", "hash", "read"}, words[0]) {
 			return nil, fmt.Errorf("it uses %s", words[0])
 		}
@@ -219,8 +204,6 @@ func programFile(at, name string) (string, error) {
 	return exec.LookPath(name)
 }
 
-// shellWords splits a line into its commands and their words, and refuses what a
-// shell would put something else in the place of.
 func shellWords(line string) ([][]string, error) {
 	var commands [][]string
 	var words []string

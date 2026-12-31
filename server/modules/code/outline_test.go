@@ -10,9 +10,7 @@ import (
 	"github.com/interfaces-lab/nyte/server/modules/code"
 )
 
-// TestAnOutlineHasWhereEachSymbolEndsAndWhatGoplsSaysOfIt runs the gopls on
-// this machine, when it has one: an editor nests an outline by where each
-// symbol ends, and shows what the provider says of a symbol beside its name.
+// TestAnOutlineHasWhereEachSymbolEndsAndWhatGoplsSaysOfIt runs the gopls on this machine, when it has one.
 func TestAnOutlineHasWhereEachSymbolEndsAndWhatGoplsSaysOfIt(t *testing.T) {
 	t.Parallel()
 	if _, err := exec.LookPath("gopls"); err != nil {
@@ -50,7 +48,6 @@ func TestAnOutlineHasWhereEachSymbolEndsAndWhatGoplsSaysOfIt(t *testing.T) {
 		}
 	}
 
-	// A symbol found by name has the same row as in its file's outline.
 	search := owner.Call("code.symbols", params{"folder": dir, "query": "file.read"}).Decode[listed]("")
 	if len(search.Symbols) != 1 || search.Symbols[0] != outline.Symbols[2] {
 		t.Errorf("the symbols with file.read in their name are %+v, want %+v alone", search.Symbols, outline.Symbols[2])

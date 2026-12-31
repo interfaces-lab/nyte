@@ -35,8 +35,6 @@ const (
 	silentID    = "1a2b3c4d-0000-4000-8000-000000000011"
 )
 
-// machine is an isolated machine's Claude Code and Codex: their homes, the
-// folders their sessions ran in, and a temporary folder of its own.
 type machine struct {
 	t      *testing.T
 	app    *nytetest.App
@@ -46,9 +44,6 @@ type machine struct {
 	now    time.Time
 }
 
-// newMachine starts a server whose owner's ~/.claude and ~/.codex are empty and
-// whose temporary folder is its own, so the folders its sessions ran in aren't
-// temporary. It sets environment variables, so its tests run one at a time.
 func newMachine(t *testing.T) *machine {
 	t.Helper()
 	app := nytetest.New(t)
@@ -120,7 +115,6 @@ func (m *machine) codexSession(id, folder string, age time.Duration, meta params
 		delete(payload, "archived")
 		path = filepath.Join(m.codex, "archived_sessions", filepath.Base(path))
 	}
-	// Codex now saves the items it completes; an archived session here is of an older Codex, which saved events.
 	said := params{"type": "event_msg", "payload": params{"type": "item_completed", "item": params{"type": "UserMessage", "id": "item_1", "content": []params{{"type": "text", "text": prompt}}}}}
 	if meta["archived"] != nil {
 		said = params{"type": "event_msg", "payload": params{"type": "user_message", "message": prompt}}
@@ -223,7 +217,6 @@ func TestSessionsNytesChatsRanAreLeftOut(t *testing.T) { //nolint:paralleltest /
 		Count("chats", 0).Equals("failed.0.message", "it ran in one of Nyte's chats")
 }
 
-// reader serves imports.read as the engine does, saying what the session holds.
 type reader struct {
 	reads atomic.Int32
 	said  []params
@@ -352,7 +345,6 @@ func TestAnImportedChatHoldsTheTranscriptAndItsNextRunGoesOnInTheSession(t *test
 	if !slices.Equal(said, want) {
 		t.Fatalf("the next run's history is\n%s\nwant\n%s", strings.Join(said, "\n"), strings.Join(want, "\n"))
 	}
-	// The engine goes on in the checkpoint's session when its last entry is the one before the new message.
 	if last := history[len(history)-2].ID; checkpoint.LastEntry != last || history[len(history)-1].ID != message {
 		t.Errorf("the checkpoint's last entry is %s, want %s, the last before the new message", checkpoint.LastEntry, last)
 	}

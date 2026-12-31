@@ -9,11 +9,7 @@ const KEPT_NOTIFICATIONS = 100;
 
 const shown = new Set<Notification>();
 
-/**
- * Electron drops a
- * notification's click handler once the object is garbage collected, so each one is held until it
- * is clicked or closed.
- */
+/** Electron drops a notification's click handler once the object is garbage collected, so each one is held until it is clicked or closed. */
 export function showNotification(
   options: NotificationConstructorOptions,
   onClick: () => void,

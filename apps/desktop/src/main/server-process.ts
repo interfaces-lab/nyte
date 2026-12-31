@@ -67,8 +67,7 @@ export async function serverStatus(command: ServerCommand): Promise<ServerStatus
   return readStatus(stdout);
 }
 
-// WARNING: longer than `nyte server` itself waits, for it to be the one that says what went wrong.
-const COMMAND_MS = { start: 60_000, stop: 60_000, restart: 120_000 } as const;
+const PAST_NYTES_OWN_WAIT_MS = { start: 60_000, stop: 60_000, restart: 120_000 } as const;
 
 const UNKNOWN_OPTION = 2;
 
@@ -101,7 +100,7 @@ function callServer(
     execFile(
       command.nyte,
       args,
-      { env: environment(command), timeout: COMMAND_MS[verb] },
+      { env: environment(command), timeout: PAST_NYTES_OWN_WAIT_MS[verb] },
       (error, _stdout, stderr) => {
         if (error === null || error.code === LOST_TEXT) resolve({ outcome: "done", stderr });
         else if (error.code === KEPT_RUNNING) resolve({ outcome: "kept running", stderr });
@@ -137,11 +136,7 @@ async function listUnsaved(command: ServerCommand): Promise<readonly string[] | 
   }
 }
 
-/**
- * Stops or restarts a server, which keeps its unsaved text. Asks when it can't, as on a full disk, or
- * when it is of an earlier version, which loses that text. Resolves to false when the owner would
- * rather have it go on.
- */
+/** Stops or restarts a server, which keeps its unsaved text, and resolves to false when the owner would rather have it go on. */
 export async function stopKeeping(
   command: ServerCommand,
   verb: "restart" | "stop",

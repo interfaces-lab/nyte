@@ -31,7 +31,7 @@ const CLAUDE_OWN = [
 ];
 const SHELLS = new Set(["shell", "container.exec", "exec_command", "shell_command"]);
 
-/** Serves imports.read: reads a session of Claude Code or Codex as the messages a run of it would have saved. The server sends only those two agents, and refuses a session with nothing to show. */
+/** Serves imports.read: reads a session of Claude Code or Codex as the messages a run of it would have saved. */
 export function importsService(): ServiceHandlers<"imports"> {
   return {
     async "imports.read"({ provider, id, path: file, folder }, { emit }) {
@@ -48,14 +48,12 @@ export function importsService(): ServiceHandlers<"imports"> {
 }
 
 interface TranscriptWriter extends AgentWriter {
-  /** Sets when what is written next was written in the session, unless ms is NaN. */
   at(ms: number): void;
-  /** One of the owner's messages, after what was said before it. */
   user(text: string): void;
   readonly said: ImportsSaid[];
 }
 
-/** An agent writer that keeps what a run would have saved, in the same shape: each tool call ends an assistant message, and its result follows it. */
+/** An agent writer that keeps what a run would have saved, in the same shape. */
 export function transcriptWriter(): TranscriptWriter {
   const said: ImportsSaid[] = [];
   const open = new Map<string, { readonly name: string; readonly input: ApiJSONObject }>();
@@ -150,7 +148,7 @@ function clip(text: string): string {
   return `${kept}\n\n[The output was ${bytes} bytes and was cut here.]`;
 }
 
-/** What the owner wrote in a user message of Claude Code: the text, or a command as they typed it. Empty for what Claude Code wrote there itself. */
+/** What the owner wrote in a user message of Claude Code, empty for what Claude Code wrote itself. */
 export function claudePrompt(text: string): string {
   const said = text.replaceAll(SYSTEM_REMINDER, "").trim();
   const command = COMMAND_NAME.exec(said)?.[1]?.trim();
@@ -167,7 +165,7 @@ export function claudePrompt(text: string): string {
   return CLAUDE_OWN.some((own) => said.startsWith(own)) ? "" : said;
 }
 
-/** Reads a Claude Code session the way Claude Code goes on from it: the Agent SDK follows the conversation to its last message and leaves out Claude Code's own records. Each record then goes through the converter the live harness uses. */
+/** Reads a Claude Code session the way Claude Code goes on from it, through the converter the live harness uses. */
 export async function readClaudeSession(id: string): Promise<Transcript> {
   const { getSessionMessages } = await import("@anthropic-ai/claude-agent-sdk");
   const writer = transcriptWriter();
@@ -207,7 +205,7 @@ export async function readClaudeSession(id: string): Promise<Transcript> {
   return { said: writer.said, model };
 }
 
-/** Reads a Codex rollout. Its records are what Codex saved of the conversation, not the items the app server streams, so each call is first put in the shape of the item the live harness converts. */
+/** Reads a Codex rollout, putting each call in the shape of the item the live harness converts. */
 export async function readCodexRollout(file: string, folder: string): Promise<Transcript> {
   const raw = await readFile(file);
   const text = (file.endsWith(".zst") ? zstdDecompressSync(raw) : raw).toString();
@@ -224,8 +222,7 @@ export async function readCodexRollout(file: string, folder: string): Promise<Tr
     writer.tool({ id, ...made });
   };
 
-  // WARNING: a rollout of Codex now saves each item it completes, the owner's messages among them, beside the model's own records of the same calls, so only one of the two is read. An older one has a few such items at most, and never a message.
-  const completed = text
+  const savesCompletedItems = text
     .split("\n")
     .some(
       (line) =>
@@ -249,15 +246,15 @@ export async function readCodexRollout(file: string, folder: string): Promise<Tr
         break;
       case "event_msg":
         if (payload["type"] === "item_completed") {
-          if (completed) readCompleted(record(payload["item"]) ?? {});
-        } else if (payload["type"] === "user_message" && !completed) {
+          if (savesCompletedItems) readCompleted(record(payload["item"]) ?? {});
+        } else if (payload["type"] === "user_message" && !savesCompletedItems) {
           const said = str(payload["message"])?.trim() ?? "";
 
           if (said !== "") writer.user(said);
         }
         break;
       case "response_item":
-        if (!completed) readResponseItem(payload);
+        if (!savesCompletedItems) readResponseItem(payload);
         break;
       default:
         break;

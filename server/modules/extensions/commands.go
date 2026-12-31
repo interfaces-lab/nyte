@@ -42,8 +42,6 @@ var compact = Command{Name: "compact", TakesText: true, Description: "Summarize 
 
 var rename = Command{Name: "rename", TakesText: true, Description: "Give the chat another title.", Hint: "[title]"}
 
-// builtIn lists the commands the server runs itself, whose names no extension
-// can take.
 var builtIn = []Listed{{Command: compact, Source: "server"}, {Command: rename, Source: "server"}}
 
 func isBuiltIn(name string) bool {

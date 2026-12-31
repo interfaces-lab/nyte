@@ -27,17 +27,11 @@ export interface DebugTarget {
 
 export interface ShownProgram {
   readonly program: DebugProgram;
-  /** What this window started. Undefined for a program opened from the list. */
   readonly target?: DebugTarget;
-  /** It ends when this window closes. */
   readonly own: boolean;
-  /** The chat whose program it is. */
   readonly chat?: IdChat;
-  /** It was a chat's until the chat's run ended. */
   readonly handed?: boolean;
-  /** The owner ended it from here. */
   readonly ending: boolean;
-  /** The files with unsaved text, which the program does not run. */
   readonly unsaved: readonly string[];
 }
 
@@ -46,36 +40,27 @@ export interface Launching {
   readonly target: DebugTarget;
   readonly phase: "starting" | "failed";
   readonly why?: string;
-  /** The adapter that is not installed. */
   readonly missing?: string;
 }
 
 export interface DebuggerState {
   readonly adapters?: readonly DebugRow[];
-  /** The programs under a debugger in this folder, whoever started them. */
   readonly sessions: readonly DebugSession[];
   readonly titles: ReadonlyMap<IdChat, string>;
   readonly shown?: ShownProgram;
-  /** The program that is shown as it is now, but for what it prints. */
   readonly now?: DebugProgramState;
-  /** How each breakpoint is in it, by the breakpoint's ID. */
   readonly statuses: ReadonlyMap<string, BreakpointStatus>;
-  /** The breakpoints in it that this window didn't set: a chat's, or another window's. */
   readonly others: NonNullable<DebugSession["breakpoints"]>;
-  /** The open files whose text is not the one it runs, but for those unsaved as it started. */
   readonly changed: readonly string[];
   readonly launching?: Launching;
-  /** What was debugged last, to do again. */
   readonly last?: DebugTarget;
   readonly installing?: string;
   readonly installFailed?: { readonly adapter: string; readonly why: string };
-  /** The stops the owner sent to the agent, by the session and the stop's number. */
   readonly sent: ReadonlySet<string>;
 }
 
 /** How a breakpoint is in the program that is shown. */
 export interface BreakpointStatus {
-  /** `set` is one no program has said anything of. */
   readonly state: "set" | "bound" | "moved" | "unbound" | "disabled";
   readonly line?: number;
   readonly why?: string;
@@ -105,10 +90,7 @@ interface Documents extends Pick<TestRuns, "subscribe" | "save" | "look"> {
   readonly get: () => Pick<TestRunsState, "documents">;
 }
 
-/**
- * The debugger of one window: its breakpoints, the program it started, and the one it shows, which
- * may be a chat's. Nothing is asked of an adapter, and nothing is started, until the owner does.
- */
+/** The debugger of one window: its breakpoints, the program it started, and the one it shows, which may be a chat's. */
 export class Debugger {
   readonly breakpoints: Breakpoints;
 
@@ -156,7 +138,6 @@ export class Debugger {
 
   readonly get = (): DebuggerState => this.state;
 
-  /** An older server lacks what the editor needs, and the editor then has no debugger. */
   get supported(): boolean {
     if (this.connection.state.get().kind === "open") {
       this.supports = this.connection.supports("debug.sessions");
@@ -165,10 +146,6 @@ export class Debugger {
     return this.supports;
   }
 
-  /**
-   * Lists the adapters and follows the programs there are. It starts none, and asks nothing of any.
-   * `onStop` gets the place of a stop that something the owner did led to.
-   */
   start(onStop: (path: string, line: number) => void): () => void {
     this.onStop = onStop;
     const connect = (): void => {
@@ -207,7 +184,6 @@ export class Debugger {
     return adapterFor(this.state.adapters, path);
   }
 
-  /** Runs the target under the debugger, in place of the program this window started before. */
   async launch(target: DebugTarget): Promise<void> {
     this.launches += 1;
     const launch = this.launches;
@@ -332,7 +308,6 @@ export class Debugger {
     return last === undefined ? Promise.resolve() : this.launch(last);
   }
 
-  /** Ends the program that is shown. */
   async end(): Promise<void> {
     const { shown, launching } = this.state;
 
@@ -351,7 +326,6 @@ export class Debugger {
     else if (this.own?.program === shown.program) this.own = { ...this.own, ending: false };
   }
 
-  /** Shows a program from the list, which a chat may have left stopped. */
   open(session: DebugSession): void {
     const { shown } = this.state;
 
@@ -371,7 +345,6 @@ export class Debugger {
     });
   }
 
-  /** Takes a program that ended, or one that is not this window's, off the panel. */
   close(): void {
     const { shown } = this.state;
 
@@ -390,7 +363,6 @@ export class Debugger {
     if (this.own !== undefined) this.show(this.own);
   }
 
-  /** Runs the program that is shown on to a line. */
   async runTo(path: string, line: number): Promise<void> {
     const program = this.state.shown?.program;
 
@@ -436,7 +408,6 @@ export class Debugger {
     }
   }
 
-  /** Chooses the exceptions to stop at, for the program that is shown and this folder's next ones. */
   async stopAt(stops: readonly string[]): Promise<void> {
     const { shown } = this.state;
 
@@ -445,7 +416,6 @@ export class Debugger {
     await shown.program.readExceptions(stops);
   }
 
-  /** Where a line of the shown program is in the text as it is now. Undefined when it is gone. */
   lineNow(path: string, line: number): number | undefined {
     const { shown } = this.state;
     const edits = shown === undefined ? undefined : this.texts.get(shown.program)?.edits;
@@ -453,7 +423,6 @@ export class Debugger {
     return shiftThrough(line, edits?.get(path));
   }
 
-  /** Says that the text of an open file is not the one a program runs, the shown one's by default. */
   changed(path: string, program = this.state.shown?.program): boolean {
     const text = this.documents.get().documents.get(path);
     const ran = program === undefined ? undefined : this.texts.get(program)?.versions.get(path);
@@ -475,7 +444,6 @@ export class Debugger {
     this.publish({});
   }
 
-  /** A path of the shown program as the window names it. Undefined for a file outside its folder. */
   pathHere(session: DebugSession, path: string | undefined): string | undefined {
     if (path === undefined) return undefined;
 
@@ -519,7 +487,6 @@ export class Debugger {
     return { state: "moved", line: this.lineNow(breakpoint.path, held.moved) ?? held.moved };
   }
 
-  /** Clears a breakpoint of the program that is shown and that isn't this window's. */
   async clear(place: { readonly path: string; readonly line: number }): Promise<void> {
     await this.state.shown?.program.breakpoint({ path: place.path, line: place.line }, true);
   }

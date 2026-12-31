@@ -17,10 +17,7 @@ function serverPosition(text: string, offset: number): WorkspacePosition {
   }
 }
 
-/**
- * Makes the editor's changes in a text whose line breaks differ from the editor's, which has one kind
- * for all. Every line keeps its own, and a new line gets that of the line it was typed in.
- */
+/** Makes the editor's changes in a text whose line breaks differ, so every line keeps its own and a new line gets that of the line it was typed in. */
 export function keepLineBreaks(
   text: string,
   changes: readonly EditorChange[],
@@ -52,9 +49,8 @@ export function keepLineBreaks(
     const own = breaks[following] ?? breaks.at(-1);
     let typed = withLineBreak(span.text, own?.kind ?? lineBreak);
 
-    // WARNING: a lone CR that comes to stand before an LF would make one line break of the two.
-    if (typed.endsWith("\r") && next[end] === "\n") typed = `${typed.slice(0, -1)}\n`;
-    if (next[start - 1] === "\r" && `${typed}${next.slice(end, end + 1)}`.startsWith("\n")) {
+    if (joinsCrLf(typed.at(-1), next[end])) typed = `${typed.slice(0, -1)}\n`;
+    if (joinsCrLf(next[start - 1], typed[0] ?? next[end])) {
       start -= 1;
       typed = `\n${typed}`;
     }
@@ -66,4 +62,8 @@ export function keepLineBreaks(
   }
 
   return { text: next, edits };
+}
+
+function joinsCrLf(before: string | undefined, after: string | undefined): boolean {
+  return before === "\r" && after === "\n";
 }

@@ -22,19 +22,15 @@ export interface HostRoute extends ServerRoute {
 
 export interface Hosts {
   list(): readonly ShellHost[];
-  /** Starts the host's proxy and connection the first time. Every host has an origin of its own. */
   route(id: string): Promise<HostRoute>;
-  /** The host whose origin a page has, among those started. */
   at(origin: string | undefined): HostRoute | undefined;
   pair(link: string, step: (step: PairingStep) => void, signal: AbortSignal): Promise<PairingEnd>;
-  /** Forgets the host and answers with the origin its windows had, if it was started. */
   remove(id: string): Promise<string | undefined>;
   stop(): void;
 }
 
 export interface HostsOptions {
   readonly store: HostStore;
-  /** Holds each host's port, so its windows find what they kept in localStorage again. */
   readonly portFolder: string;
   readonly renderers: Renderers;
   readonly changed: (hosts: readonly ShellHost[]) => void;

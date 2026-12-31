@@ -48,16 +48,11 @@ export async function askWindows(windows: readonly BrowserWindow[]): Promise<Win
   return { texts: answers, silent: silent.size > 0 };
 }
 
-/**
- * Keeps the unsaved text that only a window has through what closes it. `handOut` gives the windows
- * what is kept, for them to give the server, and takes what no file can have any more. `follow` finds
- * such text in each server that starts.
- */
+/** Keeps the unsaved text that only a window has through what closes it. */
 export function keepUnsavedText({
   windows,
   folder,
 }: {
-  /** The windows that may have a file open. */
   readonly windows: () => readonly BrowserWindow[];
   readonly folder: string;
 }) {

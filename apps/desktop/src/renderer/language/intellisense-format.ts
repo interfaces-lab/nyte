@@ -6,7 +6,6 @@ import type { LspFileRequest } from "./lsp.ts";
 /** What a command that edits the whole file, as formatting does, is given while its popup waits for the server. */
 export interface PopupEdit {
   readonly request: LspFileRequest;
-  /** False once another popup has taken over. */
   readonly current: () => boolean;
   readonly say: (message: string, detail?: string) => void;
 }

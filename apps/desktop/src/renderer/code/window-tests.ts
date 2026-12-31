@@ -20,17 +20,14 @@ interface WindowTestsInput {
   readonly path: string | null;
   readonly cursorSlot: string | undefined;
   readonly chat: SendDock;
-  /** Tells of changes to the folder, which may put a result out of date. */
   readonly feed: Pick<WorkspaceFeed, "subscribe">;
   readonly onToggle: () => void;
-  /** A run ended with something to look at. */
   readonly onShow: () => void;
 }
 
 /** A window's tests, with what its commands and its keys do. */
 export function useWindowTests(input: WindowTestsInput): {
   readonly runs: TestRuns;
-  /** Undefined against a server that can't list and follow tests. */
   readonly commands: TestCommands | undefined;
   readonly actions: Readonly<Record<string, () => void>>;
   readonly send: (failure: TestsFailure) => Promise<void>;

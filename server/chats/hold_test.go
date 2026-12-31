@@ -260,7 +260,6 @@ func TestAnAgentsMessageRunsInAHeldSubagentPastTheOwnersQueue(t *testing.T) {
 func TestAHoldEndsWithTheLastOfTheOwnersMessagesAndTheReportsGoOn(t *testing.T) {
 	t.Parallel()
 
-	// reporting is a chat with a run going and the report of a subagent waiting.
 	reporting := func(t *testing.T, answered bool) *scene {
 		t.Helper()
 

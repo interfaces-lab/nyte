@@ -21,11 +21,7 @@ export function failed(cause: unknown): void {
   notice(`Reload failed: ${message(cause)}`);
 }
 
-/**
- * The runner keeps a module's hot context, and so its data and accept callbacks, across a full
- * reload, and solid-refresh would go on patching the first generation's components, which are off
- * screen.
- */
+/** The runner keeps a module's hot context across a full reload, and solid-refresh would go on patching the first generation's components. */
 export function forget(tui: RunnableDevEnvironment): void {
   const client = tui.runner.hmrClient;
 

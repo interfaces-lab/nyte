@@ -90,7 +90,6 @@ func (q *query) scope(paths []string) (files []string, given map[string]bool, er
 	if truncated {
 		q.gap(fmt.Sprintf("files past the first %d paths", len(listed)), "more than one listing reads")
 	}
-	// Concat copies: the listing belongs to the workspace cache and must not be sorted in place.
 	listed = slices.Concat(listed, q.code.files.Open(q.folder))
 	slices.Sort(listed)
 	given = map[string]bool{}
@@ -160,9 +159,6 @@ func (d rawDiagnostic) codeString() string {
 	return code
 }
 
-// parseDiagnostics reads LSP diagnostics for file. by names the declared
-// checker that reported them; for a language server's own (by nil), the
-// server's placeholder code (Uncoded) is dropped.
 func (q *query) parseDiagnostics(server *language.Server, file string, items []jsontext.Value, by []string) ([]finding, error) {
 	out := make([]finding, 0, len(items))
 	for _, raw := range items {
@@ -231,7 +227,7 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 	}
 	unasked := map[string]bool{}
 	asks, unread, unservedByKey, err := q.route(toRoute, routePolicy{
-		supports: func(server *language.Server) *Answer {
+		unsupported: func(server *language.Server) *Answer {
 			if !server.Checks() {
 				because := q.lacks(server, checks)
 				unasked[because.Reason] = true
@@ -239,17 +235,16 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 			}
 			return nil
 		},
-		skipFile: func(server *language.Server, file string) (string, bool) {
+		skipFile: func(server *language.Server, file string) (skipping, string) {
 			if !server.Pulls(file) && !server.Tells() {
-				// What a server doesn't check is outside every scope except one that names it.
 				if given[file] {
 					why := server.Name() + " doesn't check a file of this kind"
 					unasked[why] = true
-					return why, true
+					return skippedNamed, why
 				}
-				return "", true
+				return skippedQuietly, ""
 			}
-			return "", false
+			return notSkipped, ""
 		},
 		limit:     func(*language.Server) int { return checkLimit },
 		limitVerb: "checks",
@@ -289,7 +284,6 @@ func (c *Code) check(ctx context.Context, _ api.Owner, p checkParams) (checkResu
 		unread[why] = append(unread[why], refusedFiles...)
 	}
 
-	// Declared checkers run beside the language servers for the files they cover.
 	ran, err := q.own.run(files, p.Paths)
 	if err != nil {
 		return checkResult{}, err
@@ -347,22 +341,21 @@ func (q *query) pullFile(c *fileCheck) error {
 	return err
 }
 
+func (q *query) markOutside(c *fileCheck) error {
+	if c.server.Places() == "" {
+		return nil
+	}
+	placed, err := c.server.Placed(q.ctx, c.file)
+	c.outside = !placed
+	return err
+}
+
 func (q *query) pullDiagnostics(asks []routed) ([]fileCheck, error) {
 	checks := make([]fileCheck, len(asks))
 	for i, ask := range asks {
 		checks[i] = fileCheck{file: ask.file, server: ask.server}
 	}
-	// A root-loading server answers about a file in none of its projects as if
-	// the file were all there is, and reports errors it doesn't have. So it is
-	// asked which files those are first, and they are not pulled.
-	if err := each(len(checks), func(i int) error {
-		if checks[i].server.Places() == "" {
-			return nil
-		}
-		placed, err := checks[i].server.Placed(q.ctx, checks[i].file)
-		checks[i].outside = !placed
-		return err
-	}); err != nil {
+	if err := each(len(checks), func(i int) error { return q.markOutside(&checks[i]) }); err != nil {
 		return nil, err
 	}
 	if err := each(len(checks), func(i int) error {
@@ -374,8 +367,6 @@ func (q *query) pullDiagnostics(asks []routed) ([]fileCheck, error) {
 		return nil, err
 	}
 
-	// Showing a refused file or the first unplaced file of a folder can load its project.
-	// Refused files are shown before unplaced folders, keeping the original order.
 	var unplaced, again []int
 	for i, c := range checks {
 		switch {
@@ -397,12 +388,7 @@ func (q *query) pullDiagnostics(asks []routed) ([]fileCheck, error) {
 			return nil, err
 		}
 	}
-	if err := each(len(unplaced), func(n int) error {
-		i := unplaced[n]
-		placed, err := checks[i].server.Placed(q.ctx, checks[i].file)
-		checks[i].outside = !placed
-		return err
-	}); err != nil {
+	if err := each(len(unplaced), func(n int) error { return q.markOutside(&checks[unplaced[n]]) }); err != nil {
 		return nil, err
 	}
 	again = slices.DeleteFunc(slices.Concat(again, unplaced), func(i int) bool { return checks[i].outside })
@@ -466,7 +452,6 @@ func tallyChecks(checks []fileCheck) checkTally {
 			t.refusals[c.refusal] = append(t.refusals[c.refusal], c.file)
 			continue
 		case hasError:
-			// Guessed builds are trusted only when they report no errors.
 			why = c.server.Guesses(c.file)
 		}
 		if why != "" {
@@ -492,7 +477,6 @@ func (q *query) skipByFolder(apart map[string]map[string][]string) {
 			}
 			continue
 		}
-		// Many folders are named by the one they are all under.
 		var (
 			under string
 			files []string

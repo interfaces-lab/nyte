@@ -540,6 +540,20 @@ export default defineConfig({
       },
     },
     {
+      files: ["apps/ios/src/widget/**/*.{ts,tsx}"],
+      rules: {
+        "eslint/no-restricted-imports": restrictedImports({
+          patterns: [
+            {
+              group: ["**", "!./*", "!@use-voltra/ios"],
+              message:
+                "The widget extension runs the Live Activity from src/widget/ alone, without React Native or the app. Import only @use-voltra/ios and files in src/widget/; code that needs more belongs in the app, which may import from src/widget/.",
+            },
+          ],
+        }),
+      },
+    },
+    {
       files: ["apps/ios/src/app/**/*.{ts,tsx}"],
       excludeFiles: ["apps/ios/src/app/_layout.tsx"],
       rules: {

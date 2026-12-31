@@ -1,5 +1,4 @@
-// Package tailnet says what the server asks of its node on a tailnet. Only
-// package tsnode, which cli passes to the app, links Tailscale to answer it.
+// Package tailnet says what the server asks of its node on a tailnet.
 package tailnet
 
 import (
@@ -25,11 +24,9 @@ type Node interface {
 	Next(ctx context.Context) (Status, error)
 	Rename(ctx context.Context, hostname string) error
 	WhoIs(ctx context.Context, address string) (*Device, error)
-	// Certify gets a certificate for domain, so the first device to dial it
-	// doesn't wait for one.
+	// Certify gets a certificate for domain.
 	Certify(ctx context.Context, domain string) error
-	// ListenHTTPS listens on port 443 once the node has a certificate, and
-	// returns the domain it is for.
+	// ListenHTTPS listens on port 443 and returns the domain it is for.
 	ListenHTTPS(ctx context.Context) (net.Listener, string, error)
 	Close() error
 }
@@ -44,8 +41,7 @@ const (
 	Running
 )
 
-// Status is a node as the tailnet sees it. AuthURL is set while it needs a
-// login, and the rest once it is running.
+// Status is a node as the tailnet sees it.
 type Status struct {
 	State        State
 	AuthURL      string

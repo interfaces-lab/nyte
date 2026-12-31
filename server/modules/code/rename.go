@@ -39,7 +39,6 @@ func (c *Code) rename(ctx context.Context, _ api.Owner, p renameParams) (renameR
 	asked, _ := c.files.Text(string(p.Folder), p.Path, "")
 	result, err := c.renamed(ctx, p)
 	if _, died := errors.AsType[*language.DiedError](err); died {
-		// The place is only the same name's while the file has the same text.
 		if now, _ := c.files.Text(string(p.Folder), p.Path, ""); now.Text == asked.Text {
 			return c.renamed(ctx, p)
 		}
@@ -66,7 +65,6 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 		return renameResult{Answer: q.lacks(t.server, refers)}, nil
 	}
 	server := t.server
-	// The provider renames only in code it has loaded, so load every file that could use the symbol first.
 	found, err := q.uses(t)
 	if refused(err) {
 		return renameResult{Answer: q.unavailable(server.Name(), firstLine(err.Error()))}, nil
@@ -80,7 +78,6 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 	if found.outside != "" && server.Aliased() == "" {
 		return outside(found.outside), nil
 	}
-	// A twin is renamed with the symbol.
 	declared := slices.Concat(found.declared, found.twins)
 	edit, because, err := q.renameAt(server, t.place, p.NewName)
 	if err != nil {
@@ -92,7 +89,6 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 		}
 		return renameResult{Answer: *because}, nil
 	}
-	// A server can take a word beside the name for it, such as function.
 	if !slices.ContainsFunc(edit.Replaces(), func(each language.Replaced) bool {
 		return each.File == t.file && within(t.at, each.Range)
 	}) {
@@ -107,8 +103,6 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 		if err != nil || because != nil {
 			return err
 		}
-		// A variable that is named by taking the thing from an object keeps the
-		// old name there for the object's sake, which is renamed too.
 		for _, each := range more.Replaces() {
 			at := place{each.File, position(each.Range.Start)}
 			if each.NewText != t.name+": "+p.NewName {
@@ -137,10 +131,6 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 	if err != nil {
 		return renameResult{}, err
 	}
-	// What the edit keeps the old name for beside the new one is something else
-	// of that name, and so are the uses that only lead there. A use that has
-	// another name keeps it, and so do the other files that use what is declared
-	// outside the folder: what is renamed is this file's name for it.
 	leaves := func() []place {
 		if found.outside != "" {
 			return nil
@@ -176,9 +166,6 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 	for _, use := range uses[len(uses)-strange:] {
 		delete(mine, use)
 	}
-	// Uses left untouched may be of another build of the code, or of a name a
-	// file exports the thing under by itself: each is asked too, unless another
-	// was asked that brought it.
 	from := map[string]bool{}
 	for _, use := range uses[:len(uses)-strange] {
 		if !mine[use] || slices.ContainsFunc(edit.Replaces(), func(each language.Replaced) bool {
@@ -191,8 +178,6 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 			return renameResult{}, err
 		}
 	}
-	// An alias that is still there can stand for a name the edit gives a file's
-	// export without following it to those that import it: that file is asked.
 	for _, each := range edit.Replaces() {
 		if !slices.ContainsFunc(edit.Replaces(), func(each language.Replaced) bool {
 			return each.NewText == t.name+server.Aliased()+p.NewName
@@ -247,10 +232,6 @@ func (c *Code) renamed(ctx context.Context, p renameParams) (renameResult, error
 	return result, err
 }
 
-// followAliases takes a rename on where the server ends it with an alias: from
-// OLD as NEW, in a file that imports the name, to where it is declared, and from
-// NEW as OLD, in one that exports it again, to those that import it from there.
-// An alias stays where what is behind it has another name, or isn't the folder's.
 func (q *query) followAliases(server *language.Server, edit *language.Edit, asked map[place]bool, name, newName string) error {
 	for server.Aliased() != "" {
 		at := slices.IndexFunc(edit.Replaces(), func(each language.Replaced) bool {
@@ -299,14 +280,6 @@ func (q *query) followAliases(server *language.Server, edit *language.Edit, aske
 	return nil
 }
 
-// followNames takes the uses of a symbol on to the files that have it under
-// another name and never its own, which mentions leaves unshown: the name an
-// import or an export gives it, where that leads to the symbol too, and the
-// name of a module that exports it as its default, which a file that imports
-// the module has in the import's path. The files that have the other name are
-// shown as mentions shows those of a name at that use, and the uses are asked
-// for again, until none brings another name. followed says which names were
-// taken up, and in how many files, as a clause of checked.
 func (q *query) followNames(t *target, listed, declared []place) (uses []place, followed string, err error) {
 	server := t.server
 	tried, names, files := map[string]bool{t.name: true}, []string{}, map[string]bool{}
@@ -318,7 +291,6 @@ func (q *query) followNames(t *target, listed, declared []place) (uses []place, 
 				continue
 			}
 			tried[other] = true
-			// A type is written the same way: value as Type.
 			if written != (place{}) {
 				leads, err := q.definitionAt(server, written)
 				if err != nil && !refused(err) {
@@ -349,10 +321,6 @@ func (q *query) followNames(t *target, listed, declared []place) (uses []place, 
 	return listed, followed, nil
 }
 
-// otherName is the name a use gives its symbol beside the one written there,
-// as far as the line tells: NEW in OLD as NEW, with where NEW is written, or,
-// where the line exports the module's default, the module's name, which is its
-// file's, or its folder's for an index.
 func (q *query) otherName(server *language.Server, at place) (name string, written place) {
 	lines, err := q.lines(server, at.file)
 	if err != nil || at.at.Line >= len(lines) {
@@ -375,13 +343,6 @@ func (q *query) otherName(server *language.Server, at place) (name string, writt
 	return module, place{}
 }
 
-// try shows the server the files as the rename leaves them, and notes what is
-// wrong in them that wasn't before, and each place that then leads to something
-// else of the new name. A file that spells out an object with a member of the old
-// name, or a class that has the new one already, can be wrong though nothing in it
-// is renamed, and so can one that hands an object of the same shape to what the
-// member's file exports. For a member it looks in those too. A server that loads its root
-// looks for most of this itself, and clashes for the rest.
 func (q *query) try(server *language.Server, made plan, declared []place, found used, newName, name string) error {
 	if len(made.planned) == 0 {
 		return nil
@@ -420,8 +381,6 @@ func (q *query) try(server *language.Server, made plan, declared []place, found 
 	key := func(each finding) string {
 		return fmt.Sprint(each.Code, " ", strings.ReplaceAll(each.Message, newName, name))
 	}
-	// Each place the edit names anew, before it and in the texts it leaves.
-	// plain is the first that has the new name alone.
 	var was, written []place
 	plain := -1
 	var last language.Replaced
@@ -485,7 +444,6 @@ func (q *query) try(server *language.Server, made plan, declared []place, found 
 		}
 		files = slices.Compact(slices.Sorted(slices.Values(slices.Concat(files, having))))
 	}
-	// A place that leads to one the edit renames has to lead to one after it.
 	leads := make([]bool, len(was))
 	if err := each(len(was), func(i int) error {
 		to, err := ask(q.ctx, defines, was[i], nil)
@@ -520,8 +478,6 @@ func (q *query) try(server *language.Server, made plan, declared []place, found 
 				elsewhere = append(elsewhere, at.file)
 			}
 		}
-		// A file can have called it that all along: each such place is there
-		// before and after.
 		called := map[string]int{}
 		for _, at := range reached {
 			lines, err := q.lines(server, at.file)
@@ -580,8 +536,6 @@ func (q *query) try(server *language.Server, made plan, declared []place, found 
 	return nil
 }
 
-// having is every file the server serves that has a name in its text, in one
-// folder if it is given. One that can't be read as text is a gap.
 func (q *query) having(server *language.Server, name, dir string) ([]string, error) {
 	paths, err := workspace.Mentioning(q.ctx, q.folder, workspace.Mention{Text: name, CaseSensitive: true, WholeWord: true})
 	var files, unread []string
@@ -600,8 +554,6 @@ func (q *query) having(server *language.Server, name, dir string) ([]string, err
 	return files[:min(len(files), limit(server))], err
 }
 
-// importing is every file that imports a file by its path, as far as the text of
-// the import tells: by the file's name, or its folder's for an index.
 func (q *query) importing(server *language.Server, file string) ([]string, error) {
 	base := strings.TrimSuffix(filepath.Base(file), filepath.Ext(file))
 	if base == "index" {
@@ -622,11 +574,6 @@ func (q *query) importing(server *language.Server, file string) ([]string, error
 	return files[:min(len(files), limit(server))], err
 }
 
-// clashes notes what gopls doesn't look for. It sees one build of the code at a
-// time, so it misses the new name declared beside the old one in a file of
-// another build, and a method there that goes with the old one through an
-// interface. Nor does it look in a package that imports the old name with a
-// dot, or where a struct or interface without a name is written again.
 func (q *query) clashes(server *language.Server, made plan, declared []place, found used, newName, name string) error {
 	if len(declared) == 0 || found.mentioned.local {
 		return nil
@@ -636,8 +583,6 @@ func (q *query) clashes(server *language.Server, made plan, declared []place, fo
 		return err
 	}
 	at := slices.IndexFunc(symbols, func(s symbol) bool { return s.place == declared[0] })
-	// A member of a struct or interface without a name is in no outline, or is
-	// listed under the variable or field of that type.
 	if at < 0 || len(symbols[at].path) > 1 && slices.ContainsFunc(symbols, func(s symbol) bool {
 		return slices.Equal(s.path, symbols[at].path[:len(symbols[at].path)-1]) && slices.Contains([]string{"variable", "field"}, kindName(s.kind))
 	}) {
@@ -689,13 +634,8 @@ func (q *query) clashes(server *language.Server, made plan, declared []place, fo
 	return nil
 }
 
-// home is a Go package by its folder and name: a folder can have a package and
-// its external tests.
 type home struct{ dir, name string }
 
-// dotted is the package of each file the edit changes, outside the declared
-// one's folder, that imports the declared one's package with a dot and so has
-// its names as its own. One gopls can't say the imports of is a gap.
 func (q *query) dotted(server *language.Server, made plan, declared string) ([]home, error) {
 	var offered []string
 	_ = json.Unmarshal(server.Capability("executeCommandProvider.commands"), &offered)
@@ -761,11 +701,6 @@ func (q *query) dotted(server *language.Server, made plan, declared string) ([]h
 	return homes, nil
 }
 
-// unnamed notes where the struct or interface that a member is renamed in is
-// written again without a name. gopls renames the member of the one it is
-// asked about, and the two are then different types. A struct is the same
-// where gopls writes it the same; an interface can take another that has the
-// method too.
 func (q *query) unnamed(server *language.Server, made plan, mentioned mentioned, declared place, name string) error {
 	said, err := q.said(server, declared)
 	field := strings.HasPrefix(said, "field ")
@@ -776,7 +711,6 @@ func (q *query) unnamed(server *language.Server, made plan, mentioned mentioned,
 	if err != nil || shape == "" {
 		return err
 	}
-	// A file that writes the same struct has every word gopls writes it with.
 	words := strings.FieldsFunc(strings.ReplaceAll(shape, `\`, ""), func(r rune) bool { return !isNameRune(r) })
 	var left []place
 	for _, file := range mentioned.files {
@@ -825,9 +759,6 @@ func (q *query) unnamed(server *language.Server, made plan, mentioned mentioned,
 	return nil
 }
 
-// shape is the struct or interface type a member is declared in, as gopls
-// hovers it at the type's keyword: struct{Port int}. It is empty for what is
-// not a member of one.
 func (q *query) shape(server *language.Server, at place) (string, error) {
 	answer, err := server.Request(q.ctx, "textDocument/selectionRange", map[string]any{"textDocument": textDoc(at.file), "positions": []position{at.at}})
 	if err != nil {
@@ -841,8 +772,6 @@ func (q *query) shape(server *language.Server, at place) (string, error) {
 	if err := json.Unmarshal(answer, &spans); err != nil || len(spans) == 0 {
 		return "", err
 	}
-	// Up from the name: the field, which gopls hovers as code, the braces, which
-	// it says nothing of, and the type, which it hovers as text.
 	for each := spans[0].Parent; each != nil; each = each.Parent {
 		if position(each.Range.Start) == at.at {
 			continue
@@ -874,7 +803,6 @@ func (q *query) shape(server *language.Server, at place) (string, error) {
 	return "", nil
 }
 
-// doubt names files that a rename may leave wrong.
 func (q *query) doubt(files []string, why string) {
 	slices.Sort(files)
 	if files = slices.Compact(files); len(files) > 0 {
@@ -882,7 +810,6 @@ func (q *query) doubt(files []string, why string) {
 	}
 }
 
-// packaged is the name of a Go file's package.
 func (q *query) packaged(server *language.Server, file string) string {
 	lines, _ := q.lines(server, file)
 	for _, line := range lines {
@@ -894,7 +821,6 @@ func (q *query) packaged(server *language.Server, file string) string {
 	return ""
 }
 
-// named says whether a name begins at a place in a file's lines.
 func named(lines []string, at position, name string) bool {
 	if at.Line >= len(lines) {
 		return false

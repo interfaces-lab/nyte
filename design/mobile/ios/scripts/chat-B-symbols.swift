@@ -1,10 +1,6 @@
-// Renders the symbols the redesigned asks, subagent and Activity boards tint with the new
-// blue to icons/sf/chatB-*.png at 3x. SF Symbols are licensed for Apple-platform UI and
-// mockups, not for redistribution, so the PNGs stay out of git. Run from design/mobile/ios:
-//   swift scripts/chat-B-symbols.swift
+// SF Symbols are licensed for Apple-platform UI and mockups, not for redistribution, so the PNGs stay out of git.
 import AppKit
 
-/// A symbol fitted in a square of `points`, as `Glyph` and `StatusGlyph` draw it.
 struct Symbol {
     let file: String
     let name: String
@@ -14,7 +10,6 @@ struct Symbol {
     var level: Double? = nil
 }
 
-// `role.link` for symbols that sit beside blue text, `role.accent` for filled marks.
 let link = "1A6AB6"
 let accent = "3884D2"
 
