@@ -4,7 +4,7 @@ import { fileHostStore } from "@nyte-ai/sdk/connect/node";
 import { SHELL_CHANNELS } from "../../shared/bridge-contract.ts";
 import { HOSTS_CHANNELS, OPENING_PARAM } from "../../shared/hosts-contract.ts";
 import { installProxyCredential } from "../local-proxy.ts";
-import type { LocalProxyOptions } from "../local-proxy.ts";
+import type { Renderers } from "../local-proxy.ts";
 import { broadcast } from "../settings-verbs.ts";
 import { registerHostVerbs } from "./host-verbs.ts";
 import { startHosts } from "./hosts.ts";
@@ -39,7 +39,7 @@ export interface HostWindows {
   openNyte(from: BrowserWindow, chat?: string): void;
   start(options: {
     readonly hostsFile: string;
-    readonly renderer: LocalProxyOptions["renderer"];
+    readonly renderers: Renderers;
     readonly here: () => ServerRoute;
   }): void;
   stop(): void;
@@ -141,11 +141,11 @@ export function hostWindows(ports: HostWindowsPorts): HostWindows {
       ports.reveal(window);
       if (chat !== undefined) window.webContents.send(SHELL_CHANNELS.onNotificationClick, chat);
     },
-    start({ hostsFile, renderer, here: route }) {
+    start({ hostsFile, renderers, here: route }) {
       const running = startHosts({
         store: fileHostStore(hostsFile),
         portFolder: join(app.getPath("userData"), "host-ports"),
-        renderer,
+        renderers,
         changed: (list) => broadcast(HOSTS_CHANNELS.onChange, list),
       });
 

@@ -41,7 +41,7 @@ import type { HostProbe } from "./host-status.ts";
 import { retireOldInstalls } from "./legacy-host.ts";
 import { hostWindows } from "./hosts/host-windows.ts";
 import { startLocalProxy } from "./local-proxy.ts";
-import type { LocalProxyHandle, LocalProxyOptions } from "./local-proxy.ts";
+import type { LocalProxyHandle, Renderer } from "./local-proxy.ts";
 import { adoptStagedCli, bundledVersion, stageCli, stagedNyte } from "./native/cli.ts";
 import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
@@ -165,12 +165,13 @@ const firstCopy = app.requestSingleInstanceLock();
 if (firstCopy) app.on("second-instance", () => void app.whenReady().then(comeForward));
 else app.exit(0);
 
-function rendererSource(): LocalProxyOptions["renderer"] {
+function rendererSource(): Renderer {
   const port = Number(process.env["NYTE_RENDERER_PORT"]);
 
   return port > 0
-    ? { port }
+    ? { kind: "server", port }
     : {
+        kind: "bundle",
         folder: app.isPackaged
           ? join(process.resourcesPath, "ui")
           : join(import.meta.dirname, "../renderer"),
@@ -181,7 +182,7 @@ const earlyProxy: Promise<LocalProxyHandle | undefined> =
   firstCopy && process.env["NYTE_RENDERER_URL"] === undefined
     ? startLocalProxy({
         socketPath,
-        renderer: rendererSource(),
+        renderers: { bundled: rendererSource() },
         portFile: join(app.getPath("userData"), "window-port"),
       })
     : Promise.resolve(undefined);
@@ -882,7 +883,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
     servers.start({
       hostsFile: join(nyteHome, "hosts.json"),
-      renderer: rendererSource(),
+      renderers: { bundled: rendererSource() },
       here: () => ({ connection: link.connection, proxy: proxyHere }),
     });
   }

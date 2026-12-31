@@ -8,12 +8,12 @@ import type { HostStore } from "@nyte-ai/sdk/connect/node";
 import { errorMessage } from "../../shared/error-message.ts";
 import type { PairingEnd, PairingStep, ShellHost } from "../../shared/hosts-contract.ts";
 import { startLocalProxy } from "../local-proxy.ts";
-import type { LocalProxyHandle, LocalProxyOptions } from "../local-proxy.ts";
+import type { LocalProxyHandle, Renderers } from "../local-proxy.ts";
 
 /** A server this app reaches: its API over the connection, its pages and files over the proxy. */
 export interface ServerRoute {
   readonly connection: Connection;
-  readonly proxy: Pick<LocalProxyHandle, "origin" | "token">;
+  readonly proxy: Pick<LocalProxyHandle, "origin" | "token" | "customToken">;
 }
 
 export interface HostRoute extends ServerRoute {
@@ -37,7 +37,7 @@ export interface HostsOptions {
   readonly store: HostStore;
   /** Holds each host's port, so its windows find what they kept in localStorage again. */
   readonly portFolder: string;
-  readonly renderer: LocalProxyOptions["renderer"];
+  readonly renderers: Renderers;
   readonly changed: (hosts: readonly ShellHost[]) => void;
 }
 
@@ -78,7 +78,8 @@ function pairingFailure(outcome: PairOutcome, name: string): PairingEnd {
   }
 }
 
-export function startHosts({ store, portFolder, renderer, changed }: HostsOptions): Hosts {
+/** Keeps one connection and one frontend proxy per open host. */
+export function startHosts({ store, portFolder, renderers, changed }: HostsOptions): Hosts {
   const started = new Map<string, Promise<Started>>();
   const running = new Map<string, Started>();
 
@@ -89,7 +90,7 @@ export function startHosts({ store, portFolder, renderer, changed }: HostsOption
     const file = createHash("sha256").update(saved.id).digest("hex").slice(0, 16);
     const proxy = await startLocalProxy({
       address: () => host.address,
-      renderer,
+      renderers,
       portFile: join(portFolder, file),
     });
     const route: Started = {

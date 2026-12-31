@@ -58,7 +58,7 @@ function start({ folder, store }: ReturnType<typeof kept>) {
   const hosts = startHosts({
     store,
     portFolder: join(folder, "ports"),
-    renderer: { folder },
+    renderers: { bundled: { kind: "bundle", folder } },
     changed: (list) => announced.push(list),
   });
 
