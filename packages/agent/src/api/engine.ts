@@ -4,10 +4,9 @@ import type { FSWatcher } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Api, Mode, Model } from "@nyte-ai/ai/model";
+import type { Model, TokenRates } from "@nyte-ai/ai/model";
 import type { Provider } from "@nyte-ai/ai/provider";
 import type {
-  ChatsMessage,
   ModelsLimits,
   ModelsModel,
   ModelsProblem,
@@ -38,10 +37,8 @@ import {
 import { runLoop } from "./loop.ts";
 import type { Clock, LoopHost } from "./loop.ts";
 import { OAUTH_FLOWS_BY_ID, RefusedCredentialError } from "./oauth.ts";
-import { failedMessage } from "./wire/http.ts";
 import type { OAuthFlow } from "./oauth.ts";
 import { probeModels } from "./probe.ts";
-import type { Probed } from "./probe.ts";
 import {
   buildTranscript,
   extractSteeredUserMessages,
@@ -50,19 +47,10 @@ import {
   toToolResultMessage,
 } from "./transcript.ts";
 import { extractText, supportedThinkingLevels } from "./types.ts";
-import type {
-  AssistantMessage,
-  Auth,
-  DeltaHandler,
-  Failure,
-  ModelRequest,
-  Tool,
-  Wire,
-} from "./types.ts";
-import { anthropicWire } from "./wire/anthropic.ts";
-import { completionsWire } from "./wire/completions.ts";
-import { responsesWire } from "./wire/responses.ts";
+import type { AssistantMessage, Auth, DeltaHandler, ModelRequest, Tool } from "./types.ts";
+import { failedMessage, modelWire } from "./wire/http.ts";
 
+/** Services used by the API provider engine. */
 export interface ApiEngineOptions {
   readonly link: Link;
   readonly home: string;
@@ -74,14 +62,9 @@ export interface ApiEngineOptions {
   readonly log?: (line: string) => void;
 }
 
-interface Caller {
-  readonly model: Model;
-  call(
-    request: ModelRequest,
-    signal: AbortSignal,
-    onDelta?: DeltaHandler,
-  ): Promise<AssistantMessage>;
-}
+type TextRequest =
+  | { kind: "title"; system: string; text: string }
+  | { kind: "summary"; system: string; text: string; session: string };
 
 const BYTES_PER_TOKEN = 2;
 const RELOAD_DEBOUNCE_MS = 100;
@@ -91,77 +74,7 @@ const OTHER_CACHE_MS = 60 * 60_000;
 const CACHE_REFRESH_MS = 270_000;
 const MAX_CACHE_REFRESHES = 10;
 
-function findModel(
-  provider: Provider,
-  id: string,
-): { readonly model: Model; readonly modes: readonly Mode[] } | undefined {
-  return resolveModes(provider.models, id);
-}
-
-function toModelsModel(model: Model): ModelsModel {
-  const thinking = supportedThinkingLevels(model);
-  const { cost } = model;
-  const isFree =
-    !cost.input && !cost.output && !cost.cacheRead && !cost.cacheWrite && !cost.tiers?.length;
-  return {
-    id: model.id,
-    name: model.name,
-    context_window: model.contextWindow,
-    max_tokens: model.maxTokens,
-    images: model.input.includes("image") ? true : undefined,
-    thinking: thinking.length === 0 ? undefined : thinking,
-    modes: model.modes === undefined ? undefined : [...model.modes],
-    steer: true,
-    cost: isFree
-      ? undefined
-      : {
-          input: cost.input,
-          output: cost.output,
-          cache_read: cost.cacheRead,
-          cache_write: cost.cacheWrite,
-          tiers: cost.tiers?.map((tier) => ({
-            input: tier.input,
-            output: tier.output,
-            cache_read: tier.cacheRead,
-            cache_write: tier.cacheWrite,
-            input_tokens_above: tier.inputTokensAbove,
-          })),
-        },
-    status: model.status,
-  };
-}
-
-function systemPrompt(turn: Turn): string {
-  const { sections = [], system, append } = turn.instructions ?? {};
-  const folder = turn.chat.folder;
-  const builtinSections: ResourcesSection[] = [
-    {
-      id: "system-prompt",
-      order: 0,
-      text: "You are a coding agent running inside Nyte, working in the user's workspace.",
-    },
-    ...(folder === undefined
-      ? []
-      : [
-          {
-            id: "cwd",
-            order: 100,
-            text: `The workspace root is ${folder}. Tool paths are relative to it.`,
-          },
-        ]),
-  ];
-  const body =
-    system ??
-    [...builtinSections, ...sections]
-      .toSorted((left, right) => left.order - right.order || left.id.localeCompare(right.id))
-      .map((section) => {
-        const tag = `${String(section.order).padStart(4, "0")}-${section.id}`;
-        return `<${tag}>\n${section.text}\n</${tag}>`;
-      })
-      .join("\n\n");
-  return [body, append ?? ""].filter((part) => part !== "").join("\n\n");
-}
-
+/** Runs the models from the catalog and the local models file. */
 export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   const { link, home } = options;
   const env = options.env ?? process.env;
@@ -177,23 +90,18 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   const shutdownController = new AbortController();
   const nameChat = chatTitler({ signal: shutdownController.signal, log });
   let catalog: readonly Provider[] = [];
-  let providers: readonly Provider[] = [];
+  let providers: readonly Provider[] | undefined;
   let listing: Listing = { providers: [], problems: [] };
   let initialLoad: Promise<void> | undefined;
   let fileWatcher: FSWatcher | undefined;
   let reloadTimer: NodeJS.Timeout | undefined;
   let closed = false;
-  let configuredOnce = false;
 
-  const wiresByApi: Readonly<Record<Api, Wire>> = {
-    "anthropic-messages": anthropicWire(fetcher),
-    "openai-responses": responsesWire(fetcher),
-    "openai-completions": completionsWire(fetcher),
-  };
+  const wire = modelWire(fetcher);
 
   const findOAuthFlow = (provider: Provider): OAuthFlow | undefined => {
     const method = provider.signIn.find((each) => each.method === "oauth");
-    return method?.method === "oauth" ? OAUTH_FLOWS_BY_ID.get(method.flow) : undefined;
+    return method && OAUTH_FLOWS_BY_ID.get(method.flow);
   };
 
   const findEnvApiKey = (provider: Provider): string | undefined => {
@@ -207,8 +115,10 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     return undefined;
   };
 
-  const buildListedProviders = (accountsByProvider: Readonly<Record<string, Accounts>>): Listed[] =>
-    providers.map((provider): Listed => {
+  const buildListedProviders = (
+    accountsByProvider: Readonly<Record<string, Accounts | undefined>>,
+  ): Listed[] =>
+    (providers ?? []).map((provider): Listed => {
       const accounts = accountsByProvider[provider.id];
       const active = activeAccount(accounts);
       const signedIn =
@@ -244,9 +154,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     problems: readonly ModelsProblem[],
     signal?: AbortSignal,
   ): Promise<void> => {
-    const accountsByProvider = await store
-      .all(signal)
-      .catch((): Readonly<Record<string, Accounts>> => ({}));
+    const accountsByProvider = await store.all(signal).catch(() => ({}));
     listing = { providers: buildListedProviders(accountsByProvider), problems };
     for (const notify of watchers) notify();
   };
@@ -273,7 +181,6 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     }
     const configured = configureCatalog(catalog, fileContent, reserved);
     providers = configured.providers;
-    configuredOnce = true;
     await publishAndRefreshLimits([...problems, ...configured.problems], signal);
   };
 
@@ -310,7 +217,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
   };
 
   const requireProvider = (id: string): Provider => {
-    const found = providers.find((each) => each.id === id);
+    const found = providers?.find((each) => each.id === id);
     if (found === undefined) throw new Error(`There is no provider ${id}.`);
     return found;
   };
@@ -405,16 +312,14 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
 
   const refreshUsageLimits = async (staleMs = LIMITS_FRESH_MS): Promise<void> => {
     let changed = false;
-    for (const provider of providers) {
+    for (const provider of providers ?? []) {
       const flow = findOAuthFlow(provider);
-      const baseUrl = provider.models[0]?.baseUrl;
+      const baseUrl = provider.models.at(0)?.baseUrl;
       const cached = limitsCache.get(provider.id);
       if (flow === undefined || baseUrl === undefined) continue;
       if (cached !== undefined && Date.now() - cached.fetchedAtMs < staleMs) continue;
       limitsCache.set(provider.id, { fetchedAtMs: Date.now(), limits: cached?.limits });
       try {
-        const stored = activeAccount(await store.read(provider.id, shutdownController.signal));
-        if (stored?.credential.type !== "oauth") continue;
         const credential = (await refreshOAuthAccount(provider, shutdownController.signal))
           ?.credential;
         if (credential?.type !== "oauth") continue;
@@ -432,70 +337,53 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     if (changed && !closed) await publish(listing.problems, shutdownController.signal);
   };
 
-  const callerFor = (model: Model): Caller => {
+  function callerFor(model: Model) {
     let auth: Auth | undefined;
-    const send = async (
+
+    async function call(
       request: ModelRequest,
       signal: AbortSignal,
-      onDelta: DeltaHandler | undefined,
-    ): Promise<AssistantMessage> => {
-      auth ??= await resolveAuth(model, signal);
-      const used = auth;
-      const wire = wiresByApi[model.api];
-      const response = await wire(model, request, used, signal, onDelta);
-      if (response.failure?.class !== "auth") return response;
-      auth = undefined;
-      auth = await resolveAuth(model, signal, used.via === "oauth" ? used.key : undefined);
-      return wire(model, request, auth, signal, onDelta);
-    };
-    return {
-      model,
-      call: (request, signal, onDelta) =>
-        send(request, signal, onDelta).catch((error: unknown) => {
-          if (!(error instanceof RunFailure && error.failure === "network")) throw error;
-          return failedMessage(model, { class: "network", message: error.message });
-        }),
-    };
-  };
-
-  // WARNING: Titles and summaries think as little as the model allows, or reasoning can use up a title's 64 tokens before it writes any.
-  const completeText = async (
-    caller: Caller,
-    request: Omit<ModelRequest, "tools" | "thinking">,
-    signal: AbortSignal,
-  ): Promise<{ readonly text: string; readonly failure?: Failure }> => {
-    const thinking = supportedThinkingLevels(caller.model)[0];
-    const response = await caller.call({ ...request, tools: [], thinking }, signal);
-    return { text: extractText(response.content).trim(), failure: response.failure };
-  };
-
-  const summarize = async (
-    caller: Caller,
-    turn: Turn,
-    messages: readonly ChatsMessage[],
-    stepSignal: AbortSignal,
-  ): Promise<string> => {
-    const { text: transcript } = writeHistory(
-      messages,
-      caller.model.contextWindow * BYTES_PER_TOKEN,
-    );
-    const { text: summary, failure } = await completeText(
-      caller,
-      {
-        system: summaryInstructions(turn),
-        messages: [{ role: "user", content: [{ type: "text", text: transcript }] }],
-        session: turn.chat.id,
-      },
-      stepSignal,
-    );
-    if (failure !== undefined || summary === "") {
-      throw new RunFailure(
-        failure?.class ?? "provider",
-        `The chat couldn't be summarized: ${failure?.message ?? "the model wrote no summary"}`,
-      );
+      onDelta?: DeltaHandler,
+    ): Promise<AssistantMessage> {
+      try {
+        const used = (auth ??= await resolveAuth(model, signal));
+        const response = await wire(model, request, used, signal, onDelta);
+        if (response.failure?.class !== "auth") return response;
+        auth = undefined;
+        auth = await resolveAuth(model, signal, used.via === "oauth" ? used.key : undefined);
+        return await wire(model, request, auth, signal, onDelta);
+      } catch (error) {
+        if (!(error instanceof RunFailure && error.failure === "network")) throw error;
+        return failedMessage(model, { class: "network", message: error.message });
+      }
     }
-    return summary;
-  };
+
+    // WARNING: Reasoning can consume a title's 64 tokens before the model writes a word.
+    async function text(prompt: TextRequest, signal: AbortSignal): Promise<string> {
+      const response = await call(
+        {
+          system: prompt.system,
+          messages: [{ role: "user", content: [{ type: "text", text: prompt.text }] }],
+          tools: [],
+          thinking: supportedThinkingLevels(model)[0],
+          ...(prompt.kind === "title" ? { maxTokens: 64 } : { session: prompt.session }),
+        },
+        signal,
+      );
+      const result = extractText(response.content).trim();
+      const { failure } = response;
+      if (prompt.kind === "summary" && (failure || !result)) {
+        throw new RunFailure(
+          failure?.class ?? "provider",
+          `The chat couldn't be summarized: ${failure?.message ?? "the model wrote no summary"}`,
+        );
+      }
+      if (failure) throw new Error(failure.message);
+      return result;
+    }
+
+    return { call, text };
+  }
 
   const changeAccounts = async (
     id: string,
@@ -507,31 +395,10 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
     await publishAndRefreshLimits(listing.problems, signal);
   };
 
-  const probeProvider = async (
-    provider: Provider,
-    key: string | undefined,
-    signal: AbortSignal,
-  ): Promise<Probed> => {
-    const firstModel = provider.models[0];
-    const headers = await resolveHeaders(firstModel?.headers, env, signal);
-    return probeModels(
-      {
-        address: firstModel?.baseUrl ?? "",
-        api: firstModel?.api ?? provider.api,
-        key,
-        bearer: provider.authHeader,
-        headers,
-      },
-      fetcher,
-      signal,
-    );
-  };
-
   return {
     kind: "api",
     name: "api",
-    owns: (id) =>
-      !reserved.has(id) && (!configuredOnce || providers.some((each) => each.id === id)),
+    owns: (id) => !reserved.has(id) && (providers?.some((each) => each.id === id) ?? true),
     list: () => listing,
     watch(changed) {
       watchers.add(changed);
@@ -567,13 +434,24 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           })
         ).trim();
         if (key === "") throw new Error("No key was pasted.");
-        const checked = await probeProvider(provider, key, request.signal);
+        const model = provider.models.at(0);
+        const checked = await probeModels(
+          {
+            address: model?.baseUrl ?? "",
+            api: model?.api ?? provider.api,
+            key,
+            bearer: provider.authHeader,
+            headers: await resolveHeaders(model?.headers, env, request.signal),
+          },
+          fetcher,
+          request.signal,
+        );
         if (checked.kind === "refused") {
           throw new Error(
             `${provider.name} refused that key, so it wasn't saved. Check it and paste it again.`,
           );
         }
-        if (checked.kind === "unreadable" && checked.down === true) {
+        if (checked.kind === "down") {
           request.show({
             type: "waiting",
             message: `${provider.name} couldn't be reached, so the key wasn't checked.`,
@@ -631,9 +509,8 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       ),
     async run(turn, signal) {
       await initialLoad;
-      const targetProvider = providers.find((each) => each.id === turn.model.provider);
-      const resolved =
-        targetProvider === undefined ? undefined : findModel(targetProvider, turn.model.id);
+      const target = providers?.find((each) => each.id === turn.model.provider);
+      const resolved = target && resolveModes(target.models, turn.model.id);
       if (resolved === undefined) {
         throw new Error(
           `The model ${turn.model.provider}/${turn.model.id} is no longer offered. Choose another, then send again.`,
@@ -642,45 +519,38 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       const { model, modes } = resolved;
       const caller = callerFor(model);
       const session = turn.chat.id;
-      nameChat(turn, async ({ system, text: asked }, titleSignal) => {
-        const { text, failure } = await completeText(
-          caller,
-          {
-            system,
-            messages: [{ role: "user", content: [{ type: "text", text: asked }] }],
-            maxTokens: 64,
-          },
-          titleSignal,
-        );
-        if (failure !== undefined) throw new Error(failure.message);
-        return text;
-      });
+      nameChat(turn, (prompt, titleSignal) =>
+        caller.text({ kind: "title", ...prompt }, titleSignal),
+      );
       let messages = turn.history.map((entry) => entry.message);
-      if (turn.compaction !== undefined) {
-        await turn.compact(await summarize(caller, turn, messages, signal));
+      function summarize(stepSignal: AbortSignal) {
+        const { text } = writeHistory(messages, model.contextWindow * BYTES_PER_TOKEN);
+        return caller.text(
+          { kind: "summary", system: summaryInstructions(turn), text, session },
+          stepSignal,
+        );
+      }
+      if (turn.compaction) {
+        await turn.compact(await summarize(signal));
         return;
       }
       const system = systemPrompt(turn);
-      const offered = (await turn.tools()).filter((tool) => tool.exposure !== "code");
-      const tools = offered.map((tool): Tool => ({
-        name: tool.name,
-        description: tool.description,
-        input: tool.input,
-      }));
-      const streaming = new Set(
-        offered.filter((tool) => tool.streams_input === true).map((tool) => tool.name),
-      );
-      const sequentialTools = new Set(
-        offered.filter((tool) => tool.execution_mode === "sequential").map((tool) => tool.name),
-      );
+      const tools: Tool[] = [];
+      const streaming = new Set<string>();
+      const sequentialTools = new Set<string>();
+      for (const tool of await turn.tools()) {
+        if (tool.exposure === "code") continue;
+        tools.push(tool);
+        if (tool.streams_input) streaming.add(tool.name);
+        if (tool.execution_mode === "sequential") sequentialTools.add(tool.name);
+      }
       const expiresSoon = model.api === "anthropic-messages";
       const transcript = await buildTranscript(
         turn.history,
         turn,
         expiresSoon ? ANTHROPIC_CACHE_MS : OTHER_CACHE_MS,
       );
-      let liveItems = new Map<string, string>();
-      let waiting = new AbortController();
+      let waiting: AbortController | undefined;
       let refreshCost = 0;
       // WARNING: Anthropic forgets a prompt five minutes after the last request that used it, so a tool that runs longer would have the whole chat written to the cache again. The same request for one token keeps it.
       const keepCached = async (request: ModelRequest, answered: AbortSignal): Promise<void> => {
@@ -691,18 +561,12 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           refreshCost += usage.cost;
         }
       };
-      const showDelta: DeltaHandler = (kind, index, text, call) => {
-        if (call !== undefined) {
-          if (text === "") turn.progress(call.id, "tool", "", { name: call.name });
-          else if (streaming.has(call.name)) {
-            turn.progress(call.id, "tool_input", text, { name: call.name });
-          }
-          return;
-        }
-        const blockKey = `${kind}:${index}`;
-        const item = liveItems.get(blockKey) ?? `${kind}_${randomUUIDv7()}`;
-        liveItems.set(blockKey, item);
-        turn.progress(item, kind, text);
+      const showDelta: DeltaHandler = (delta) => {
+        const { kind, id, text } = delta;
+        if (kind === "tool" || kind === "tool_input") {
+          if (kind === "tool_input" && !streaming.has(delta.name)) return;
+          turn.progress(id, kind, text, { name: delta.name });
+        } else turn.progress(id, kind, text);
       };
       const host: LoopHost = {
         respond(messagesSoFar, stepSignal) {
@@ -714,26 +578,21 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
             modes,
             session,
           };
-          waiting.abort();
-          waiting = new AbortController();
           if (expiresSoon && model.compat?.["forceAdaptiveThinking"] === true) {
+            waiting?.abort();
+            waiting = new AbortController();
             keepCached(request, waiting.signal).catch(() => undefined);
           }
           return caller.call(request, stepSignal, showDelta);
         },
         retrying(attempt, delayMs, reason) {
-          liveItems = new Map();
           turn.retrying(attempt, delayMs, reason);
         },
         async save(message) {
           const parts = toChatsParts(message);
-          liveItems = new Map();
           if (parts.length > 0) {
             const saved = await turn.append(parts, {
-              input: message.usage.input,
-              output: message.usage.output,
-              cache_read: message.usage.cacheRead,
-              cache_write: message.usage.cacheWrite,
+              ...tokenRates(message.usage),
               cost: message.usage.cost + refreshCost,
             });
             refreshCost = 0;
@@ -757,7 +616,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
         },
         async compact(stepSignal) {
           turn.progress(`compaction_${randomUUIDv7()}`, "compaction", "");
-          const summary = await summarize(caller, turn, messages, stepSignal);
+          const summary = await summarize(stepSignal);
           messages = [(await turn.compact(summary)).message];
           return [summaryMessage(summary)];
         },
@@ -769,7 +628,7 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
           clock: options.clock,
         });
       } finally {
-        waiting.abort();
+        waiting?.abort();
         const cached = limitsCache.get(model.provider);
         if (cached !== undefined) {
           limitsCache.set(model.provider, { fetchedAtMs: 0, limits: cached.limits });
@@ -785,4 +644,65 @@ export function apiEngine(options: ApiEngineOptions): ProviderEngine {
       fileWatcher?.close();
     },
   };
+}
+
+function toModelsModel(model: Model): ModelsModel {
+  const thinking = supportedThinkingLevels(model);
+  const { cost } = model;
+  const isFree =
+    !cost.input && !cost.output && !cost.cacheRead && !cost.cacheWrite && !cost.tiers?.length;
+  return {
+    id: model.id,
+    name: model.name,
+    context_window: model.contextWindow,
+    max_tokens: model.maxTokens,
+    images: model.input.includes("image") ? true : undefined,
+    thinking: thinking.length === 0 ? undefined : thinking,
+    modes: model.modes?.slice(),
+    steer: true,
+    cost: isFree
+      ? undefined
+      : {
+          ...tokenRates(cost),
+          tiers: cost.tiers?.map((tier) => ({
+            ...tokenRates(tier),
+            input_tokens_above: tier.inputTokensAbove,
+          })),
+        },
+    status: model.status,
+  };
+}
+
+function tokenRates({ input, output, cacheRead, cacheWrite }: TokenRates) {
+  return { input, output, cache_read: cacheRead, cache_write: cacheWrite };
+}
+
+function systemPrompt(turn: Turn): string {
+  const { sections = [], system, append } = turn.instructions ?? {};
+  const folder = turn.chat.folder;
+  const prompt: ResourcesSection[] = [
+    {
+      id: "system-prompt",
+      order: 0,
+      text: "You are a coding agent running inside Nyte, working in the user's workspace.",
+    },
+  ];
+  if (folder !== undefined) {
+    prompt.push({
+      id: "cwd",
+      order: 100,
+      text: `The workspace root is ${folder}. Tool paths are relative to it.`,
+    });
+  }
+  prompt.push(...sections);
+  const body =
+    system ??
+    prompt
+      .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
+      .map((section) => {
+        const tag = `${String(section.order).padStart(4, "0")}-${section.id}`;
+        return `<${tag}>\n${section.text}\n</${tag}>`;
+      })
+      .join("\n\n");
+  return [body, append ?? ""].filter((part) => part !== "").join("\n\n");
 }

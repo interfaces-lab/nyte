@@ -56,6 +56,81 @@ function worker() {
 describe("the catalog Worker", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("uses the most common format, preferring Responses on ties and keeping built-in choices", () => {
+    const a = chatModel("a", "responses");
+    const b = chatModel("b", "messages");
+    const c = chatModel("c", "messages");
+    const native = MODELS_DEV.native;
+    const { catalog } = generateCatalog({
+      modelsDev: {
+        tied: { ...native, id: "tied", models: { b, a } },
+        most: { ...native, id: "most", models: { a, b, c } },
+        openai: { ...native, id: "openai", models: { a, b, c } },
+      },
+      now: new Date("2026-12-05"),
+      config: undefined,
+    });
+
+    expect(
+      catalog.providers.map(({ row, models }) => [
+        row.id,
+        row.api,
+        models.map((model) => model.id),
+      ]),
+    ).toEqual([
+      ["tied", "openai-responses", ["a"]],
+      ["most", "anthropic-messages", ["b", "c"]],
+      ["openai", "openai-responses", ["a"]],
+    ]);
+  });
+
+  it("keeps price tiers, reasoning levels, cache lifetimes and date-limited fast mode", () => {
+    const model = {
+      ...chatModel("a", "messages"),
+      capabilities: {
+        reasoning: { supported: true, effort: ["none", "high"] },
+        cache: { explicit: { ttl: ["5m", "1h"] } },
+      },
+      experimental: { modes: { fast: { service_tier: "priority" } } },
+      cost: {
+        text: {
+          input: {
+            price: 1,
+            cache: { read: 0.1, write: { short: 2 } },
+            overrides: [{ when: { context: { gte: 101 } }, price: 3 }],
+          },
+          output: { price: 4, overrides: [{ when: { context: { gt: 100 } }, price: 8 }] },
+        },
+        multipliers: [
+          { when: { service_tier: { equals: "priority" }, date: { lt: "2026-12-05" } }, factor: 3 },
+          {
+            when: { service_tier: { equals: "priority" }, date: { gte: "2026-12-05" } },
+            factor: { text: 2 },
+          },
+        ],
+      },
+    };
+    const { catalog } = generateCatalog({
+      modelsDev: { native: { ...MODELS_DEV.native, models: { a: model } } },
+      config: undefined,
+      now: new Date("2026-12-05"),
+    });
+    expect(catalog.providers[0]?.models[0]).toMatchObject({
+      modes: ["fast"],
+      serviceTiers: { priority: 2 },
+      promptCache: { short: 300, long: 3600 },
+      thinkingLevelMap: { off: "none", low: null, high: "high" },
+      compat: { forceAdaptiveThinking: true },
+      cost: {
+        input: 1,
+        output: 4,
+        cacheRead: 0.1,
+        cacheWrite: 2,
+        tiers: [{ inputTokensAbove: 100, input: 3, output: 8 }],
+      },
+    });
+  });
+
   it("writes a row for every models.dev provider over a wire format Nyte speaks, as a client reads it", () => {
     const { catalog, refused } = generateCatalog({
       modelsDev: MODELS_DEV,
@@ -129,10 +204,12 @@ describe("the catalog Worker", () => {
     }
 
     source = native({ c: chatModel("c", "responses"), b: broken });
-    expect(await (await request("POST", "/generate")).json()).toMatchObject({
-      changed: true,
-      problems: expect.arrayContaining(["native: model b does not have the expected shape"]),
-    });
+    const generated: unknown = await (await request("POST", "/generate")).json();
+    expect(generated).toMatchObject({ changed: true });
+    expect(generated).toHaveProperty(
+      "problems",
+      expect.arrayContaining(["native: model b does not have the expected shape"]),
+    );
     expect(await listed()).toContainEqual(["native", "c"]);
   });
 

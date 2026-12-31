@@ -2,8 +2,8 @@ import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { MODEL_THINKING_LEVELS } from "../src/model.ts";
-import type { Api, Model, ModelCost, ModelCostTier, ThinkingLevelMap } from "../src/model.ts";
-import type { ProviderRow } from "../src/provider.ts";
+import type { Model, ModelCost, ModelCostTier, ThinkingLevelMap } from "../src/model.ts";
+import type { Provider, ProviderRow } from "../src/provider.ts";
 
 const CacheRatesSchema = Type.Object({
   read: Type.Optional(Type.Number()),
@@ -87,106 +87,86 @@ const ProviderSchema = Type.Object({
   models: Type.Record(Type.String(), Type.Object({ type: Type.String() })),
 });
 
-export interface ModelsDevProvider {
-  readonly id: string;
-  readonly name: string;
-  readonly env: readonly string[];
-  readonly models: readonly ModelsDevModel[];
-  readonly problems: readonly string[];
-}
+type Source =
+  | { kind: "unreadable"; message: string }
+  | { kind: "unsupported"; problems: string[] }
+  | { kind: "provider"; provider: Provider; problems: string[] };
 
-export function readProvider(value: unknown): ModelsDevProvider | string {
-  if (!Value.Check(ProviderSchema, value)) return "not a models.dev provider";
-  const models: ModelsDevModel[] = [];
+/** Reads supported chat models, preserving the built-in format or preferring Responses on a tie. */
+export function readProvider(
+  value: unknown,
+  builtin: ProviderRow | undefined,
+  today: string,
+): Source {
+  if (!Value.Check(ProviderSchema, value)) {
+    return { kind: "unreadable", message: "not a models.dev provider" };
+  }
   const problems: string[] = [];
-
+  const responses: ModelsDevModel[] = [];
+  const messages: ModelsDevModel[] = [];
+  let valid = 0;
   for (const [id, entry] of Object.entries(value.models)) {
     if (entry.type !== "chat") continue;
-
-    if (Value.Check(ModelSchema, entry)) models.push(entry);
-    else problems.push(`model ${id} does not have the expected shape`);
+    if (!Value.Check(ModelSchema, entry)) {
+      problems.push(`model ${id} does not have the expected shape`);
+      continue;
+    }
+    valid++;
+    if (Object.hasOwn(entry.api, "responses")) responses.push(entry);
+    if (Object.hasOwn(entry.api, "messages")) messages.push(entry);
   }
-
-  return models.length === 0 && problems.length > 0
-    ? problems.join("; ")
-    : { id: value.id, name: value.name, env: value.env, models, problems };
-}
-
-export interface CatalogFormat {
-  readonly api: Api;
-  readonly catalogApi: string;
-  compat?(entry: ModelsDevModel): Model["compat"];
-}
-
-function cacheTtl(
-  entry: ModelsDevModel,
-  side: "implicit" | "explicit",
-): readonly string[] | undefined {
-  const cache = entry.capabilities.cache;
-  const value = cache === undefined || cache === false ? undefined : cache[side];
-
-  return value === true
-    ? []
-    : value === false || value === undefined
-      ? undefined
-      : (value.ttl ?? []);
-}
-
-function anthropicCompat(entry: ModelsDevModel): Model["compat"] {
-  const reasoning = entry.capabilities.reasoning;
-
-  return {
-    forceAdaptiveThinking: (reasoning?.effort ?? []).length > 0 && reasoning?.budget === undefined,
+  if (!valid && problems.length) return { kind: "unreadable", message: problems.join("; ") };
+  if (!builtin && !responses.length && !messages.length) return { kind: "unsupported", problems };
+  const row: ProviderRow = builtin ?? {
+    id: value.id,
+    name: value.name,
+    api: messages.length > responses.length ? "anthropic-messages" : "openai-responses",
+    signIn: [{ method: "api_key", env: value.env }],
   };
+  const selected = row.api === "anthropic-messages" ? messages : responses;
+  const models = selected.flatMap((model) => readModel(model, row, today) ?? []);
+  const address = row.address ?? models.at(0)?.baseUrl;
+  return { kind: "provider", provider: { ...row, address, models }, problems };
 }
 
-export const CATALOG_FORMATS: readonly CatalogFormat[] = [
-  { api: "openai-responses", catalogApi: "responses" },
-  { api: "anthropic-messages", catalogApi: "messages", compat: anthropicCompat },
-];
-
-export function readModel(
-  entry: ModelsDevModel,
-  row: ProviderRow,
-  format: CatalogFormat,
-  now: Date,
-): Model | undefined {
-  const served = entry.api[format.catalogApi];
-  const baseUrl = row.address ?? served?.base_url;
-
-  if (served === undefined || baseUrl === undefined) return undefined;
-  const serviceTiers = readServiceTiers(entry, now);
-  const thinkingLevelMap = readThinkingLevels(entry);
+function readModel(entry: ModelsDevModel, row: ProviderRow, today: string): Model | undefined {
+  const { api, id: provider, headers } = row;
+  const anthropic = api === "anthropic-messages";
+  const baseUrl = row.address ?? entry.api[anthropic ? "messages" : "responses"].base_url;
+  if (baseUrl === undefined) return undefined;
+  const serviceTiers = readServiceTiers(entry, today);
+  const { reasoning } = entry.capabilities;
   const cost = readCost(entry);
   const fast = entry.experimental?.modes?.fast;
   const free = cost.input === 0 && cost.output === 0;
-  const promptCache = readPromptCache(entry);
-  const status = entry.status;
-
+  const { id, name, family, status } = entry;
   return {
-    id: entry.id,
-    name: entry.name,
-    api: format.api,
-    provider: row.id,
+    id,
+    name,
+    api,
+    provider,
     baseUrl,
-    canonicalId: entry.canonical_id ?? `${row.id}/${entry.id}`,
-    reasoning: entry.capabilities.reasoning?.supported === true,
+    canonicalId: entry.canonical_id ?? `${provider}/${id}`,
+    reasoning: reasoning?.supported === true,
     input: entry.modalities.input.some((type) => type.startsWith("image"))
       ? ["text", "image"]
       : ["text"],
     cost,
     contextWindow: entry.limit.context,
     maxTokens: entry.limit.output,
-    ...(format.compat === undefined ? {} : { compat: format.compat(entry) }),
-    ...(entry.family === undefined ? {} : { family: entry.family }),
-    ...(status === "alpha" || status === "beta" || status === "deprecated" ? { status } : {}),
-    ...(thinkingLevelMap === undefined ? {} : { thinkingLevelMap }),
-    ...(Object.keys(serviceTiers).length === 0 ? {} : { serviceTiers }),
-    ...(fast !== undefined && (free || serviceTiers[fast.service_tier ?? "fast"] !== undefined)
-      ? { modes: ["fast"] }
-      : {}),
-    ...(promptCache === undefined ? {} : { promptCache }),
-    ...(row.headers === undefined ? {} : { headers: { ...row.headers } }),
+    compat: anthropic
+      ? { forceAdaptiveThinking: !!reasoning?.effort?.length && reasoning.budget === undefined }
+      : undefined,
+    family,
+    status: status === "alpha" || status === "beta" || status === "deprecated" ? status : undefined,
+    thinkingLevelMap: readThinkingLevels(entry),
+    serviceTiers: Object.keys(serviceTiers).length ? serviceTiers : undefined,
+    modes:
+      fast && (free || Object.hasOwn(serviceTiers, fast.service_tier ?? "fast"))
+        ? ["fast"]
+        : undefined,
+    promptCache: readPromptCache(entry),
+    headers,
   };
 }
 
@@ -208,14 +188,13 @@ function readThinkingLevels(entry: ModelsDevModel): ThinkingLevelMap | undefined
 }
 
 function field(value: unknown, key: string): unknown {
-  return typeof value === "object" && value !== null && key in value
+  return typeof value === "object" && value !== null
     ? Object.getOwnPropertyDescriptor(value, key)?.value
     : undefined;
 }
 
-function readServiceTiers(entry: ModelsDevModel, now: Date): Record<string, number> {
+function readServiceTiers(entry: ModelsDevModel, today: string): Record<string, number> {
   const tiers: Record<string, number> = {};
-  const today = now.toISOString().slice(0, 10);
 
   for (const { when, factor } of entry.cost?.multipliers ?? []) {
     const { service_tier: tier, date, ...rest } = when;
@@ -238,16 +217,16 @@ function readServiceTiers(entry: ModelsDevModel, now: Date): Record<string, numb
 }
 
 function readPromptCache(entry: ModelsDevModel): Model["promptCache"] {
-  const ttl = (cacheTtl(entry, "explicit") ?? cacheTtl(entry, "implicit") ?? []).map((text) => {
-    const match = /^(\d+)([mh])$/u.exec(text);
-
-    return match === null ? 0 : Number(match[1]) * (match[2] === "h" ? 3600 : 60);
-  });
-  const short = ttl[0];
-  const long = ttl.at(-1);
-
-  if (short === undefined || long === undefined) return undefined;
-
+  const cache = entry.capabilities.cache;
+  const mode = cache && (cache.explicit || cache.implicit);
+  if (!mode || mode === true || !mode.ttl?.length) return undefined;
+  const seconds = (duration: string) => {
+    const match = /^(\d+)([mh])$/u.exec(duration);
+    return match ? Number(match[1]) * (match[2] === "h" ? 3600 : 60) : 0;
+  };
+  const [first] = mode.ttl;
+  const short = seconds(first);
+  const long = seconds(mode.ttl.at(-1) ?? first);
   return long === short ? { short } : { short, long };
 }
 

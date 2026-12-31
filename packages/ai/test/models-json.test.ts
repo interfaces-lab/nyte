@@ -49,6 +49,43 @@ const AGENTS = new Map([
 
 const apply = (config: unknown) => applyModelsJson(CATALOG, config, AGENTS);
 
+test("new models inherit provider settings before applying model overrides", () => {
+  const { providers, problems } = apply({
+    providers: {
+      open: {
+        api: "openai-responses",
+        baseUrl: "https://open.test",
+        headers: { base: "inherited", value: "provider" },
+        compat: { provider: true },
+        models: [
+          {
+            id: "chat",
+            headers: { value: "model" },
+            compat: { model: true },
+            modes: ["daybreak", "invalid", "fast"],
+          },
+        ],
+        modelOverrides: { chat: { headers: { value: "override" }, maxTokens: 12 } },
+      },
+      anthropic: null,
+    },
+  });
+  expect(providers.map((p) => p.id)).toEqual(["opencode", "open"]);
+  expect(providers.at(-1)?.models[0]).toMatchObject({
+    id: "chat",
+    maxTokens: 12,
+    modes: ["fast", "daybreak"],
+    headers: { base: "inherited", value: "override" },
+    compat: { provider: true, model: true },
+  });
+  expect(problems).toEqual([
+    {
+      provider: "anthropic",
+      message: 'models.json: the provider "anthropic" isn\'t an object, so it was refused.',
+    },
+  ]);
+});
+
 test("without a file the catalog stands, and a matching ID replaces it across every model", () => {
   expect(applyModelsJson(CATALOG, undefined, AGENTS)).toEqual({ providers: CATALOG, problems: [] });
   const { providers, problems } = apply({
@@ -175,7 +212,9 @@ test("a model is listed only when the engine has a wire format and an address fo
 test("a file without providers loads none, and no problem ever holds a key", () => {
   expect(apply({ provider: {} })).toEqual({
     providers: CATALOG,
-    problems: [{ message: expect.stringContaining('has no "providers" object') }],
+    problems: [
+      { message: 'models.json has no "providers" object, so no custom provider was loaded.' },
+    ],
   });
   const refused = apply({
     providers: {
