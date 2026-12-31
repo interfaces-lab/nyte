@@ -99,7 +99,10 @@ export function keepUnsavedText({
       connection.state.subscribe(look);
       look();
     },
-    keepWhile: (mayLose: MayLose, act = (): Promise<boolean> => Promise.resolve(true)) =>
-      keepWhile({ windows: () => askWindows(windows()), files, mayLose }, act),
+    keepWhile: (
+      mayLose: MayLose,
+      act = (): Promise<boolean> => Promise.resolve(true),
+      affected = windows,
+    ) => keepWhile({ windows: () => askWindows(affected()), files, mayLose }, act),
   };
 }

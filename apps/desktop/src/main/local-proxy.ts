@@ -8,7 +8,8 @@ import { pipeline } from "node:stream";
 import type { Duplex } from "node:stream";
 import { connect as connectTls } from "node:tls";
 import { startingPage } from "../shared/splash.ts";
-import { sendUi } from "./ui-files.ts";
+import { frontendUnavailable, sendUi } from "./ui-files.ts";
+import type { UiFolder } from "./ui-files.ts";
 import { writeAtomically } from "./write-atomically.ts";
 
 export const CREDENTIAL_HEADER = "x-nyte-shell-token";
@@ -26,8 +27,17 @@ export type ServerPlace = { readonly socketPath: string } | { readonly address: 
 
 export type LocalProxyOptions = ServerPlace & LocalProxySettings;
 
+export type Renderer =
+  | UiFolder
+  | { readonly kind: "server"; readonly port: number; readonly host?: "127.0.0.1" | "::1" };
+
+export interface Renderers {
+  readonly bundled: Renderer;
+  readonly custom?: Renderer;
+}
+
 export interface LocalProxySettings {
-  readonly renderer: { readonly folder: string } | { readonly port: number };
+  readonly renderers: Renderers;
   /**
    * Where the proxy keeps its port. The page's origin is the proxy's, and Chromium keys
    * localStorage by origin, so the drafts and settings a window keeps there come back only
@@ -42,6 +52,7 @@ export interface LocalProxySettings {
 export interface LocalProxyHandle {
   readonly origin: string;
   readonly token: string;
+  readonly customToken: string;
   close(): Promise<void>;
 }
 
@@ -51,9 +62,10 @@ function sameToken(candidate: string, expected: Buffer): boolean {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
+/** Sends a session's credential only to the proxy for the requesting origin. */
 export function installProxyCredential(
   webRequest: Pick<Electron.WebRequest, "onBeforeSendHeaders">,
-  proxies: () => readonly Pick<LocalProxyHandle, "origin" | "token">[],
+  tokenFor: (origin: string) => string | undefined,
 ): void {
   webRequest.onBeforeSendHeaders(({ url, initiatorOrigin, requestHeaders }, callback) => {
     const target = URL.parse(url);
@@ -61,17 +73,15 @@ export function installProxyCredential(
       target?.protocol === "http:" || target?.protocol === "ws:"
         ? target.origin.replace(/^ws:/u, "http:")
         : undefined;
-    const proxy = proxies().find((candidate) => candidate.origin === origin);
 
     for (const name of Object.keys(requestHeaders)) {
       if (name.toLowerCase() === CREDENTIAL_HEADER) delete requestHeaders[name];
     }
 
-    if (
-      proxy !== undefined &&
-      (initiatorOrigin === undefined || initiatorOrigin === proxy.origin)
-    ) {
-      requestHeaders[CREDENTIAL_HEADER] = proxy.token;
+    if (origin !== undefined && (initiatorOrigin === undefined || initiatorOrigin === origin)) {
+      const token = tokenFor(origin);
+
+      if (token !== undefined) requestHeaders[CREDENTIAL_HEADER] = token;
     }
 
     callback({ requestHeaders });
@@ -185,26 +195,34 @@ function rejectSocket(socket: Duplex): void {
   socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
 }
 
+/** Serves both frontend sessions on one host origin, with the same server behind /api. */
 export async function startLocalProxy(options: LocalProxyOptions): Promise<LocalProxyHandle> {
   const token = randomBytes(32).toString("hex");
   const tokenBuf = Buffer.from(token, "utf8");
+  const customToken = randomBytes(32).toString("hex");
+  const customBuf = Buffer.from(customToken, "utf8");
 
   let expectedHost = "";
   let expectedOrigin = "";
 
-  const authorized = (req: IncomingMessage): boolean => {
-    if (req.headers.host !== expectedHost) return false;
+  const authorized = (req: IncomingMessage): Renderer | undefined => {
+    if (req.headers.host !== expectedHost) return undefined;
     const origin = req.headers.origin;
 
-    if (origin !== undefined && origin !== expectedOrigin) return false;
+    if (origin !== undefined && origin !== expectedOrigin) return undefined;
 
     const credential = req.headers[CREDENTIAL_HEADER];
 
-    return typeof credential === "string" && sameToken(credential, tokenBuf);
+    if (typeof credential !== "string") return undefined;
+    if (sameToken(credential, tokenBuf)) return options.renderers.bundled;
+
+    return sameToken(credential, customBuf) ? options.renderers.custom : undefined;
   };
 
   const server = createServer((req, res) => {
-    if (!authorized(req)) {
+    const renderer = authorized(req);
+
+    if (renderer === undefined) {
       res.statusCode = 403;
       res.end("Forbidden");
 
@@ -212,16 +230,15 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
     }
 
     const { pathname } = new URL(req.url ?? "/", expectedOrigin);
-    const { renderer } = options;
+    const api = apiPath(pathname);
 
-    if (!apiPath(pathname) && "folder" in renderer) {
-      void sendUi(renderer.folder, pathname, res);
+    if (!api && renderer.kind !== "server") {
+      void sendUi(renderer, pathname, res);
 
       return;
     }
 
     const page = req.headers["sec-fetch-dest"] === "document";
-    const toServer = apiPath(pathname) || "folder" in renderer;
     const sent = {
       method: req.method,
       path: req.url ?? "/",
@@ -233,8 +250,11 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       pipeline(upRes, res, () => undefined);
     };
     const upstream = ((): ClientRequest => {
-      if (!toServer) {
-        return httpRequest({ ...sent, host: "127.0.0.1", port: renderer.port }, answer);
+      if (!api && renderer.kind === "server") {
+        return httpRequest(
+          { ...sent, host: renderer.host ?? "127.0.0.1", port: renderer.port },
+          answer,
+        );
       }
       if ("socketPath" in options) {
         return httpRequest({ ...sent, socketPath: options.socketPath }, answer);
@@ -267,6 +287,10 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
       clearTimeout(pageWait);
       if (res.destroyed || res.headersSent) return;
       if (page) {
+        if (!api && renderer === options.renderers.custom) {
+          frontendUnavailable(res, "server");
+          return;
+        }
         res.writeHead(503, {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
@@ -282,16 +306,17 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
   });
 
   server.on("upgrade", (req, socket, head) => {
-    if (req.headers.origin !== expectedOrigin || !authorized(req)) {
+    const renderer = authorized(req);
+
+    if (req.headers.origin === undefined || renderer === undefined) {
       rejectSocket(socket);
 
       return;
     }
 
-    const { renderer } = options;
     const api = apiPath(new URL(req.url ?? "/", expectedOrigin).pathname);
 
-    if (!api && "folder" in renderer) {
+    if (!api && renderer.kind !== "server") {
       rejectSocket(socket);
 
       return;
@@ -305,10 +330,10 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
         socket: upstream,
         ready,
         host,
-      } = api || "folder" in renderer
+      } = api || renderer.kind !== "server"
         ? dialServer(options)
         : {
-            socket: connectNet(renderer.port, "127.0.0.1"),
+            socket: connectNet(renderer.port, renderer.host ?? "127.0.0.1"),
             ready: "connect" as const,
             host: undefined,
           };
@@ -366,6 +391,7 @@ export async function startLocalProxy(options: LocalProxyOptions): Promise<Local
   return {
     origin: expectedOrigin,
     token,
+    customToken,
     close: () =>
       new Promise<void>((resolveClose) => {
         server.close(() => resolveClose());

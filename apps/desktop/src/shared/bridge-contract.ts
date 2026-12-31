@@ -68,6 +68,11 @@ export interface ShellUpdateStatus {
 
 export type ShellApp = "nyte" | "code";
 
+export type ShellFrontend =
+  | { readonly kind: "default" }
+  | { readonly kind: "build"; readonly folder: string }
+  | { readonly kind: "server"; readonly url: string };
+
 export type ShellDockIcon = "system" | "day" | "night";
 
 export interface ShellGeneralSettings {
@@ -189,6 +194,9 @@ export interface ShellBridge {
   getGeneralSettings(): Promise<ShellGeneralSettings>;
   setGeneralSettings(change: Partial<ShellGeneralSettings>): Promise<ShellGeneralSettings>;
   onGeneralSettingsChange(listener: (settings: ShellGeneralSettings) => void): () => void;
+  getFrontend(): Promise<ShellFrontend | null>;
+  setFrontend(frontend: ShellFrontend): Promise<void>;
+  onFrontendChange(listener: (frontend: ShellFrontend) => void): () => void;
   getDefaultApp(): Promise<ShellDefaultApp>;
   makeDefaultApp(): Promise<ShellDefaultApp>;
   getUpdates(): Promise<ShellUpdates>;
@@ -240,6 +248,9 @@ export const SHELL_CHANNELS = {
   getGeneralSettings: "nyte-shell:get-general-settings",
   setGeneralSettings: "nyte-shell:set-general-settings",
   onGeneralSettingsChange: "nyte-shell:general-settings-changed",
+  getFrontend: "nyte-shell:get-frontend",
+  setFrontend: "nyte-shell:set-frontend",
+  onFrontendChange: "nyte-shell:frontend-changed",
   getDefaultApp: "nyte-shell:get-default-app",
   makeDefaultApp: "nyte-shell:make-default-app",
   getUpdates: "nyte-shell:get-updates",

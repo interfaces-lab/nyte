@@ -17,12 +17,19 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
   const restart = vi.fn(() => Promise.resolve());
   const stopServer = vi.fn(() => Promise.resolve());
   const openNyte = vi.fn();
+  const frontend = {
+    current: { kind: "default" as const },
+    choose: vi.fn(async () => undefined),
+    restore: vi.fn(async () => undefined),
+  };
+  const window = new BrowserWindow({ show: false });
   const general = generalSettingsStore(
     "/nowhere/general.json",
     () => "{}",
     () => Promise.resolve(),
   );
   const stop = registerSettingsVerbs({
+    frontend: (sender) => (sender === window ? frontend : undefined),
     general,
     defaultApp: { read: () => Promise.resolve({ kind: "nyte" }), claim },
     updates: () =>
@@ -41,12 +48,11 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
     },
     openNyte,
   });
-  const window = new BrowserWindow({ show: false });
-
   trustAppWindow(window);
 
   expect(
     await askAsStrangers(window, {
+      [SHELL_CHANNELS.setFrontend]: [{ kind: "default" }],
       [SHELL_CHANNELS.setGeneralSettings]: [{ openIn: "code" }],
       [SHELL_CHANNELS.setUpdateChannel]: ["nightly"],
       [SHELL_CHANNELS.restartServer]: [],
@@ -60,6 +66,24 @@ test("the General, Updates and Server pages' verbs answer only a Nyte window's m
   expect(openNyte).not.toHaveBeenCalled();
   expect(setChannel).not.toHaveBeenCalled();
   expect(general.get().openIn).not.toBe("code");
+  const other = new BrowserWindow();
+  const server = { kind: "server", url: "http://localhost:5173" };
+
+  trustAppWindow(other);
+  expect(ipcMain.invoke(SHELL_CHANNELS.getFrontend, other.webContents)).toBeNull();
+  expect(() => ipcMain.invoke(SHELL_CHANNELS.setFrontend, other.webContents, server)).toThrow(
+    "Only Settings",
+  );
+  expect(() =>
+    ipcMain.invoke(SHELL_CHANNELS.setFrontend, window.webContents, { kind: "server" }),
+  ).toThrow("Invalid frontend");
+  expect(frontend.choose).not.toHaveBeenCalled();
+  expect(frontend.restore).not.toHaveBeenCalled();
+  expect(ipcMain.invoke(SHELL_CHANNELS.getFrontend, window.webContents)).toEqual(frontend.current);
+  await ipcMain.invoke(SHELL_CHANNELS.setFrontend, window.webContents, server);
+  expect(frontend.choose).toHaveBeenCalledWith(server);
+  await ipcMain.invoke(SHELL_CHANNELS.setFrontend, window.webContents, { kind: "default" });
+  expect(frontend.restore).toHaveBeenCalledOnce();
 
   await expect(
     Promise.resolve(ipcMain.invoke(SHELL_CHANNELS.setUpdateChannel, window.webContents, "nightly")),

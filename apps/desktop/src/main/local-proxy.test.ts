@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, request } from "node:http";
 import type { IncomingHttpHeaders, Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -7,7 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket, WebSocketServer } from "ws";
 import { SPLASH_MARKUP } from "../shared/splash.ts";
 import { installProxyCredential, startLocalProxy as start } from "./local-proxy.ts";
-import type { LocalProxySettings, ServerPlace } from "./local-proxy.ts";
+import type { LocalProxySettings, Renderer, ServerPlace } from "./local-proxy.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 
@@ -19,10 +27,10 @@ afterEach(async () => {
   }
 });
 
-const NO_UI = { folder: "/nowhere" };
+const NO_UI = { bundled: { kind: "bundle", folder: "/nowhere" } } as const;
 
 const startLocalProxy = (options: ServerPlace & Partial<LocalProxySettings>) =>
-  start({ renderer: NO_UI, ...options });
+  start({ renderers: NO_UI, ...options });
 
 function readPort(server: Server): number {
   const address = server.address();
@@ -47,7 +55,11 @@ async function stallingRenderer() {
       }),
   );
 
-  return { asked: asked.promise, letGo: letGo.promise, renderer: { port: readPort(stalled) } };
+  return {
+    asked: asked.promise,
+    letGo: letGo.promise,
+    renderers: { bundled: { kind: "server" as const, port: readPort(stalled) } },
+  };
 }
 
 interface MockUpstream {
@@ -142,7 +154,7 @@ describe("installProxyCredential", () => {
           if (typeof listener === "function") onSend = listener;
         },
       },
-      () => [{ origin, token }],
+      (target) => (target === origin ? token : undefined),
     );
 
     expect(onSend).toBeDefined();
@@ -180,6 +192,56 @@ describe("installProxyCredential", () => {
 });
 
 describe("startLocalProxy", () => {
+  it("serves the chosen build only to its session and keeps the API on the same host", async () => {
+    const upstream = await startMockUpstream();
+    const bundled = { kind: "bundle", folder: upstream.dir } as const;
+    const folder = join(realpathSync(upstream.dir), "build");
+
+    mkdirSync(join(folder, "assets"), { recursive: true });
+    writeFileSync(join(upstream.dir, "index.html"), "Nyte");
+    writeFileSync(join(folder, "index.html"), "Custom");
+    writeFileSync(join(folder, "assets", "main file.js"), "export {}");
+    symlinkSync(join(upstream.dir, "index.html"), join(folder, "outside.html"));
+    const renderers: { bundled: Renderer; custom?: Renderer } = { bundled };
+    const proxy = await startLocalProxy({ socketPath: upstream.socketPath, renderers });
+
+    cleanups.push(() => proxy.close());
+    const read = (path: string, token = proxy.customToken) =>
+      fetch(proxy.origin + path, { headers: { "x-nyte-shell-token": token } });
+
+    expect((await read("/")).status).toBe(403);
+    renderers.custom = { kind: "build", folder };
+    expect(await (await read("/", proxy.token)).text()).toBe("Nyte");
+    expect(await (await read("/")).text()).toBe("Custom");
+    expect(await (await read("/chats/one")).text()).toBe("Custom");
+    const asset = await read("/assets/main%20file.js");
+
+    expect(asset.headers.get("cache-control")).toBe("no-store");
+    expect(asset.headers.get("content-type")).toContain("javascript");
+    expect(await asset.text()).toBe("export {}");
+    for (const path of ["/outside.html", "/..%2findex.html", "/bad%zz", "/assets/missing.js"]) {
+      expect((await read(path)).status, path).toBe(404);
+    }
+    expect(await (await read("/api/help")).text()).toBe("ok:/api/help");
+    expect(upstream.lastCredential()).toBeUndefined();
+    expect(
+      await wsUpgradeStatus(`${proxy.origin.replace("http", "ws")}/api/control`, {
+        origin: proxy.origin,
+        "x-nyte-shell-token": proxy.customToken,
+      }),
+    ).toBe(101);
+    rmSync(join(folder, "index.html"));
+    const missing = await read("/");
+
+    expect(missing.status).toBe(503);
+    expect(await missing.text()).toContain("Restore Default Frontend");
+    writeFileSync(join(folder, "index.html"), "Rebuilt");
+    expect(await (await read("/")).text()).toBe("Rebuilt");
+    renderers.custom = undefined;
+    expect((await read("/api/help")).status).toBe(403);
+    expect(await (await read("/", proxy.token)).text()).toBe("Nyte");
+  });
+
   it("gates HTTP with the shell credential and never forwards it upstream", async () => {
     const upstream = await startMockUpstream();
     const proxy = await startLocalProxy({ socketPath: upstream.socketPath });
@@ -226,7 +288,10 @@ describe("startLocalProxy", () => {
     const port = readPort(gone);
 
     await new Promise<void>((resolve) => gone.close(() => resolve()));
-    const away = await startLocalProxy({ socketPath: "/nowhere.sock", renderer: { port } });
+    const away = await startLocalProxy({
+      socketPath: "/nowhere.sock",
+      renderers: { bundled: { kind: "server", port } },
+    });
 
     cleanups.push(() => away.close());
 
@@ -251,7 +316,7 @@ describe("startLocalProxy", () => {
     const stalled = await stallingRenderer();
     const proxy = await startLocalProxy({
       socketPath: "/nowhere.sock",
-      renderer: stalled.renderer,
+      renderers: stalled.renderers,
       pageWaitMs: 50,
     });
 
@@ -267,11 +332,43 @@ describe("startLocalProxy", () => {
     await stalled.letGo;
   });
 
+  it("offers native recovery when a custom server stalls and keeps the bundled UI available", async () => {
+    const upstream = await startMockUpstream();
+    const stalled = await stallingRenderer();
+    const bundled = { kind: "bundle", folder: upstream.dir } as const;
+
+    writeFileSync(join(upstream.dir, "settings.html"), "Settings");
+    const proxy = await startLocalProxy({
+      socketPath: upstream.socketPath,
+      renderers: { bundled, custom: stalled.renderers.bundled },
+      pageWaitMs: 50,
+    });
+
+    cleanups.push(() => proxy.close());
+    const headers = { "x-nyte-shell-token": proxy.customToken };
+    const page = await fetch(`${proxy.origin}/`, {
+      headers: { ...headers, "sec-fetch-dest": "document" },
+      signal: AbortSignal.timeout(2000),
+    });
+
+    expect(page.status).toBe(503);
+    expect(await page.text()).toContain("Restore Default Frontend");
+    await stalled.letGo;
+    const settings = await fetch(`${proxy.origin}/settings.html`, {
+      headers: { "x-nyte-shell-token": proxy.token },
+    });
+
+    expect(await settings.text()).toBe("Settings");
+    expect(await (await fetch(`${proxy.origin}/api/help`, { headers })).text()).toBe(
+      "ok:/api/help",
+    );
+  });
+
   it("lets go of a request when the page stops asking", async () => {
     const stalled = await stallingRenderer();
     const proxy = await startLocalProxy({
       socketPath: "/nowhere.sock",
-      renderer: stalled.renderer,
+      renderers: stalled.renderers,
     });
 
     cleanups.push(() => proxy.close());
@@ -328,7 +425,7 @@ describe("startLocalProxy", () => {
 
     const proxy = await startLocalProxy({
       socketPath: upstream.socketPath,
-      renderer: { folder },
+      renderers: { bundled: { kind: "bundle", folder } },
     });
 
     cleanups.push(() => proxy.close());
@@ -501,7 +598,7 @@ describe("startLocalProxy", () => {
 
     const proxy = await startLocalProxy({
       socketPath: upstream.socketPath,
-      renderer: { port: readPort(renderer) },
+      renderers: { bundled: { kind: "server", port: readPort(renderer) } },
     });
 
     cleanups.push(() => proxy.close());

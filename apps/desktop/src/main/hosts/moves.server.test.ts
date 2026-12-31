@@ -37,7 +37,10 @@ const read = (cwd: string, name: string): string => readFileSync(join(cwd, name)
 
 async function startRoute(): Promise<ServerRoute> {
   const server = await startServer();
-  const proxy = await startLocalProxy({ socketPath: server.socket, renderer: { folder } });
+  const proxy = await startLocalProxy({
+    socketPath: server.socket,
+    renderers: { bundled: { kind: "bundle", folder } },
+  });
   const connection = open(localSocket(server.socket));
 
   cleanups.push(async () => {

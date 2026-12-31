@@ -6,12 +6,19 @@ export interface StandardMenuOptions {
   readonly name: string;
   readonly about: () => void;
   readonly checkForUpdates: () => void;
-  readonly openSettings: () => void;
+  readonly openSettings: (page?: string) => void;
   readonly openLink: (url: string) => void;
   readonly createMenuSymbol?: (name: string) => NativeImage | undefined;
+  readonly frontend?: {
+    readonly choose: () => void;
+    readonly restore: () => void;
+    readonly active: () => boolean;
+  };
 }
 
 export const UPDATE_ITEM = "check-for-updates";
+
+export const RESTORE_FRONTEND = "restore-frontend";
 
 export function aboutItem({ name, about }: StandardMenuOptions): MenuItemConstructorOptions {
   return { label: `About ${name}`, click: about };
@@ -22,7 +29,7 @@ export function updateItem({ checkForUpdates }: StandardMenuOptions): MenuItemCo
 }
 
 export function settingsItem({ openSettings }: StandardMenuOptions): MenuItemConstructorOptions {
-  return { label: "Settings…", accelerator: "CommandOrControl+,", click: openSettings };
+  return { label: "Settings…", accelerator: "CommandOrControl+,", click: () => openSettings() };
 }
 
 /** The menu macOS names after the app, the same over every window. */
@@ -56,12 +63,28 @@ export function macAppMenu(
 /** Holds About and the update item too where there is no app menu. */
 export function helpMenu(options: StandardMenuOptions): MenuItemConstructorOptions {
   const macOS = (options.platform ?? process.platform) === "darwin";
+  const frontend = options.frontend;
+  const choices: MenuItemConstructorOptions[] =
+    frontend === undefined
+      ? []
+      : [
+          { type: "separator" },
+          {
+            label: "Frontend",
+            submenu: [
+              { label: "Choose Build Folder…", click: frontend.choose },
+              { label: "Development Server…", click: () => options.openSettings("frontend") },
+              { id: RESTORE_FRONTEND, label: "Restore Default Frontend", click: frontend.restore },
+            ],
+          },
+        ];
 
   return {
     role: "help",
     submenu: [
       { label: `${options.name} Help`, click: () => options.openLink(DOCS_URL) },
       { label: "Give Feedback", click: () => options.openLink(FEEDBACK_URL) },
+      ...choices,
       ...(macOS ? [] : [{ type: "separator" } as const, updateItem(options), aboutItem(options)]),
     ],
   };

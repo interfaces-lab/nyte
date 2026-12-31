@@ -3,6 +3,7 @@ import type { IpcRendererEvent } from "electron";
 import { KEPT_TEXT_CHANNEL, SHELL_CHANNELS } from "../shared/bridge-contract.ts";
 import type {
   ShellBridge,
+  ShellFrontend,
   ShellGeneralSettings,
   ShellKeptText,
   ShellMenuCommand,
@@ -118,6 +119,15 @@ const shell: ShellBridge = {
     return () => ipcRenderer.off(SHELL_CHANNELS.onGeneralSettingsChange, forward);
   },
   getDefaultApp: () => ipcRenderer.invoke(SHELL_CHANNELS.getDefaultApp),
+  getFrontend: () => ipcRenderer.invoke(SHELL_CHANNELS.getFrontend),
+  setFrontend: (frontend) => ipcRenderer.invoke(SHELL_CHANNELS.setFrontend, frontend),
+  onFrontendChange: (listener) => {
+    const forward = (_event: IpcRendererEvent, frontend: ShellFrontend): void => listener(frontend);
+
+    ipcRenderer.on(SHELL_CHANNELS.onFrontendChange, forward);
+
+    return () => ipcRenderer.off(SHELL_CHANNELS.onFrontendChange, forward);
+  },
   makeDefaultApp: () => ipcRenderer.invoke(SHELL_CHANNELS.makeDefaultApp),
   getUpdates: () => ipcRenderer.invoke(SHELL_CHANNELS.getUpdates),
   findUpdate: () => ipcRenderer.invoke(SHELL_CHANNELS.findUpdate),

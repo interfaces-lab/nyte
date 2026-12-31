@@ -9,7 +9,7 @@ import type { CodeMenuOptions } from "./code-menu.ts";
 import type { CodeWindows } from "./code-windows.ts";
 import type { FrontOrder } from "./front-order.ts";
 import { settingsMenuTemplate } from "./settings-menu.ts";
-import { UPDATE_ITEM } from "./standard-menus.ts";
+import { RESTORE_FRONTEND, UPDATE_ITEM } from "./standard-menus.ts";
 import type { StandardMenuOptions } from "./standard-menus.ts";
 import { ignoreUntrusted } from "./trusted-sender.ts";
 import type { WarmSettings } from "./warm-settings.ts";
@@ -66,6 +66,10 @@ export function startWindowMenus(options: WindowMenusOptions): WindowMenus {
           : menus.app;
 
     for (const { item, built } of commands) {
+      if (item.id === RESTORE_FRONTEND) {
+        item.enabled = options.frontend?.active() === true;
+        continue;
+      }
       item.label = state?.names[item.id] ?? built;
       item.enabled = state?.off.includes(item.id) !== true;
     }

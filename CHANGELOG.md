@@ -73,6 +73,7 @@
 - Settings › Models calls the ChatGPT account ChatGPT. It was called Codex, like the Codex app in the same list.
 - Renaming or moving a file in the explorer, in the Editor tab and in Nyte Code, asks first when other files refer to it: **Update Imports** changes them, **Rename Only** or **Move Only** leaves them as they are, and Cancel leaves everything where it was. A move that changes no other file is made without asking. **Don't ask again** keeps the answer in **Update Imports on File Move** in Settings › Nyte Server, which is Ask, Always or Never. When a language server can't be asked, such as one that failed to start, the question names what wasn't checked; with Never the file moves without asking. Agents' moves always update imports.
 - Dragging several files that one file imports, or that import each other, moves them all after one **Update Imports**. The second file stayed where it was, with an error.
+- **Settings › Frontend** opens chat windows from a build folder or a local development server. **Help › Frontend › Restore Default Frontend** works even when the custom page cannot load.
 
 ### iPhone
 

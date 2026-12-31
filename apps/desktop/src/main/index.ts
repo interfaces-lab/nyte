@@ -34,6 +34,7 @@ import { keepUnsavedText } from "./kept-text.ts";
 import { generalSettingsStore, startWindow } from "./general-settings.ts";
 import { boundsKeeper } from "./kept-bounds.ts";
 import { frontOrder } from "./front-order.ts";
+import { desktopFrontend, frontendMenu } from "./frontend.ts";
 import { followDockIcon } from "./dock-icon.ts";
 import { followHostTray } from "./host-tray.ts";
 import type { HostTray } from "./host-tray.ts";
@@ -41,7 +42,7 @@ import type { HostProbe } from "./host-status.ts";
 import { retireOldInstalls } from "./legacy-host.ts";
 import { hostWindows } from "./hosts/host-windows.ts";
 import { startLocalProxy } from "./local-proxy.ts";
-import type { LocalProxyHandle, LocalProxyOptions } from "./local-proxy.ts";
+import type { LocalProxyHandle } from "./local-proxy.ts";
 import { adoptStagedCli, bundledVersion, stageCli, stagedNyte } from "./native/cli.ts";
 import { createOpenWith } from "./open-with.ts";
 import { registerOsVerbs, safeExternalUrl } from "./os-verbs.ts";
@@ -165,22 +166,24 @@ const firstCopy = app.requestSingleInstanceLock();
 if (firstCopy) app.on("second-instance", () => void app.whenReady().then(comeForward));
 else app.exit(0);
 
-function rendererSource(): LocalProxyOptions["renderer"] {
-  const port = Number(process.env["NYTE_RENDERER_PORT"]);
-
-  return port > 0
-    ? { port }
-    : {
-        folder: app.isPackaged
-          ? join(process.resourcesPath, "ui")
-          : join(import.meta.dirname, "../renderer"),
-      };
-}
+const frontend = desktopFrontend({
+  path: join(app.getPath("userData"), "frontend.json"),
+  tokenFor: (origin) => servers.proxy(origin)?.customToken,
+  windows: appWindows,
+  origin: (window) => servers.findOrigin(window),
+  open: (origin, bounds) => createWindow(undefined, origin, undefined, bounds),
+  keep: (act) =>
+    unsaved.keepWhile((question) => mayLoseText("Switch Frontends", question), act, appWindows),
+  changed: (source) => {
+    menus?.refresh();
+    findSettingsWindow()?.webContents.send(SHELL_CHANNELS.onFrontendChange, source);
+  },
+});
 
 const earlyProxy: Promise<LocalProxyHandle | undefined> = firstCopy
   ? startLocalProxy({
       socketPath,
-      renderer: rendererSource(),
+      renderers: frontend,
       portFile: join(app.getPath("userData"), "window-port"),
     })
   : Promise.resolve(undefined);
@@ -209,12 +212,10 @@ function openExternalLink(url: string): void {
   void Promise.try(() => shell.openExternal(safeExternalUrl(url))).catch(() => undefined);
 }
 
-function rendererUrl(): string | undefined {
-  return localProxy?.origin;
-}
-
 const servers = hostWindows({
-  here: rendererUrl,
+  here: () => localProxy?.origin,
+  openExternalLink,
+  customSession: () => frontend.session,
   appWindows,
   front: (windows) => windowsInFront.front(windows),
   reveal: revealWindow,
@@ -250,6 +251,7 @@ function createWindow(
       ? { minimizable: false, maximizable: false, fullscreenable: false }
       : {}),
     webPreferences: {
+      session: code === undefined ? frontend.session : undefined,
       preload: preloadPath,
       sandbox: true,
       contextIsolation: true,
@@ -340,18 +342,6 @@ function createWindow(
   window.on("leave-full-screen", fullscreenChanged);
   followSystem(window, placeButtons);
 
-  window.webContents.setWindowOpenHandler(({ url: nextUrl }) => {
-    openExternalLink(nextUrl);
-
-    return { action: "deny" };
-  });
-
-  window.webContents.on("will-navigate", (event, nextUrl) => {
-    if (nextUrl === window.webContents.getURL() || servers.mayNavigate(window, nextUrl)) return;
-    event.preventDefault();
-    openExternalLink(nextUrl);
-  });
-
   if (code === undefined) servers.load(window, url);
   else if ("html" in code) servers.loadPage(window, code.html, {});
   else servers.loadPage(window, "code.html", code.query);
@@ -404,8 +394,12 @@ function openStartWindow(): void {
   else createWindow();
 }
 
+function findSettingsWindow(): BrowserWindow | undefined {
+  return BrowserWindow.getAllWindows().find((each) => settingsWindow?.has(each) === true);
+}
+
 function openSettings(page?: string, from?: BrowserWindow): void {
-  const window = BrowserWindow.getAllWindows().find((each) => settingsWindow?.has(each) === true);
+  const window = findSettingsWindow();
 
   if (servers.turnSettings(from, window) && window !== undefined) settingsWindow?.lost(window);
   settingsWindow?.open(page);
@@ -792,8 +786,9 @@ if (stagedCli !== undefined) {
   );
 }
 
-void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
+void Promise.all([app.whenReady(), earlyProxy]).then(async ([, startedProxy]) => {
   localProxy = startedProxy;
+  if (startedProxy !== undefined) await frontend.start();
   nativeTheme.themeSource = theme.kept;
 
   followDockIcon(general);
@@ -825,6 +820,8 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
   });
   unsaved.handOut();
   unregisterSettingsVerbs = registerSettingsVerbs({
+    frontend: (window) =>
+      localProxy !== undefined && settingsWindow?.has(window) ? frontend : undefined,
     general,
     defaultApp: createDefaultApp({ platform: process.platform, bundleId: build?.appId }),
     updates: settingsUpdates,
@@ -877,7 +874,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
     servers.start({
       hostsFile: join(nyteHome, "hosts.json"),
-      renderer: rendererSource(),
+      renderers: frontend,
       here: () => ({ connection: link.connection, proxy: proxyHere }),
     });
   }
@@ -894,9 +891,10 @@ void Promise.all([app.whenReady(), earlyProxy]).then(([, startedProxy]) => {
 
   const { updateItems } = (menus = startWindowMenus({
     name: app.getName(),
+    frontend: localProxy === undefined ? undefined : frontendMenu(frontend),
     about: showAbout,
     checkForUpdates: () => void checkForUpdates(),
-    openSettings: () => openSettings(),
+    openSettings,
     openLink: openExternalLink,
     app: {
       dispatch: (command) => sendToNyte(SHELL_CHANNELS.onMenuCommand, command),
@@ -968,6 +966,7 @@ app.on("will-quit", () => {
   browserPages = undefined;
   browserHost?.stop();
   browserHost = undefined;
+  frontend.stop();
   servers.stop();
   void localProxy?.close();
   localProxy = undefined;
@@ -985,7 +984,10 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   void app.whenReady().then(() => {
-    if (BrowserWindow.getAllWindows().every((window) => settingsWindow?.has(window) === true)) {
+    if (
+      launched &&
+      BrowserWindow.getAllWindows().every((window) => settingsWindow?.has(window) === true)
+    ) {
       openStartWindow();
     }
   });

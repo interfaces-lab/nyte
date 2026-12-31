@@ -8,6 +8,8 @@ import type {
 import type { UpdateChannel } from "../shared/update-state.ts";
 import type { DefaultApp } from "./default-app.ts";
 import { Value } from "typebox/value";
+import { FrontendChange } from "./frontend.ts";
+import type { DesktopFrontend } from "./frontend.ts";
 import { GeneralChange } from "./general-settings.ts";
 import type { GeneralSettingsStore } from "./general-settings.ts";
 import { refuseUntrusted } from "./trusted-sender.ts";
@@ -28,6 +30,9 @@ export interface SettingsServer {
 }
 
 export interface SettingsVerbsOptions {
+  readonly frontend: (
+    window: BrowserWindow,
+  ) => Pick<DesktopFrontend, "current" | "choose" | "restore"> | undefined;
   readonly general: GeneralSettingsStore;
   readonly defaultApp: DefaultApp;
   readonly updates: () => Promise<SettingsUpdates>;
@@ -41,8 +46,23 @@ export function broadcast(channel: string, value: unknown): void {
   }
 }
 
+/** Serves settings requests and restricts frontend changes to the bundled Settings window. */
 export function registerSettingsVerbs(options: SettingsVerbsOptions): () => void {
+  const frontendFor = (sender: Electron.WebContents) => {
+    const window = BrowserWindow.fromWebContents(sender);
+
+    return window === null ? undefined : options.frontend(window);
+  };
   const handlers: Readonly<Record<string, Parameters<typeof ipcMain.handle>[1]>> = {
+    [SHELL_CHANNELS.getFrontend]: ({ sender }) => frontendFor(sender)?.current ?? null,
+    [SHELL_CHANNELS.setFrontend]: ({ sender }, change: unknown) => {
+      const frontend = frontendFor(sender);
+
+      if (frontend === undefined) throw new Error("Only Settings can switch frontends.");
+      if (!Value.Check(FrontendChange, change)) throw new TypeError("Invalid frontend.");
+
+      return change.kind === "default" ? frontend.restore() : frontend.choose(change);
+    },
     [SHELL_CHANNELS.getGeneralSettings]: () => options.general.get(),
     [SHELL_CHANNELS.setGeneralSettings]: (_event, change: unknown) => {
       if (!Value.Check(GeneralChange, change)) {

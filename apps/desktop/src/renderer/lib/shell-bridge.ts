@@ -100,6 +100,9 @@ function createBrowserFallback(): ShellBridge {
     getGeneralSettings: () => Promise.resolve({ openIn: "nyte", startWith: "nyte" }),
     setGeneralSettings: () => Promise.reject(new Error("Only the Nyte app keeps these settings.")),
     onGeneralSettingsChange: () => () => undefined,
+    getFrontend: () => Promise.resolve(null),
+    setFrontend: () => Promise.reject(new Error("Only the Nyte app can switch frontends.")),
+    onFrontendChange: () => () => undefined,
     getDefaultApp: () => Promise.resolve({ kind: "unavailable" }),
     makeDefaultApp: () => Promise.resolve({ kind: "unavailable" }),
     getUpdates: () =>

@@ -46,6 +46,24 @@ Claude Code and Codex use your existing subscriptions and accounts. Nyte's harne
 - **Terminals.** Agent background processes run in visible terminals that you can inspect or stop, with scrollback preserved across restarts.
 - **Canvases.** Interactive charts, tables, and diagrams rendered inline in chat.
 
+## Custom desktop frontend
+
+In **Settings › Frontend**, choose a build folder containing `index.html` or connect a local HTTP development server such as `http://localhost:5173`. Use the root URL. Nyte also accepts `127.0.0.1` and `[::1]`. The server must return HTML at `/` without a redirect.
+
+Only open code you trust. The frontend can read chats, change files and run commands on connected computers. Nyte remembers a build folder and asks again before using a development server on the next launch. Switching reopens the chat windows. Each source has separate browser storage. Settings and Nyte Code keep their bundled pages.
+
+The desktop app serves the frontend and the selected host's API on the same origin. Reserve `/api` and its subpaths for Nyte. For a separate project, link the [workspace SDK](packages/sdk/src/connect/index.ts) with `pnpm add link:/path/to/nyte/packages/sdk` after installing Nyte's dependencies. Connect from the browser entry point.
+
+```ts
+import { open, webSocketDial } from "@nyte-ai/sdk/connect";
+
+const connection = open(webSocketDial(`ws://${location.host}/api/control`));
+window.addEventListener("pagehide", () => connection.close());
+const server = await connection.call("server.version", {});
+```
+
+Rebuilding a folder reloads the chat windows when `index.html` changes. A development server can use its own live reload socket outside `/api`. If the frontend fails to load, choose **Help › Frontend › Restore Default Frontend** from the menu bar.
+
 ## Remote access (iOS)
 
 Enable **Settings › Remote Access › Serve over Tailscale**, choose **Pair Device…**, and scan the QR code in the iOS app (or run `nyte server pair` in a terminal).
