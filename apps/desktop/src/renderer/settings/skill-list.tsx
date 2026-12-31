@@ -20,8 +20,8 @@ import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { canReveal, getShellBridge, revealLabel } from "../lib/shell-bridge.ts";
 import { useMutation } from "../lib/use-mutation.ts";
-import { Empty, Section } from "./parts.tsx";
-import { customizeStyles as styles } from "./customize.stylex.ts";
+import { Empty, Section } from "./list-parts.tsx";
+import { listPageStyles as styles } from "./list-page.stylex.ts";
 import { PLACE_LABELS, shownPath, skillFolder, skillRoot } from "./skill-places.ts";
 import type { SkillAnchors, SkillGroup } from "./skill-places.ts";
 
@@ -31,11 +31,11 @@ function SkillRow({
   trashHandle,
 }: {
   readonly skill: ResourcesSkill;
-  readonly onOpen: (path: string, root: string) => void;
+  readonly onOpen: (path: string) => void;
   readonly trashHandle: ConfirmHandle<ResourcesSkill>;
 }): ReactElement {
   const bridge = getShellBridge();
-  const open = (): void => onOpen(skill.path, skillRoot(skill));
+  const open = (): void => onOpen(skill.path);
 
   return (
     <ContextMenu>
@@ -128,7 +128,8 @@ function TrustNotice({
   );
 }
 
-export function SkillsTab({
+/** The skills grouped by the folder they live in, each row opening its SKILL.md. */
+export function SkillList({
   connection,
   groups,
   anchors,
@@ -141,7 +142,7 @@ export function SkillsTab({
   readonly anchors: SkillAnchors;
   readonly trusted: boolean;
   readonly term: string;
-  readonly onOpen: (path: string, root: string) => void;
+  readonly onOpen: (path: string) => void;
 }): ReactElement {
   const bridge = getShellBridge();
   const [trashHandle] = useState(() => createConfirmHandle<ResourcesSkill>());

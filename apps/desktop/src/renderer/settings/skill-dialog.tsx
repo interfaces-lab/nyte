@@ -11,12 +11,13 @@ import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useMutation } from "../lib/use-mutation.ts";
-import { customizeStyles as styles } from "./customize.stylex.ts";
+import { listPageStyles as styles } from "./list-page.stylex.ts";
 import { newSkillTarget, shownPath, skillFile, skillNameProblem } from "./skill-places.ts";
 import type { SkillAnchors, SkillGroup, SkillTarget } from "./skill-places.ts";
 
 type NewSkillPlace = "folder" | "home";
 
+/** Where a new skill can go: the folder's skills folder, home's, or both. */
 export function newSkillPlaces(
   groups: readonly SkillGroup[],
   anchors: SkillAnchors,
@@ -28,6 +29,7 @@ export function newSkillPlaces(
   });
 }
 
+/** Asks for a new skill's name and place, writes its SKILL.md, and hands the file on to open. */
 export function NewSkillDialog({
   connection,
   groups,
@@ -38,7 +40,7 @@ export function NewSkillDialog({
   readonly connection: Connection;
   readonly groups: readonly SkillGroup[];
   readonly anchors: SkillAnchors;
-  readonly onCreated: (path: string, root: string) => void;
+  readonly onCreated: (path: string) => void;
   readonly onClose: () => void;
 }): ReactElement {
   const places = newSkillPlaces(groups, anchors);
@@ -65,7 +67,7 @@ export function NewSkillDialog({
     },
     onSuccess: (to) => {
       onClose();
-      onCreated(`${to.base}/${to.skills}/${trimmed}/SKILL.md`, `${to.base}/${to.skills}`);
+      onCreated(`${to.base}/${to.skills}/${trimmed}/SKILL.md`);
     },
     onError: (error) =>
       setFailure(

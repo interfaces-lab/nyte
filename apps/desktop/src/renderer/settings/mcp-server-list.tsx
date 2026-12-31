@@ -18,10 +18,11 @@ import {
 import { signInPanel } from "../account/sign-in-panels.tsx";
 import { useMutation } from "../lib/use-mutation.ts";
 import { errorMessage } from "../../shared/error-message.ts";
-import { Empty, Section } from "./parts.tsx";
-import { customizeStyles as styles } from "./customize.stylex.ts";
+import { Empty, Section } from "./list-parts.tsx";
+import { listPageStyles as styles } from "./list-page.stylex.ts";
 import { mcpLaunchLine, mcpServerConfig } from "./mcp-config.ts";
 
+/** True when a server can't give its tools until someone signs in or fixes it. */
 export function mcpNeedsAttention(server: McpServerView): boolean {
   return server.state === "needs_sign_in" || server.state === "failed";
 }
@@ -176,7 +177,8 @@ function McpServerRow({
   );
 }
 
-export function McpServersTab({
+/** The server's MCP servers as rows, or what to say when there are none. */
+export function McpServerList({
   connection,
   servers,
   term,

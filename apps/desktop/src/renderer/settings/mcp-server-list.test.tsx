@@ -3,7 +3,7 @@ import type { ExtensionsMCPView, ModelsStep } from "@nyte-ai/sdk/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { beginMcpLogin, runLogin } from "../account/login-attempts.ts";
-import { McpServersTab, mcpNeedsAttention } from "./mcp.tsx";
+import { McpServerList, mcpNeedsAttention } from "./mcp-server-list.tsx";
 
 const linear: ExtensionsMCPView = {
   name: "linear",
@@ -67,7 +67,7 @@ function mcpLoginConnection(steps: readonly ModelsStep[]): {
 test("a server that needs sign-in offers Sign In; a connected one shows its tools instead", () => {
   const { connection } = mcpLoginConnection([]);
   const page = renderToStaticMarkup(
-    <McpServersTab
+    <McpServerList
       connection={connection}
       servers={[linear, paper]}
       term=""

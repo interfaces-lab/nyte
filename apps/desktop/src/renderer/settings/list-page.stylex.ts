@@ -1,16 +1,7 @@
-import { create, createTheme } from "@stylexjs/stylex";
+import { create } from "@stylexjs/stylex";
 import { role } from "@nyte-ai/ui/styles/vars.stylex";
 import { media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { settings } from "../theme/schema.stylex.ts";
-import { settingsDensity } from "../theme/tokens.stylex.ts";
-
-export const customizeDensity = createTheme(settingsDensity, {
-  "--nyte-settings-row-padding": "10px 16px",
-  "--nyte-settings-section-title-font-size": "var(--nyte-font-size-lg)",
-  "--nyte-settings-section-title-line-height": "var(--nyte-line-height-lg)",
-  "--nyte-settings-description-font-size": "var(--nyte-font-size-sm)",
-  "--nyte-settings-description-line-height": "var(--nyte-line-height-sm)",
-});
 
 const REVEAL = {
   default: 0,
@@ -19,9 +10,8 @@ const REVEAL = {
   "@media (hover: none), (pointer: coarse)": 1,
 } as const;
 
-export const customizeStyles = create({
-  stage: { display: "flex", flex: 1, minWidth: 0, minHeight: 0 },
-  header: { display: "flex", flexDirection: "column", gap: space.s5 },
+/** Styles of the MCP Servers and Skills pages, their rows and their dialogs. */
+export const listPageStyles = create({
   toolbar: {
     display: "flex",
     alignItems: "center",
@@ -29,21 +19,9 @@ export const customizeStyles = create({
     flexWrap: "wrap",
     gap: space.s3,
   },
-  toolbarEnd: { display: "flex", alignItems: "center", gap: space.s2 },
+  toolbarEnd: { display: "flex", alignItems: "center", gap: space.s2, marginInlineStart: "auto" },
   search: { width: "min(100%, 200px)" },
   searchIcon: { display: "inline-flex", alignItems: "center", flexShrink: 0 },
-  count: {
-    marginInlineStart: space.s1_5,
-    color: role.contentTertiary,
-    fontVariantNumeric: "tabular-nums",
-  },
-  attention: {
-    width: 6,
-    height: 6,
-    marginInlineStart: space.s1_5,
-    borderRadius: radius.pill,
-    backgroundColor: role.contentSecondary,
-  },
   section: { display: "flex", flexDirection: "column", gap: settings.cardGap },
   sectionHeader: {
     display: "flex",
@@ -56,7 +34,7 @@ export const customizeStyles = create({
   sectionPath: { minWidth: 0, color: role.contentTertiary },
   spacer: { flex: 1 },
   row: {
-    "--_customize-reveal": REVEAL,
+    "--_list-reveal": REVEAL,
     position: "relative",
     display: "flex",
     flexDirection: "column",
@@ -86,7 +64,7 @@ export const customizeStyles = create({
   detail: { color: role.contentTertiary },
   meta: { flexShrink: 0, color: role.contentSecondary, whiteSpace: "nowrap" },
   metaQuiet: { color: role.contentTertiary },
-  reveal: { display: "inline-flex", opacity: "var(--_customize-reveal)" },
+  reveal: { display: "inline-flex", opacity: "var(--_list-reveal)" },
   controls: { display: "inline-flex", alignItems: "center", flexShrink: 0, gap: space.s3 },
   problem: {
     display: "flex",

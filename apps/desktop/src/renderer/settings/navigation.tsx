@@ -1,7 +1,9 @@
 import { Icon } from "@nyte-ai/ui/icon";
 import { Input, InputGroup } from "@nyte-ai/ui/input";
 import { Row } from "@nyte-ai/ui/row";
-import { space } from "@nyte-ai/ui/styles/schema.stylex";
+import { intent } from "@nyte-ai/ui/surface-theme";
+import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
+import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -49,6 +51,12 @@ const styles = create({
   serverLeading: { width: space.s8 },
   serverLabel: { fontWeight: type.weightMedium },
   highlighted: { "--_row-fill": role.fillTertiary, color: role.contentPrimary },
+  attention: {
+    width: 6,
+    height: 6,
+    borderRadius: radius.pill,
+    backgroundColor: role.contentSecondary,
+  },
   empty: {
     margin: 0,
     paddingInline: sidebar.rowPaddingInline,
@@ -56,15 +64,18 @@ const styles = create({
   },
 });
 
+/** The Settings window's sidebar: its pages by group, a search over them, and attention dots. */
 export function SettingsNavigation({
   section,
   navigation,
   serverStatus,
+  attention,
   onSection,
 }: {
   readonly section: SettingsSection | undefined;
   readonly navigation: readonly NavigationGroup[];
   readonly serverStatus: ServerStatus;
+  readonly attention: readonly SettingsSection[];
   readonly onSection: (section: SettingsSection) => void;
 }): ReactElement {
   const searchRef = useRef<HTMLInputElement>(null);
@@ -124,7 +135,13 @@ export function SettingsNavigation({
 
     if (entry.to === "server" && results === undefined) {
       return (
-        <Row key={entry.to} size="lg" interactive selected={current} xstyle={rail.navRow}>
+        <Row
+          key={entry.to}
+          size="lg"
+          interactive
+          selected={current}
+          xstyle={[text.base, rail.navRow]}
+        >
           <Row.Primary aria-current={current ? "page" : undefined} onClick={() => open(entry.to)}>
             <Row.Leading xstyle={styles.serverLeading}>
               <NyteAppIcon />
@@ -143,13 +160,19 @@ export function SettingsNavigation({
         key={entry.to}
         interactive
         selected={current}
-        xstyle={[rail.navRow, lit && !current && styles.highlighted]}
+        xstyle={[text.base, rail.navRow, lit && !current && styles.highlighted]}
       >
         <Row.Primary aria-current={current ? "page" : undefined} onClick={() => open(entry.to)}>
           <Row.Leading xstyle={rail.navLeading}>
             <Icon name={entry.icon} size="sm" />
           </Row.Leading>
           <Row.Label>{entry.title}</Row.Label>
+          {attention.includes(entry.to) && (
+            <Row.Meta>
+              <span aria-hidden="true" {...props(intent.warning, styles.attention)} />
+              <span {...props(srOnly)}>, needs attention</span>
+            </Row.Meta>
+          )}
         </Row.Primary>
       </Row>
     );
@@ -157,7 +180,7 @@ export function SettingsNavigation({
 
   return (
     <nav aria-label="Settings" {...props(styles.navigation)}>
-      <InputGroup variant="quiet" size="lg" pill xstyle={styles.search}>
+      <InputGroup variant="quiet" size="lg" xstyle={styles.search}>
         <span {...props(styles.searchIcon)}>
           <Icon name="search" size="sm" />
         </span>

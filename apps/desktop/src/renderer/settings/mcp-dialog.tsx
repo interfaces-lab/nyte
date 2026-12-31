@@ -12,7 +12,7 @@ import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { useMutation } from "../lib/use-mutation.ts";
-import { customizeStyles as styles } from "./customize.stylex.ts";
+import { listPageStyles as styles } from "./list-page.stylex.ts";
 import {
   EMPTY_MCP_FORM,
   mcpForm,

@@ -15,8 +15,8 @@ test("Extensions shows only once an extension declares a setting", () => {
     placeSettings([setting("deploy.region", { section: "Deploy", title: "Region" })]),
   );
 
-  expect(titles(navigation).at(-1)).toEqual(["Extensions"]);
-  expect(navigation.at(-1)?.entries[0]?.keywords).toEqual(
+  expect(titles(navigation).at(-1)).toEqual(["MCP Servers", "Skills", "Extensions"]);
+  expect(navigation.at(-1)?.entries.at(-1)?.keywords).toEqual(
     expect.arrayContaining(["deploy", "region"]),
   );
 });
@@ -40,6 +40,8 @@ test("search finds every setting by its old page's name and by the titles the se
   expect(keywords("General")).toEqual(expect.arrayContaining(["developer", "update", "nightly"]));
   expect(keywords("Nyte Server")).toEqual(expect.arrayContaining(["storage", "agents"]));
   expect(keywords("Notifications")).toEqual(expect.arrayContaining(["push"]));
+  expect(keywords("MCP Servers")).toEqual(expect.arrayContaining(["mcp", "tools", "customize"]));
+  expect(keywords("Skills")).toEqual(expect.arrayContaining(["skill", "skill.md", "customize"]));
 });
 
 test("a page an earlier Settings had opens the page its settings moved to", () => {
@@ -66,4 +68,8 @@ test("the window shows the page kept, waits for Extensions while settings load, 
   expect(shownPage(navigation, "page:Gone", true)?.title).toBe("General");
   expect(shownPage(navigation, "profile", false)?.title).toBe("General");
   expect(shownPage(navigation, "", true)?.title).toBe("General");
+  expect(shownPage(navigation, "mcp", true)?.title).toBe("MCP Servers");
+  expect(shownPage(navigation, "skills", false)?.title).toBe("Skills");
+  expect(readOpenSection("mcp")).toBe("mcp");
+  expect(readOpenSection("skills")).toBe("skills");
 });

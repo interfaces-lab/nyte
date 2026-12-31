@@ -7,10 +7,13 @@ import { AppearanceSettings } from "./appearance.tsx";
 import { EditorSettings } from "./editor.tsx";
 import { FrontendSettings } from "./frontend.tsx";
 import { GeneralSettings } from "./general.tsx";
+import { McpServersPage } from "./mcp-servers.tsx";
+import type { McpServers } from "./mcp-servers.tsx";
 import { ModelsSettings } from "./models.tsx";
 import { NotificationsSettings } from "./notifications.tsx";
 import { ServerSettings } from "./server.tsx";
 import type { ServerState } from "./server-state.ts";
+import { SkillsPage } from "./skills.tsx";
 import type { UsageQueryView } from "./usage-data.ts";
 import { UsageRangePicker, UsageSettings } from "./usage-settings.tsx";
 
@@ -22,6 +25,8 @@ export interface PageContext {
   readonly settings: readonly SettingsSetting[];
   /** Read while Settings is loaded, so the Usage page opens with it. */
   readonly usage: UsageQueryView;
+  /** Followed while Settings is open, so the navigation can mark a server that needs attention. */
+  readonly mcp: McpServers;
   readonly modelsView: ModelsView | undefined;
   readonly catalog: ModelCatalog | undefined;
   readonly catalogError: string | undefined;
@@ -261,6 +266,49 @@ export const SETTINGS_PAGES = {
       />
     ),
     Actions: () => <UsageRangePicker />,
+  },
+  mcp: {
+    title: "MCP Servers",
+    icon: "mcp",
+    group: "more",
+    keywords: [
+      "mcp",
+      "model context protocol",
+      "server",
+      "servers",
+      "tools",
+      "add server",
+      "sign in",
+      "reconnect",
+      "command",
+      "url",
+      "environment",
+      "variables",
+      "customize",
+    ],
+    scope: "Tools that agents can call in every chat on this server.",
+    View: ({ connection, mcp }) => <McpServersPage connection={connection} mcp={mcp} />,
+  },
+  skills: {
+    title: "Skills",
+    icon: "skills",
+    group: "more",
+    keywords: [
+      "skill",
+      "skills",
+      "skill.md",
+      "new skill",
+      "instructions",
+      "agents",
+      "folder",
+      "home",
+      "trust",
+      "customize",
+    ],
+    scope: "Instructions an agent loads when a task calls for them.",
+    View: ({ connection, workspaces }) => (
+      <SkillsPage connection={connection} workspaces={workspaces} />
+    ),
   },
   extensions: {
     title: "Extensions",

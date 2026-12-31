@@ -1,7 +1,7 @@
 // oxlint-disable-next-line nyte-code/no-comments -- vitest reads the test environment from this pragma
 // @vitest-environment happy-dom
 import type { Connection, ConnectionState } from "@nyte-ai/sdk/connect";
-import type { SettingsSetting } from "@nyte-ai/sdk/server";
+import type { ExtensionsMCPView, SettingsSetting } from "@nyte-ai/sdk/server";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -83,17 +83,20 @@ function fakeConnection(
     read = state.kind === "open",
     set = () => Promise.resolve({}),
     usage = () => new Promise(() => undefined),
+    servers = [],
   }: {
     readonly state?: Partial<ConnectionState>;
     readonly read?: boolean;
     readonly set?: () => Promise<unknown>;
     readonly usage?: () => Promise<unknown>;
+    readonly servers?: readonly ExtensionsMCPView[];
   } = {},
 ): Fake {
   const sets: unknown[] = [];
   const called: string[] = [];
   const answers: Readonly<Record<string, unknown>> = read
     ? {
+        "mcp.watch": { servers },
         "settings.watch": { settings, sections: [{ title: "Notifications", icon: "bell" }] },
         "models.watch": {
           connected: true,
@@ -184,15 +187,42 @@ test("the sidebar has the Nyte Server entry with its status, then pages in three
     ["General", "Appearance", "Editor", "Frontend"],
     ["Chats", "Models", "Notifications"],
     ["Usage"],
+    ["MCP Servers", "Skills"],
   ]);
   expect(host.querySelector('[aria-label="Search Settings"]')).not.toBeNull();
+});
+
+test("MCP Servers and Skills open as pages, and a server that needs attention marks its row", async () => {
+  settingsPage.set("mcp");
+  const signedOut: ExtensionsMCPView = {
+    name: "linear",
+    url: "https://mcp.linear.app/mcp",
+    state: "needs_sign_in",
+    tools: [],
+  };
+  const host = await render(fakeConnection(WITH_PAGES, { servers: [signedOut] }).connection);
+
+  expect(groups(host).at(-1)).toEqual(["MCP Servers, needs attention", "Skills"]);
+  expect(host.querySelector("h1")?.textContent).toBe("MCP Servers");
+  expect(host.querySelector("main")?.textContent).toContain(
+    "Tools that agents can call in every chat on this server.",
+  );
+  expect(host.querySelector("main")?.textContent).toContain("Sign In… to linear");
+
+  await open(host, "Skills");
+  expect(host.querySelector("h1")?.textContent).toBe("Skills");
+  expect(settingsPage.get()).toBe("skills");
+  expect(host.querySelector("main")?.textContent).toContain(
+    "Instructions an agent loads when a task calls for them.",
+  );
+  expect(host.querySelector('main [aria-label="Folder"]')?.textContent).toBe("No Folder");
 });
 
 test("a server from before pages places its settings by section, and an unknown section makes Extensions", async () => {
   settingsPage.set("page:Notifications");
   const host = await render();
 
-  expect(groups(host).at(-1)).toEqual(["Extensions"]);
+  expect(groups(host).at(-1)).toEqual(["MCP Servers", "Skills", "Extensions"]);
   expect(host.querySelector("h1")?.textContent).toBe("Notifications");
   expect(host.textContent).toContain("Notify When");
   expect(host.textContent).not.toContain("Show notifications");

@@ -73,7 +73,6 @@ export interface ChatSearchProps {
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
   readonly onOpenSettings?: (page?: OpenSection) => void;
-  readonly onOpenCustomize?: () => void;
   readonly onRestartOnboarding?: () => void;
   readonly designs?: SearchDesigns;
 }
@@ -82,7 +81,8 @@ function normalizeQuery(value: string): string {
   return value.trim().normalize("NFC").toLocaleLowerCase();
 }
 
-function matchesSearchWords(fields: readonly string[], query: string): boolean {
+/** True when every word of the query is in one of the fields, ignoring case and Unicode form. */
+export function matchesSearchWords(fields: readonly string[], query: string): boolean {
   const needle = normalizeQuery(query);
   if (needle.length === 0) return true;
   const haystack = normalizeQuery(fields.join(" "));
@@ -105,7 +105,6 @@ export function buildSearchActions({
   onNewChat,
   onOpenFolder,
   onOpenSettings,
-  onOpenCustomize,
   onRestartOnboarding,
   designs,
 }: {
@@ -113,7 +112,6 @@ export function buildSearchActions({
   readonly onNewChat: () => void;
   readonly onOpenFolder: () => void;
   readonly onOpenSettings?: (page?: OpenSection) => void;
-  readonly onOpenCustomize?: () => void;
   readonly onRestartOnboarding?: () => void;
   readonly designs?: readonly string[];
 }): readonly ChatSearchAction[] {
@@ -204,20 +202,21 @@ export function buildSearchActions({
         "server",
       ),
       page("usage-settings", "Usage", "tokens cost spend billing limits", "trending", "usage"),
+      page(
+        "mcp-settings",
+        "MCP Servers",
+        "mcp model context protocol tools add server customize",
+        "mcp",
+        "mcp",
+      ),
+      page(
+        "skills-settings",
+        "Skills",
+        "skill instructions agents new skill customize",
+        "skills",
+        "skills",
+      ),
     );
-  }
-
-  if (onOpenCustomize !== undefined) {
-    actions.push({
-      kind: "run",
-      key: "customize-settings",
-      label: "Customize",
-      keywords: "agents skills rules mcp",
-      icon: "customize",
-      group: "settings",
-      shortcut: [],
-      run: onOpenCustomize,
-    });
   }
 
   if (designs !== undefined) {
@@ -328,7 +327,6 @@ function SearchPalette({
   onNewChat,
   onOpenFolder,
   onOpenSettings,
-  onOpenCustomize,
   onRestartOnboarding,
   designs,
 }: Omit<ChatSearchProps, "open" | "onOpenChange"> & {
@@ -418,7 +416,6 @@ function SearchPalette({
     onNewChat,
     onOpenFolder,
     onOpenSettings,
-    onOpenCustomize,
     onRestartOnboarding,
     designs: designs?.names,
   });

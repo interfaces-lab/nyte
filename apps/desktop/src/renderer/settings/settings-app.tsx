@@ -2,8 +2,9 @@ import type { Connection } from "@nyte-ai/sdk/connect";
 import { useModelsFeed, useSettingsFeed, useWorkspacesFeed } from "@nyte-ai/sdk/react";
 import { toModelCatalog } from "@nyte-ai/sdk/view";
 import { Button } from "@nyte-ai/ui/button";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { gap, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { ToastProvider, ToastStack } from "@nyte-ai/ui/toast";
@@ -22,6 +23,8 @@ import { SidebarHead } from "../chrome/titlebar.tsx";
 import { WindowShell } from "../chrome/window-shell.tsx";
 import { MenuAbout } from "../chrome/menu-about.tsx";
 import { shell } from "../theme/schema.stylex.ts";
+import { mcpNeedsAttention } from "./mcp-server-list.tsx";
+import { useMcpServers } from "./mcp-servers.tsx";
 import { SettingsNavigation } from "./navigation.tsx";
 import { SETTINGS_PAGES } from "./pages.tsx";
 import type { PageContext, SettingsPageInfo } from "./pages.tsx";
@@ -90,7 +93,7 @@ const styles = create({
   actions: {
     display: "flex",
     alignItems: "center",
-    gap: space.s2,
+    gap: gap.controls,
     flexShrink: 0,
     WebkitAppRegion: "no-drag",
   },
@@ -99,8 +102,6 @@ const styles = create({
     margin: 0,
     paddingInline: space.s1,
     color: role.contentSecondary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
     textWrap: "pretty",
   },
 });
@@ -124,7 +125,6 @@ function PageBar({
     <header {...props(styles.titlebar)}>
       <span role="group" aria-label="History" {...props(styles.steps)}>
         <Button
-          pill
           iconOnly
           icon="chevron-left"
           aria-label="Back"
@@ -133,7 +133,6 @@ function PageBar({
           onClick={() => onStep("back")}
         />
         <Button
-          pill
           iconOnly
           icon="chevron-right"
           aria-label="Forward"
@@ -164,7 +163,7 @@ function SettingsPage({
   return (
     <div data-nyte-scrollport="balanced" {...props(page.content)}>
       <div {...props(page.contentInner, styles.inner)}>
-        {entry.scope !== undefined && <p {...props(styles.scope)}>{entry.scope}</p>}
+        {entry.scope !== undefined && <p {...props(text.base, styles.scope)}>{entry.scope}</p>}
         {blank ? context.wait : app.View(context)}
         {!blank && (
           <ServerSettingGroups
@@ -184,6 +183,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
   const modelsFeed = useModelsFeed(connection);
   const workspacesFeed = useWorkspacesFeed(connection);
   const usage = useUsage(connection);
+  const mcp = useMcpServers(connection);
 
   const mac = getShellBridge().platform === "darwin";
   const active = useWindowActive();
@@ -261,6 +261,7 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     server,
     settings,
     usage,
+    mcp,
     modelsView,
     catalog: modelsView === undefined ? undefined : toModelCatalog(modelsView),
     catalogError: modelsFeed.status === "error" ? modelsFeed.message : undefined,
@@ -278,47 +279,54 @@ export function SettingsApp({ connection }: { readonly connection: Connection })
     <TooltipProvider>
       <ToastProvider>
         <WindowShell xstyle={styles.window}>
-          <aside {...props(styles.sidebar, !active && titlebarStyles.windowInactive)}>
-            <SidebarHead open width={SIDEBAR_WIDTH} />
-            <SettingsNavigation
-              section={shown}
-              navigation={navigation}
-              serverStatus={server.status}
-              onSection={open}
-            />
-          </aside>
-          <main {...props(styles.content, hairline.inlineStart)}>
-            <PageBar
-              title={
-                entry === undefined || host === null
-                  ? entry?.title
-                  : `${entry.title} on ${host.name}`
-              }
-              actions={pageInfo?.Actions?.()}
-              canBack={history.back.length > 0}
-              canForward={history.forward.length > 0}
-              mac={mac}
-              onStep={walk}
-            />
-            {entry !== undefined && (
-              <SettingsPage
-                key={entry.to}
-                entry={entry}
-                groups={
-                  entry.to === "server" && !serverThere(server.status)
-                    ? []
-                    : (placed.get(entry.to) ?? [])
+          <ControlScope shape="pill" size="md">
+            <aside {...props(styles.sidebar, !active && titlebarStyles.windowInactive)}>
+              <SidebarHead open width={SIDEBAR_WIDTH} />
+              <SettingsNavigation
+                section={shown}
+                navigation={navigation}
+                serverStatus={server.status}
+                attention={
+                  mcp.feed.status === "ready" && mcp.feed.data.servers.some(mcpNeedsAttention)
+                    ? ["mcp"]
+                    : []
                 }
-                context={context}
-                blank={
-                  needs.some((feed) => feed.status === "loading") ||
-                  (needs.length > 0 && settingsFeed.status === "error")
-                }
+                onSection={open}
               />
-            )}
-          </main>
-          <MenuAbout />
-          <ToastStack />
+            </aside>
+            <main {...props(styles.content, hairline.inlineStart)}>
+              <PageBar
+                title={
+                  entry === undefined || host === null
+                    ? entry?.title
+                    : `${entry.title} on ${host.name}`
+                }
+                actions={pageInfo?.Actions?.()}
+                canBack={history.back.length > 0}
+                canForward={history.forward.length > 0}
+                mac={mac}
+                onStep={walk}
+              />
+              {entry !== undefined && (
+                <SettingsPage
+                  key={entry.to}
+                  entry={entry}
+                  groups={
+                    entry.to === "server" && !serverThere(server.status)
+                      ? []
+                      : (placed.get(entry.to) ?? [])
+                  }
+                  context={context}
+                  blank={
+                    needs.some((feed) => feed.status === "loading") ||
+                    (needs.length > 0 && settingsFeed.status === "error")
+                  }
+                />
+              )}
+            </main>
+            <MenuAbout />
+            <ToastStack />
+          </ControlScope>
         </WindowShell>
       </ToastProvider>
     </TooltipProvider>
