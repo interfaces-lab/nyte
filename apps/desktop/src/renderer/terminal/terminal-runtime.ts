@@ -1,6 +1,7 @@
 import type { Cursor } from "./vt/index.ts";
 import { toast } from "@nyte-ai/ui/toast";
 import { srOnly } from "@nyte-ai/ui/styles/a11y.stylex";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { props } from "@stylexjs/stylex";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { openExternal } from "../lib/open-external.ts";
@@ -300,7 +301,7 @@ function createTextarea(shell: boolean): HTMLTextAreaElement {
   textarea.setAttribute("autocorrect", "off");
 
   if (!shell) textarea.readOnly = true;
-  textarea.className = props(terminalStyles.input).className ?? "";
+  textarea.className = props(text.code, terminalStyles.input).className ?? "";
   textarea.style.left = "0";
   textarea.style.top = "0";
 

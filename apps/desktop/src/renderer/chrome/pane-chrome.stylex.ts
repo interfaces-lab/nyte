@@ -1,4 +1,4 @@
-import { control, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { motion, role, strokeWidth, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, when } from "@stylexjs/stylex";
 import { conversation, shell, sidebar } from "../theme/schema.stylex.ts";
@@ -8,8 +8,7 @@ const UNFOCUSED = ":not([data-focused])";
 
 const AT_REST = ":not([data-focused]):not(:hover):not(:has(:focus-visible))";
 
-const OVER_TABS =
-  ":not([data-focused]):is(:not(:hover), :has([data-editor-tabs]:hover)):not(:has(:focus-visible))";
+const AWAY = ":not([data-focused]):not(:has(:focus-visible))";
 
 const RING = `inset calc(${strokeWidth.hairline} * ${shell.flush}) calc(${strokeWidth.hairline} * ${shell.flush}) 0 calc(${strokeWidth.hairline} * (1 - ${shell.flush})) ${role.strokeQuaternary}`;
 
@@ -73,7 +72,7 @@ export const paneChromeStyles = create({
   title: {
     display: "flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     flex: "0 1 auto",
     minWidth: 0,
     marginInlineStart: "var(--_pane-title-inset)",
@@ -98,19 +97,22 @@ export const paneChromeStyles = create({
     },
     display: "inline-flex",
     alignItems: "center",
-    gap: space.s0_5,
+    gap: gap.toolbar,
     flexShrink: 0,
     marginInlineStart: "auto",
     opacity: { default: 1, [when.ancestor(AT_REST, paneHost)]: 0 },
     WebkitAppRegion: "no-drag",
   },
-  actionsOverTitle: {
+  actionsShown: { opacity: 1 },
+  actionsOverTabs: {
     position: { default: "static", [when.ancestor(UNFOCUSED, paneHost)]: "absolute" },
     insetInlineEnd: `calc(${conversation.gutter} - (${control.heightSm} - ${glyph.sm}) / 2)`,
     borderRadius: radius.control,
     backgroundColor: { default: null, [when.ancestor(UNFOCUSED, paneHost)]: role.bgBase },
-    opacity: { default: 1, [when.ancestor(OVER_TABS, paneHost)]: 0 },
-    pointerEvents: { default: null, [when.ancestor(OVER_TABS, paneHost)]: "none" },
+  },
+  actionsAway: {
+    opacity: { default: 1, [when.ancestor(AWAY, paneHost)]: 0 },
+    pointerEvents: { default: null, [when.ancestor(AWAY, paneHost)]: "none" },
   },
   body: {
     position: "relative",

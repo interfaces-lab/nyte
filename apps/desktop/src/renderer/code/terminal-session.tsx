@@ -6,6 +6,7 @@ import { Banner } from "@nyte-ai/ui/banner";
 import { Button } from "@nyte-ai/ui/button";
 import { toast } from "@nyte-ai/ui/toast";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { useRef, useState } from "react";
 import type { ReactElement } from "react";
@@ -370,7 +371,7 @@ function mountTerminalSession(input: {
     ] as const) {
       textarea.setAttribute(attr, val);
     }
-    textarea.className = props(terminalStyles.input).className ?? "";
+    textarea.className = props(text.code, terminalStyles.input).className ?? "";
     textarea.style.left = "0";
     textarea.style.top = "0";
 

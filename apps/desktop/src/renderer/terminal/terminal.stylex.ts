@@ -1,6 +1,6 @@
 import { create } from "@stylexjs/stylex";
-import { media, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { gap, inset, media, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { motion, role } from "@nyte-ai/ui/styles/vars.stylex";
 
 export const terminalStyles = create({
   root: {
@@ -48,8 +48,6 @@ export const terminalStyles = create({
     opacity: 0,
     pointerEvents: "none",
     caretColor: "transparent",
-    fontFamily: type.fontMono,
-    fontSize: type.fontCode,
     color: role.contentPrimary,
     backgroundColor: role.bgBase,
   },
@@ -65,14 +63,14 @@ export const terminalStyles = create({
   },
   scrollbarHeld: { opacity: 1 },
   scrollbarEmpty: { display: "none" },
-  thumb: { borderRadius: 3, backgroundColor: role.scrollbarThumb },
+  thumb: { borderRadius: radius.pill, backgroundColor: role.scrollbarThumb },
   state: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: space.s2,
-    paddingBlock: space.s2,
-    paddingInline: space.s3,
+    gap: gap.controls,
+    paddingBlock: inset.cardBlock,
+    paddingInline: inset.cardInline,
     color: role.contentSecondary,
   },
   empty: {

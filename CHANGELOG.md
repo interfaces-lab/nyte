@@ -28,6 +28,10 @@
 - **Find All References** and `nyte code refs` are one search and give the same answer. In the editor it now also lists the uses in files of another build, as Go has for another system, and says what was not checked as `nyte code refs` does. It still follows a TypeScript import that renames the symbol, and a default export. It no longer marks a file that uses a built copy of the symbol's package, such as one in a folder git ignores, as not checked.
 - Rename, **New File** and **New Folder** in the explorer are typed in the row, as in the main window's Editor tab, instead of in a field above the tree. A name can't hold a `/`: drag a file to move it into another folder.
 - The Nyte | Code switch at the top of the sidebar is one button with the moon, which switches to Nyte.
+- A breakpoint offered under the pointer in the gutter is a red dot, and it dims while pressed. It was a faint ring on a grey square that changed colour when pressed.
+- The Tests, Debug and Problems panels no longer draw a second line across their top edge.
+- With Pane Header set to **Always show**, an editor pane without the focus keeps its actions in its header. With **Show on hover** they still draw over its tabs while the pointer is in the pane, and no longer flicker as the pointer crosses the header.
+- A pane that shows a terminal has the terminal's background, header included. The terminal was a white block in a grey pane.
 
 ### Desktop
 

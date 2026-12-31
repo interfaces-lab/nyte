@@ -231,16 +231,18 @@ test("an edit whose answer was lost is neither dropped nor made twice", async ()
   expect(sent.at(-1)).toMatchObject({ version: 2, changes: [{ text: "Three\n" }] });
 });
 
+const TOO_LARGE = "The text is over the document size limit.";
+
 test("a save says why the text didn't reach the server, and the text stays", async () => {
   const { session, ready } = open({
-    change: () => Promise.reject(new ServerError("bad_request", "The text is over 8 MB.")),
+    change: () => Promise.reject(new ServerError("bad_request", TOO_LARGE)),
     read: () => ({ version: 1, text: "# Notes\n\nOne\n" }),
   });
 
   await ready;
   session.edit("# Notes\n\nPasted\n");
 
-  await expect(session.save(false)).rejects.toThrow("over 8 MB");
+  await expect(session.save(false)).rejects.toThrow(TOO_LARGE);
   expect(session.text()).toBe("# Notes\n\nPasted\n");
 });
 
@@ -365,7 +367,7 @@ test("a text the server refuses is told once, until one is taken", async () => {
   const { session, refused, ready } = open({
     change: ({ version }) =>
       refusing
-        ? Promise.reject(new ServerError("bad_request", "The text is over 8 MB."))
+        ? Promise.reject(new ServerError("bad_request", TOO_LARGE))
         : Promise.resolve({ version: version + 1 }),
     read: () => ({ version: 1, text: "# Notes\n\nOne\n" }),
   });
@@ -375,7 +377,7 @@ test("a text the server refuses is told once, until one is taken", async () => {
     session.edit(text);
     await session.flush();
   }
-  expect(refused).toEqual(["The text is over 8 MB."]);
+  expect(refused).toEqual([TOO_LARGE]);
 
   refusing = false;
   session.edit("abc");

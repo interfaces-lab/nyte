@@ -1,4 +1,5 @@
 import { Button } from "@nyte-ai/ui/button";
+import { ControlScope } from "@nyte-ai/ui/control-scope";
 import type { IconName } from "@nyte-ai/ui/icon";
 import { floatingSurfaceStyles } from "@nyte-ai/ui/styles/floating-surface.stylex";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
@@ -45,7 +46,7 @@ export function PaneHeader({
         edge === "lead" && styles.headerLead,
       )}
     >
-      {children}
+      <ControlScope size="sm">{children}</ControlScope>
     </div>
   );
 }
@@ -61,22 +62,7 @@ export function FloatingPaneHeader({
   readonly edge?: "inner" | "top" | "lead";
   readonly children: ReactNode;
 }): ReactElement {
-  const [shown, setShown] = useState(false);
-  // WARNING: a drag region gets no pointer events, so a shown band stays until the pointer moves outside it.
-  const [watch] = useState(() => (header: HTMLDivElement) => {
-    const pane = header.parentElement;
-    const move = (event: PointerEvent) =>
-      setShown(event.clientY <= header.getBoundingClientRect().bottom);
-    const leave = () => setShown(false);
-
-    pane?.addEventListener("pointermove", move);
-    pane?.addEventListener("pointerleave", leave);
-
-    return () => {
-      pane?.removeEventListener("pointermove", move);
-      pane?.removeEventListener("pointerleave", leave);
-    };
-  });
+  const [shown, watch] = usePointerInPane<HTMLDivElement>(inBand);
 
   return (
     <div
@@ -91,9 +77,45 @@ export function FloatingPaneHeader({
         edge === "lead" && styles.headerLead,
       )}
     >
-      <Floats value>{children}</Floats>
+      <ControlScope size="sm">
+        <Floats value>{children}</Floats>
+      </ControlScope>
     </div>
   );
+}
+
+const inBand = (event: PointerEvent, header: HTMLElement): boolean =>
+  event.clientY <= header.getBoundingClientRect().bottom;
+
+function usePointerInPane<Anchor extends HTMLElement>(
+  counts: (event: PointerEvent, anchor: Anchor) => boolean,
+): readonly [boolean, (anchor: Anchor) => () => void] {
+  const [over, setOver] = useState(false);
+  const [watch] = useState(() => (anchor: Anchor) => {
+    const pane = anchor.closest<HTMLElement>("[data-nyte-pane]");
+    const move = (event: PointerEvent) => setOver(counts(event, anchor));
+    const resume = (event: PointerEvent) =>
+      setOver(pane !== null && event.composedPath().includes(pane) && counts(event, anchor));
+    const leave = ({ relatedTarget, clientX, clientY }: PointerEvent) => {
+      // WARNING: Electron fires pointerleave on entering a drag region and can resume over a different pane.
+      if (relatedTarget === null && pane?.contains(document.elementFromPoint(clientX, clientY))) {
+        document.addEventListener("pointerover", resume, { capture: true, once: true });
+        return;
+      }
+      setOver(false);
+    };
+
+    pane?.addEventListener("pointermove", move);
+    pane?.addEventListener("pointerleave", leave);
+
+    return () => {
+      pane?.removeEventListener("pointermove", move);
+      pane?.removeEventListener("pointerleave", leave);
+      document.removeEventListener("pointerover", resume, true);
+    };
+  });
+
+  return [over, watch];
 }
 
 export function PaneTitle({
@@ -126,22 +148,39 @@ export function PaneTitle({
   );
 }
 
-export function PaneActions({
-  overTitle = false,
-  children,
-}: {
-  /** Leaves the header to its title in a pane without the focus, and draws over it when needed. */
-  readonly overTitle?: boolean;
-  readonly children: ReactNode;
-}): ReactElement {
+/** A pane's actions, which fade in a pane without the focus until the pointer is in it. */
+export function PaneActions({ children }: { readonly children: ReactNode }): ReactElement {
   const floats = use(Floats);
 
   return (
+    <span {...props(styles.actions, floats && [floatingSurfaceStyles.popup, styles.actionsPill])}>
+      {children}
+    </span>
+  );
+}
+
+/** A pane's actions, which stay in a pane without the focus. */
+export function PaneActionsShown({ children }: { readonly children: ReactNode }): ReactElement {
+  return <span {...props(styles.actions, styles.actionsShown)}>{children}</span>;
+}
+
+const offTabs = ({ target }: PointerEvent): boolean =>
+  !(target instanceof Element && target.closest("[data-editor-tabs]") !== null);
+
+/**
+ * A pane's actions that leave the header to its tabs in a pane without the focus, and draw over
+ * them while the pointer is in the pane and off the tabs.
+ */
+export function PaneActionsOverTabs({ children }: { readonly children: ReactNode }): ReactElement {
+  const [over, watch] = usePointerInPane<HTMLSpanElement>(offTabs);
+
+  return (
     <span
+      ref={watch}
       {...props(
         styles.actions,
-        overTitle && styles.actionsOverTitle,
-        floats && [floatingSurfaceStyles.popup, styles.actionsPill],
+        styles.actionsOverTabs,
+        over ? styles.actionsShown : styles.actionsAway,
       )}
     >
       {children}
@@ -171,7 +210,6 @@ export function PaneAction({
       <TooltipTrigger
         render={
           <Button
-            size="sm"
             iconOnly
             icon={icon}
             aria-label={label}

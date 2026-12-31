@@ -1,11 +1,14 @@
 import { create, props } from "@stylexjs/stylex";
 import { createRoot } from "react-dom/client";
+import { layoutStyles } from "../layout/layout.stylex.ts";
 import { shell, sidebar } from "../theme/schema.stylex.ts";
 import "../theme/tokens.stylex.ts";
 import {
   cardPane,
   FloatingPaneHeader,
   PaneActions,
+  PaneActionsOverTabs,
+  PaneActionsShown,
   PaneBody,
   PaneHeader,
   PaneTitle,
@@ -14,6 +17,7 @@ import {
 const styles = create({
   pane: { position: "absolute", display: "flex", flexDirection: "column", width: 300, height: 200 },
   second: { insetInlineStart: 320 },
+  below: { insetBlockStart: 220 },
   sash: {
     position: "absolute",
     insetInlineStart: shell.sashOffset,
@@ -43,6 +47,7 @@ function measure() {
     radius: card.borderRadius,
     shadowShows: !card.boxShadow.includes("rgba(0, 0, 0, 0)"),
     inset: sash.marginTop,
+    shadowRoom: getComputedStyle(find("[data-nyte-layout]")).overflowClipMargin,
     sash: `${sash.left} ${sash.width}`,
     topHeader: find('[data-fixed] [data-pane-header=""]').offsetHeight,
     floatingBodyTop:
@@ -65,18 +70,29 @@ function readFloating() {
 }
 
 export async function run(): Promise<string> {
-  const root = document.documentElement;
-
-  root.style.setProperty("transition", "none");
   createRoot(document.body.appendChild(document.createElement("div"))).render(
     <>
+      <div data-nyte-layout="" {...props(layoutStyles.root)} />
       <div data-fixed="" {...props(cardPane, styles.pane)}>
         <PaneHeader edge="top">
           <PaneTitle label="Fix resize handle" />
         </PaneHeader>
         <PaneBody />
       </div>
-      <div data-floating="" {...props(cardPane, styles.pane, styles.second)}>
+      <div data-nyte-pane="tabs" {...props(cardPane, styles.pane, styles.below)}>
+        <PaneHeader edge="top">
+          <div data-editor-tabs="">app.tsx</div>
+          <PaneActionsOverTabs>Split</PaneActionsOverTabs>
+        </PaneHeader>
+        <PaneBody />
+      </div>
+      <div data-nyte-pane="shown" {...props(cardPane, styles.pane, styles.second, styles.below)}>
+        <PaneHeader edge="top">
+          <PaneActionsShown>Split</PaneActionsShown>
+        </PaneHeader>
+        <PaneBody />
+      </div>
+      <div data-nyte-pane="" data-floating="" {...props(cardPane, styles.pane, styles.second)}>
         <FloatingPaneHeader edge="top">
           <PaneTitle label="Usage table" />
           <PaneActions>Close</PaneActions>
@@ -90,16 +106,63 @@ export async function run(): Promise<string> {
 
   const comfortable = measure();
   const hidden = readFloating();
+  const pane = find("[data-floating]");
+  const { left, width, top } = pane.getBoundingClientRect();
+  const gap = { clientX: left + width / 2, clientY: top + 10 };
 
-  find("[data-floating]").dispatchEvent(
-    new PointerEvent("pointermove", { bubbles: true, clientY: 10 }),
+  pane.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, ...gap }));
+  await frame();
+  pane.dispatchEvent(new PointerEvent("pointerleave", gap));
+  await frame();
+  const overDragRegion = readFloating();
+
+  const title = find('[data-floating] [role="presentation"]');
+  title.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  await frame();
+  const overTitle = readFloating().opacity;
+
+  pane.dispatchEvent(new PointerEvent("pointerleave", gap));
+  find("[data-fixed]").dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  await frame();
+  const overOtherPane = readFloating().opacity;
+
+  const tabbed = find('[data-nyte-pane="tabs"]');
+  const overTabs = (): string =>
+    getComputedStyle(find('[data-nyte-pane="tabs"] [data-pane-header] > span')).opacity;
+  const box = tabbed.getBoundingClientRect();
+  const inHeader = { clientX: box.left + box.width / 2, clientY: box.top + 10 };
+  const unfocused = {
+    shown: getComputedStyle(find('[data-nyte-pane="shown"] [data-pane-header] > span')).opacity,
+    atRest: overTabs(),
+    inPane: "",
+    overDragRegion: "",
+    onTabs: "",
+  };
+
+  find('[data-nyte-pane="tabs"] [data-pane-header] + div').dispatchEvent(
+    new PointerEvent("pointermove", { bubbles: true }),
   );
   await frame();
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  const shown = readFloating();
+  unfocused.inPane = overTabs();
+  tabbed.dispatchEvent(new PointerEvent("pointerleave", inHeader));
+  await frame();
+  unfocused.overDragRegion = overTabs();
+  find("[data-editor-tabs]").dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+  await frame();
+  unfocused.onTabs = overTabs();
 
-  root.style.setProperty("--nyte-shell-flush", "1");
+  document.documentElement.style.setProperty("--nyte-shell-flush", "1");
   await frame();
 
-  return JSON.stringify({ comfortable, compact: measure(), hidden, shown });
+  const compact = measure();
+
+  return JSON.stringify({
+    comfortable,
+    compact,
+    hidden,
+    overDragRegion,
+    overTitle,
+    overOtherPane,
+    unfocused,
+  });
 }

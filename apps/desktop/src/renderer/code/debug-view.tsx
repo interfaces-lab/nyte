@@ -11,7 +11,7 @@ import { Input } from "@nyte-ai/ui/input";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
 import { glyph, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text } from "@nyte-ai/ui/styles/text.stylex";
-import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { appearance, motion, role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
 import { toast } from "@nyte-ai/ui/toast";
 import { create, props } from "@stylexjs/stylex";
@@ -43,9 +43,9 @@ export function sayTooMany(): void {
 }
 
 /**
- * A breakpoint as it is: filled when it can stop the program, hollow when it can't, grey when it
- * is off. A logpoint is a diamond, one with a condition or a hit count has a bar, and one the
- * adapter moved an arrow to where it went.
+ * A breakpoint as it is: filled when it can stop the program or is offered on a line without one,
+ * hollow when it can't, grey when it is off. A logpoint is a diamond, one with a condition or a hit
+ * count has a bar, and one the adapter moved an arrow to where it went.
  */
 export function BreakpointGlyph({
   breakpoint,
@@ -57,7 +57,7 @@ export function BreakpointGlyph({
   readonly stopped?: LaneLine["stopped"];
 }): ReactElement {
   const state = status?.state ?? "set";
-  const hollow = state === "unbound" || state === "moved" || breakpoint === undefined;
+  const hollow = state === "unbound" || state === "moved";
   const shape = hollow ? { fill: "none", stroke: "currentColor" } : { fill: "currentColor" };
 
   return (
@@ -203,7 +203,12 @@ export function GutterBreakpoints({
         <div
           key={line}
           slot={gutterSlot("debug", line)}
-          {...props(held.breakpoint === undefined && held.stopped === undefined && styles.offered)}
+          {...props(
+            styles.lane,
+            held.breakpoint === undefined && held.stopped === undefined
+              ? styles.offered
+              : styles.held,
+          )}
         >
           <LaneControl session={session} line={line} held={held} />
         </div>
@@ -397,7 +402,7 @@ export function SendStopButton({ stop }: { readonly stop: DebugStop }): ReactEle
 
 const styles = create({
   glyph: { display: "block", flexShrink: 0, width: glyph.md, height: glyph.sm },
-  on: { color: role.strokeAccent },
+  on: { color: role.contentAccent },
   off: { color: role.contentTertiary },
   bar: { stroke: "currentColor" },
   barFilled: { stroke: role.bgBase },
@@ -406,7 +411,19 @@ const styles = create({
     stroke: appearance.focusColor,
   },
   arrowCaller: { fill: "none" },
-  offered: { opacity: 0.45 },
+  lane: {
+    "--_ghost-layer": "none",
+    "--_ghost-fill": "transparent",
+    transitionProperty: "opacity",
+    transitionDuration: {
+      default: motion.durationFast,
+      ":active": "0s",
+      "@media (prefers-reduced-motion: reduce)": "0s",
+    },
+    transitionTimingFunction: motion.easeOut,
+  },
+  offered: { opacity: { default: 0.7, ":active": 0.45 } },
+  held: { opacity: { default: 1, ":active": 0.6 } },
   form: {
     position: "relative",
     display: "flex",

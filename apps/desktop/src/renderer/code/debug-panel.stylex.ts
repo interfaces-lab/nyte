@@ -1,4 +1,4 @@
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, inset, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create } from "@stylexjs/stylex";
 
@@ -16,7 +16,7 @@ export const debugStyles = create({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: space.s2,
+    gap: gap.controls,
     minHeight: control.heightLg,
     paddingBlock: space.s1,
     paddingInlineStart: space.s3,
@@ -35,7 +35,7 @@ export const debugStyles = create({
   program: { color: role.contentSecondary, flexShrink: 1 },
   now: { color: role.contentPrimary, flexShrink: 1, minWidth: 0 },
   bad: { color: role.contentAccent },
-  actions: { display: "flex", alignItems: "center", gap: space.s0_5, flexShrink: 0 },
+  actions: { display: "flex", alignItems: "center", gap: gap.toolbar, flexShrink: 0 },
   idle: {
     display: "flex",
     flexDirection: "column",
@@ -66,8 +66,6 @@ export const debugStyles = create({
     color: role.contentAccent,
     backgroundColor: role.fillTertiary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     userSelect: "text",
@@ -83,16 +81,14 @@ export const debugStyles = create({
     display: "flex",
     flexDirection: "column",
     alignItems: "flex-start",
-    gap: space.s1_5,
-    paddingBlock: space.s2,
-    paddingInline: space.s3,
+    gap: gap.stack,
+    paddingBlock: inset.cardBlock,
+    paddingInline: inset.cardInline,
     flexShrink: 0,
   },
   missingText: { margin: 0, maxWidth: "80ch", color: role.contentSecondary, textWrap: "pretty" },
   code: {
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     userSelect: "text",
     overflowWrap: "anywhere",
   },
@@ -121,8 +117,6 @@ export const debugStyles = create({
   sectionTitle: {
     paddingBlock: space.s1,
     paddingInline: space.s2,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontWeight: type.weightMedium,
   },
   list: { display: "flex", flexDirection: "column", paddingInline: space.s1_5 },
@@ -134,12 +128,10 @@ export const debugStyles = create({
     paddingInline: space.s3,
     paddingBlockEnd: space.s1,
   },
-  mono: { fontFamily: type.fontMono, fontSize: type.fontSm, lineHeight: type.leadingSm },
+  mono: { fontFamily: type.fontMono },
   location: {
     color: role.contentSecondary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   fill: { flex: 1, minWidth: 0 },
@@ -160,8 +152,6 @@ export const debugStyles = create({
     flex: 1,
     minWidth: 0,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     userSelect: "text",
   },
   chevron: { display: "inline-flex", marginInlineEnd: space.s1 },
@@ -169,7 +159,7 @@ export const debugStyles = create({
   name: { flexShrink: 0, color: role.contentSecondary, whiteSpace: "pre" },
   value: { flex: 1, minWidth: 0, color: role.contentPrimary },
   writing: { display: "flex", flex: 1 },
-  refusal: { margin: 0, paddingInline: space.s3 },
+  refusal: { margin: 0, paddingInline: inset.cardInline },
   add: { display: "flex" },
   outputTitle: {
     paddingBlock: space.s1,
@@ -191,8 +181,6 @@ export const debugStyles = create({
   printed: {
     margin: 0,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     userSelect: "text",

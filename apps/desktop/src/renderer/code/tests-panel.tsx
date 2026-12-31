@@ -4,7 +4,7 @@ import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Loader } from "@nyte-ai/ui/loader";
 import { Row } from "@nyte-ai/ui/row";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { create, props } from "@stylexjs/stylex";
@@ -55,11 +55,11 @@ function FailureRow({
           <TestStateIcon state="failed" current={current} />
         </Row.Leading>
         <Row.Label xstyle={styles.name}>{name}</Row.Label>
-        <span {...props(styles.message, truncate)}>{message}</span>
+        <span {...props(text.sm, styles.message, truncate)}>{message}</span>
         <Row.Meta>
           <span {...props(styles.meta)}>
             {!current && <span {...props(styles.quiet)}>Out of date</span>}
-            <span {...props(styles.location)}>
+            <span {...props(text.sm, styles.location)}>
               {baseName(failure.path)}
               {line}
             </span>
@@ -124,7 +124,7 @@ export function TestsPanel({ onSelect, onClose }: TestsPanelProps): ReactElement
   const outputs = (run?.result?.runs ?? []).filter((ran) => ran.output !== undefined);
 
   return (
-    <section aria-label="Tests" {...props(styles.root, hairline.blockStart)}>
+    <section aria-label="Tests" {...props(styles.root)}>
       <header {...props(styles.header, hairline.blockEnd)}>
         <div {...props(styles.headerStart)}>
           <span {...props(text.sm, styles.heading)}>Tests</span>
@@ -222,7 +222,7 @@ export function TestsPanel({ onSelect, onClose }: TestsPanelProps): ReactElement
               Output of {ran.runner}
               {ran.cut !== undefined && `, without its first ${String(ran.cut)} lines`}
             </span>
-            <pre {...props(styles.output)}>{ran.output}</pre>
+            <pre {...props(text.sm, styles.output)}>{ran.output}</pre>
           </div>
         ))}
       </div>
@@ -242,7 +242,7 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: space.s2,
+    gap: gap.controls,
     minHeight: control.heightLg,
     paddingBlock: space.s1,
     paddingInlineStart: space.s3,
@@ -259,7 +259,7 @@ const styles = create({
     color: role.contentSecondary,
     fontVariantNumeric: "tabular-nums",
   },
-  actions: { display: "flex", alignItems: "center", gap: space.s0_5, flexShrink: 0 },
+  actions: { display: "flex", alignItems: "center", gap: gap.toolbar, flexShrink: 0 },
   body: {
     display: "flex",
     flexDirection: "column",
@@ -296,14 +296,10 @@ const styles = create({
     minWidth: 0,
     color: role.contentTertiary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   location: {
     color: role.contentSecondary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   meta: { display: "inline-flex", alignItems: "center", gap: space.s2 },
@@ -328,8 +324,6 @@ const styles = create({
     paddingInline: space.s1_5,
     color: role.contentPrimary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     whiteSpace: "pre-wrap",
     overflowWrap: "anywhere",
     userSelect: "text",

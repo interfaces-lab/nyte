@@ -26,6 +26,8 @@ function mount(): { readonly pane: HTMLElement; readonly header: HTMLElement } {
   const pane = document.body.appendChild(document.createElement("div"));
   const view = createRoot(pane);
 
+  pane.setAttribute("data-nyte-pane", "");
+
   act(() =>
     view.render(
       <FloatingPaneHeader edge="top">

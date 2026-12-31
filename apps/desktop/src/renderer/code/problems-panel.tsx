@@ -4,7 +4,7 @@ import { DiagnosticIcon } from "@nyte-ai/ui/editor/diagnostic";
 import { Row } from "@nyte-ai/ui/row";
 import { Loader } from "@nyte-ai/ui/loader";
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, gap, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { text, truncate } from "@nyte-ai/ui/styles/text.stylex";
 import { role, type } from "@nyte-ai/ui/styles/vars.stylex";
 import { intent } from "@nyte-ai/ui/surface-theme";
@@ -175,14 +175,14 @@ function ProblemRow({
         <Row.Label>
           <span {...props(muted && styles.muted)}>{entry.message}</span>
         </Row.Label>
-        {origin !== null && <span {...props(styles.origin, truncate)}>{origin}</span>}
+        {origin !== null && <span {...props(text.sm, styles.origin, truncate)}>{origin}</span>}
         <Row.Meta>
           {older && (
             <span title="This file wasn’t checked before the run" {...props(text.sm, styles.older)}>
               May be older
             </span>
           )}
-          <span {...props(styles.location)}>{location}</span>
+          <span {...props(text.sm, styles.location)}>{location}</span>
         </Row.Meta>
       </Row.Primary>
     </Row>
@@ -214,7 +214,7 @@ export function ProblemsPanel({
     .toSorted(compareProblems);
 
   return (
-    <section aria-label="Problems" {...props(styles.root, hairline.blockStart)}>
+    <section aria-label="Problems" {...props(styles.root)}>
       <header {...props(styles.header, hairline.blockEnd)}>
         <div {...props(styles.headerStart)}>
           <span {...props(text.sm, styles.heading)}>Problems</span>
@@ -348,7 +348,7 @@ const styles = create({
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: space.s2,
+    gap: gap.controls,
     minHeight: control.heightLg,
     paddingBlock: space.s1,
     paddingInlineStart: space.s3,
@@ -375,7 +375,7 @@ const styles = create({
   checking: {
     display: "flex",
     alignItems: "center",
-    gap: space.s1_5,
+    gap: gap.icon,
     flexShrink: 0,
     color: role.contentSecondary,
   },
@@ -413,14 +413,10 @@ const styles = create({
     maxWidth: 160,
     color: role.contentTertiary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   location: {
     color: role.contentSecondary,
     fontFamily: type.fontMono,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
     fontVariantNumeric: "tabular-nums",
   },
   empty: {

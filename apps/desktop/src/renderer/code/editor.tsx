@@ -6,13 +6,14 @@ import { FileTypeIcon } from "@nyte-ai/ui/file-type-icon";
 import { Icon, PanelToggleIcon, SplitPreviewIcon } from "@nyte-ai/ui/icon";
 import { Menu, MenuContent, MenuSwitchItem, MenuTrigger } from "@nyte-ai/ui/menu";
 import { control, radius, space } from "@nyte-ai/ui/styles/schema.stylex";
-import { appearance, role, type } from "@nyte-ai/ui/styles/vars.stylex";
+import { appearance, role } from "@nyte-ai/ui/styles/vars.stylex";
 import { surfaceTheme } from "@nyte-ai/ui/surface-theme";
 import { Tabs } from "@nyte-ai/ui/tabs";
 import { Toggle } from "@nyte-ai/ui/toggle";
 import { ToggleGroup } from "@nyte-ai/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@nyte-ai/ui/tooltip";
 import { useMountEffect } from "@nyte-ai/ui/use-mount-effect";
+import { text } from "@nyte-ai/ui/styles/text.stylex";
 import { create, props } from "@stylexjs/stylex";
 import { use, useEffectEvent, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -20,9 +21,16 @@ import type { PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from 
 import { editorTabStyles } from "../editing/editor-tabs.stylex.ts";
 import { opensAsMarkdown } from "../editing/markdown-parse.ts";
 import { usePane, usePaneActions, usePaneFocusTarget } from "../layout/pane-layout.tsx";
-import { PaneAction, PaneActions, PaneBody, PaneHeader } from "../chrome/pane-chrome.tsx";
+import {
+  PaneAction,
+  PaneActionsOverTabs,
+  PaneActionsShown,
+  PaneBody,
+  PaneHeader,
+} from "../chrome/pane-chrome.tsx";
 import { DocumentNotice } from "../editing/document-notice.tsx";
 import type { DocumentState } from "../editing/document-session.ts";
+import { usePersisted } from "../lib/persisted.ts";
 import { getShellBridge } from "../lib/shell-bridge.ts";
 import { keepChosenShown, keepShown } from "../shared/scroll-strip.tsx";
 import { Breadcrumbs } from "./breadcrumbs.tsx";
@@ -35,6 +43,8 @@ import type { DocumentHandle, MarkdownView } from "./document-handle.ts";
 import { FindBar } from "./find-bar.tsx";
 import { baseName, plural } from "./format.ts";
 import { primaryModifier } from "../lib/window-keys.ts";
+import { preferences } from "../theme/appearance-store.ts";
+import { shell } from "../theme/schema.stylex.ts";
 import type { DefinitionTarget } from "../language/lsp.ts";
 import type { DeviceSettings } from "./settings/device.ts";
 import { activeTab, tabFolder, tabKey, tabTitle } from "./split-layout.ts";
@@ -227,6 +237,8 @@ export function EditorPane({
   const onCloseTab = (key: string): void => onCloseTabs([key]);
   const { focused, zoomed, topEdge, topStart } = usePane();
   const actions = usePaneActions();
+  const Actions =
+    usePersisted(preferences.paneHeader) === "hover" ? PaneActionsOverTabs : PaneActionsShown;
   const { tabs, activeKey } = pane.content;
   const active = activeTab(pane);
 
@@ -315,7 +327,7 @@ export function EditorPane({
           actions.dispatch("pane.zoom");
         }
       }}
-      {...props(styles.pane)}
+      {...props(styles.pane, active?.kind === "terminal" && styles.paneOfTerminal)}
     >
       <PaneHeader edge={topStart ? "lead" : topEdge ? "top" : "inner"}>
         <div data-editor-tabs="" {...props(styles.tabsSlot)}>
@@ -390,7 +402,7 @@ export function EditorPane({
                           ...(found === 0 ? [] : [plural(found, "error")]),
                         ].join("\n")}
                         aria-label={label}
-                        xstyle={editorTabStyles.tab}
+                        xstyle={[text.base, editorTabStyles.tab]}
                         onDoubleClick={() => {
                           if (preview) onPinTab(key);
                         }}
@@ -430,15 +442,15 @@ export function EditorPane({
                           {base}
                         </span>
                         {inFolder !== undefined && (
-                          <span {...props(styles.suffix, styles.folder)}>{inFolder}</span>
+                          <span {...props(text.sm, styles.suffix, styles.folder)}>{inFolder}</span>
                         )}
                         {tab.kind === "diff" && (
-                          <span {...props(styles.suffix)}>{tab.scope ?? "diff"}</span>
+                          <span {...props(text.sm, styles.suffix)}>{tab.scope ?? "diff"}</span>
                         )}
                         {toReview !== undefined && toReview > 0 && (
-                          <span {...props(styles.suffix)}>{toReview} to review</span>
+                          <span {...props(text.sm, styles.suffix)}>{toReview} to review</span>
                         )}
-                        {state.deleted && <span {...props(styles.suffix)}>deleted</span>}
+                        {state.deleted && <span {...props(text.sm, styles.suffix)}>deleted</span>}
                       </Tabs.Tab>
                       <span data-tab-close="" {...props(styles.closeSeat)}>
                         <span {...props(editorTabStyles.close)}>
@@ -487,7 +499,7 @@ export function EditorPane({
           )}
         </div>
 
-        <PaneActions overTitle>
+        <Actions>
           {active !== undefined && active.kind === "diff" && activeKey !== null && (
             <div {...props(styles.diffModeGroup)}>
               <ToggleGroup
@@ -499,12 +511,8 @@ export function EditorPane({
                   if (next === "unified" || next === "split") onSetDiffStyle(activeKey, next);
                 }}
               >
-                <Toggle value="unified" size="sm">
-                  Unified
-                </Toggle>
-                <Toggle value="split" size="sm">
-                  Split
-                </Toggle>
+                <Toggle value="unified">Unified</Toggle>
+                <Toggle value="split">Split</Toggle>
               </ToggleGroup>
               <PaneAction
                 label="Open Editable File"
@@ -516,9 +524,7 @@ export function EditorPane({
           {active?.kind === "file" && activeView !== undefined && (
             <Menu>
               <MenuTrigger
-                render={
-                  <Button size="sm" iconOnly icon="more-horizontal" aria-label="File options" />
-                }
+                render={<Button iconOnly icon="more-horizontal" aria-label="File options" />}
               />
               <MenuContent align="end">
                 <MenuSwitchItem
@@ -572,7 +578,6 @@ export function EditorPane({
             <TooltipTrigger
               render={
                 <Toggle
-                  size="sm"
                   iconOnly
                   indicator="glyph"
                   aria-label="Terminal"
@@ -594,7 +599,6 @@ export function EditorPane({
               <TooltipTrigger
                 render={
                   <Toggle
-                    size="sm"
                     iconOnly
                     indicator="glyph"
                     aria-label="Chat"
@@ -611,7 +615,7 @@ export function EditorPane({
               </TooltipContent>
             </Tooltip>
           )}
-        </PaneActions>
+        </Actions>
       </PaneHeader>
 
       <PaneBody>
@@ -668,7 +672,7 @@ export function EditorPane({
 
           {tabs.length === 0 ? (
             <div {...props(styles.empty)}>
-              <p {...props(styles.emptyCopy)}>
+              <p {...props(text.sm, styles.emptyCopy)}>
                 {onNewFile === undefined ? "No file is open." : "This folder is empty."}
               </p>
               <Button
@@ -795,8 +799,6 @@ const styles = create({
     overflow: "hidden",
     textOverflow: "ellipsis",
     color: role.contentTertiary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
   folder: { flexShrink: 1 },
   fileIcon: { position: "relative", display: "inline-flex", flexShrink: 0 },
@@ -843,6 +845,7 @@ const styles = create({
     minWidth: 0,
     minHeight: 0,
   },
+  paneOfTerminal: { borderRadius: shell.cardRadius, backgroundColor: role.bgBase },
   tabsSlot: {
     display: "flex",
     alignItems: "center",
@@ -885,7 +888,6 @@ const styles = create({
   emptyCopy: {
     margin: 0,
     color: role.contentTertiary,
-    fontSize: type.fontSm,
   },
   deleted: { textDecorationLine: "line-through" },
   draggingTab: { opacity: 0.45 },
