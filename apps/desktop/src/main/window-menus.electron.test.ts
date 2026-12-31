@@ -15,12 +15,13 @@ test("the menu bar follows the window in front, and dims what needs one when non
   const [first, code] = [new BrowserWindow(), new BrowserWindow()];
   let custom = false;
   const restore = vi.fn();
+  const openSettings = vi.fn();
   const menus = startWindowMenus({
     platform: "darwin",
     name: "Nyte",
     about: vi.fn(),
     checkForUpdates: vi.fn(),
-    openSettings: vi.fn(),
+    openSettings,
     openLink: vi.fn(),
     frontend: { choose: vi.fn(), restore, active: () => custom },
     app: { dispatch: vi.fn(), newWindow: vi.fn() },
@@ -40,6 +41,13 @@ test("the menu bar follows the window in front, and dims what needs one when non
     windowsInFront.follow(window);
   }
   for (const item of menus.updateItems) item.enabled = false;
+  const help = Menu.getApplicationMenu()?.items.find((item) => item.role === "help");
+  const frontend = help?.submenu?.items.find((item) => item.label === "Frontend");
+
+  frontend?.submenu?.items
+    .find((item) => item.label === "Development Server…")
+    ?.click(undefined, undefined, undefined);
+  expect(openSettings).toHaveBeenCalledWith("frontend");
   expect(read("restore-frontend")).toEqual(["Restore Default Frontend", false]);
   custom = true;
   ipcMain.sendFrom(SHELL_CHANNELS.setMenuState, first.webContents, undefined, {

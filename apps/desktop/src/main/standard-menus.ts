@@ -6,7 +6,7 @@ export interface StandardMenuOptions {
   readonly name: string;
   readonly about: () => void;
   readonly checkForUpdates: () => void;
-  readonly openSettings: () => void;
+  readonly openSettings: (page?: string) => void;
   readonly openLink: (url: string) => void;
   readonly createMenuSymbol?: (name: string) => NativeImage | undefined;
   readonly frontend?: {
@@ -29,7 +29,7 @@ export function updateItem({ checkForUpdates }: StandardMenuOptions): MenuItemCo
 }
 
 export function settingsItem({ openSettings }: StandardMenuOptions): MenuItemConstructorOptions {
-  return { label: "Settings…", accelerator: "CommandOrControl+,", click: openSettings };
+  return { label: "Settings…", accelerator: "CommandOrControl+,", click: () => openSettings() };
 }
 
 /** The menu macOS names after the app, the same over every window. */
@@ -73,6 +73,7 @@ export function helpMenu(options: StandardMenuOptions): MenuItemConstructorOptio
             label: "Frontend",
             submenu: [
               { label: "Choose Build Folder…", click: frontend.choose },
+              { label: "Development Server…", click: () => options.openSettings("frontend") },
               { id: RESTORE_FRONTEND, label: "Restore Default Frontend", click: frontend.restore },
             ],
           },

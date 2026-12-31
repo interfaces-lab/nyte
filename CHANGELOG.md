@@ -69,6 +69,7 @@
 - The menus and buttons in Settings share one pill shape. A provider's Connected menu in Settings › Models is a pill like the Models button beside it, without the green dot.
 - The Connected menu in Settings › Models has one **Add Account** item, which opens the ways to sign in when there are several. Grok Build is offered in Add Provider, and has a row once it is installed or signed in.
 - Settings › Models calls the ChatGPT account ChatGPT. It was called Codex, like the Codex app in the same list.
+- **Settings › Frontend** opens chat windows from a build folder or a local development server. **Help › Frontend › Restore Default Frontend** works even when the custom page cannot load.
 
 ### iPhone
 

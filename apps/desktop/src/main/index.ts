@@ -899,7 +899,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(async ([, startedProxy]) =>
     frontend: localProxy === undefined ? undefined : frontendMenu(frontend),
     about: showAbout,
     checkForUpdates: () => void checkForUpdates(),
-    openSettings: () => openSettings(),
+    openSettings,
     openLink: openExternalLink,
     app: {
       dispatch: (command) => sendToNyte(SHELL_CHANNELS.onMenuCommand, command),

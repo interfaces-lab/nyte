@@ -181,7 +181,7 @@ test("the sidebar has the Nyte Server entry with its status, then pages in three
 
   expect(groups(host)).toEqual([
     ["Nyte ServerRunning"],
-    ["General", "Appearance", "Editor"],
+    ["General", "Appearance", "Editor", "Frontend"],
     ["Chats", "Models", "Notifications"],
     ["Usage"],
   ]);

@@ -5,6 +5,7 @@ import type { IconName } from "@nyte-ai/ui/icon";
 import type { ReactNode } from "react";
 import { AppearanceSettings } from "./appearance.tsx";
 import { EditorSettings } from "./editor.tsx";
+import { FrontendSettings } from "./frontend.tsx";
 import { GeneralSettings } from "./general.tsx";
 import { ModelsSettings } from "./models.tsx";
 import { NotificationsSettings } from "./notifications.tsx";
@@ -158,6 +159,19 @@ export const SETTINGS_PAGES = {
       "confirm",
     ],
     View: () => <EditorSettings />,
+  },
+  frontend: {
+    title: "Frontend",
+    icon: "browser",
+    group: "this-mac",
+    keywords: [
+      "custom frontend",
+      "build folder",
+      "development server",
+      "localhost",
+      "restore default",
+    ],
+    View: () => <FrontendSettings />,
   },
   chats: {
     title: "Chats",
