@@ -2,166 +2,170 @@
 
 ## Sidebar navigation
 
-Source: `apps/desktop/src/renderer/sidebar/sidebar.tsx#PrimaryActions`
-Opens from: always at the top of the sidebar, inside `nav` "Sessions and workspaces"
-States: new-chat-selected (a draft is focused and the list below does not show it), customize-selected (Customize fills the main area), default (neither)
+Source: `apps/desktop/src/renderer/sidebar/sidebar.tsx#PinnedActions`
+Opens from: the top of the sidebar, above the scrolling list
+States: New Chat is selected when the active draft has no row. Hover or focus shows a shortcut.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| nav.new-chat | New Chat (hint ⌘N, or Ctrl N) | row | new-chat | click | Focused pane shows an empty [New chat screen]; an untouched one that is already open is focused instead. Composer takes focus | renderer/sidebar/sidebar.tsx:130 |
-| nav.search | Search (hint ⌘K, or Ctrl K) | row | search | click | Opens [Search palette] | renderer/sidebar/sidebar.tsx:146 |
-| nav.customize | Customize | row | customize | click | Main area is replaced by [Customize]; row shows selected | renderer/sidebar/sidebar.tsx:158 |
-| nav.settings | Settings (hint ⌘, or Ctrl ,) | row | settings | click | Opens the separate [Settings window] | renderer/sidebar/sidebar.tsx:171 |
+| nav.new-chat | New Chat (⌘N or Ctrl N) | row | new-chat | click | Opens or focuses an unused [New chat screen] and focuses its composer | renderer/sidebar/sidebar.tsx:135 |
+| nav.search | Search (⌘K or Ctrl K) | row | search | click | Opens [Search palette] | renderer/sidebar/sidebar.tsx:152 |
+| nav.settings | Settings (⌘, or Ctrl ,) | row | settings | click | Opens the separate [Settings window] | renderer/sidebar/sidebar.tsx:164 |
 
 ## Sidebar chat list
 
 Source: `apps/desktop/src/renderer/sidebar/chats-section.tsx#ChatsSection`
-Opens from: below the navigation rows; scrolls with the Pinned section
-States: projects (default, header "Projects", chats inside folder rows), flat (grouping None, header "Chats"), by-status (header "Status", groups "Needs You", "Working", "Stopped" with counts), grouped-by-updated (labels "Today", "Yesterday", "Last 7 Days", "Last 30 Days", "Older" inside each folder), grouped-by-environment (label "Local" inside each folder), collapsed (section header closed), pinned-section (header "Pinned"; hidden when flat or by status, or when no chat is pinned), empty-filtered ("No chats match these filters" with Clear Filters), empty-folder ("No chats yet", when a folder has chats but none are left to list, such as all pinned), empty-status ("Nothing needs you"), needs-you-dot (on the status toggle when a chat needs you and by-status is off), folders-loading (folder rows absent until the workspace list arrives; the launch splash normally covers this), has-more (Show More row)
+Opens from: below [Sidebar navigation]
+States: Project shows Pinned, Home and folders. Updated adds date labels inside folders. None shows a flat list. Status puts drafts above Needs You, Working and Stopped, with [Settled section] at the bottom. Empty states include "No chats yet", "All chats are pinned", "Nothing needs you", "No chats match" for a title query and "No chats match these filters" for menu filters.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| list.section-toggle | {Projects \| Chats \| Status} | toggle | chevron | click | Folds or unfolds the whole section | renderer/sidebar/chats-section.tsx:46 |
-| list.show-by-status | Show by status; with a dot: "Show by status, {n} chat needs you" or "Show by status, {n} chats need you". Tooltip "Show by Status" or "Show by Project" | toggle | eye | click | Swaps the list between projects and status groups; status mode also shows the [Settled section] and hides Pinned | renderer/sidebar/filter.tsx:125 |
-| list.customize-sidebar | Customize sidebar | icon-button | filters | click | Opens [Sidebar view menu]; drawn pressed while any filter is on | renderer/sidebar/filter.tsx:148 |
-| list.open-folder | Open folder. Tooltip "Open Folder" | icon-button | folder-add | click | Opens [Folder picker]; the picked folder joins the sidebar and becomes the new-chat folder | renderer/sidebar/filter.tsx:319 |
-| list.clear-filters | Clear Filters | row | none | click | Clears the status, environment and archived filters; the full list returns | renderer/sidebar/lists.tsx:77 |
-| list.show-more | Show {n} More, or Show More when only the server knows the count | row | none | click | Reveals up to 8 more rows, loads older chats when needed, and focuses the first new row | renderer/sidebar/lists.tsx:97 |
+| list.clear-filters | Clear Filters | row | none | click | Resets status and archive filters, keeping the title query | renderer/sidebar/lists.tsx:101 |
+| list.show-more | Show {n} More or Show More | row | none | click | Reveals the next rows, loading older chats if needed | renderer/sidebar/lists.tsx:120 |
+| list.retry-archive | Try Again | row | none | click | Retries loading archived chats after an error | renderer/sidebar/lists.tsx:75 |
+
+## Sidebar footer
+
+Source: `apps/desktop/src/renderer/sidebar/sidebar-footer.tsx#SidebarFooter`
+Opens from: the bottom of the sidebar, below [Settled section]
+States: collapsed until hover, focus or a nonempty query. The eye shows an attention dot and announces the count when chats need attention outside Status.
+
+| ID | Control | Kind | Icon | Trigger | Result | Source |
+| --- | --- | --- | --- | --- | --- | --- |
+| list.customize-sidebar | Customize sidebar | icon-button | FilterToggleIcon | click | Opens [Sidebar view menu] above the field | renderer/sidebar/filter.tsx:148 |
+| list.filter | Filter chats | field | none | type | Narrows loaded chat and draft titles by words | renderer/sidebar/sidebar.tsx:571 |
+| list.clear-query | Clear Filter | icon-button | close | click or Escape | Clears the query. Escape on an empty field blurs it | renderer/sidebar/sidebar-footer.tsx:103 |
+| list.show-by-status | Show by status | toggle | eye | click | Switches between Status and the saved grouping, like the titlebar eye | renderer/sidebar/filter.tsx:101 |
+| list.open-folder | Open Folder | icon-button | folder-add | click | Opens [Folder picker] and adds the selected folder | renderer/sidebar/sidebar-footer.tsx:39 |
+
+## Sidebar view options
+
+Source: `apps/desktop/src/renderer/sidebar/titlebar-view-toggles.tsx#ViewTogglesMenu`
+Opens from: Sidebar view options in [Window frame] when the two buttons do not fit
+States: each check reflects the same preference as its full-width button. The menu stays open after a change.
+
+| ID | Control | Kind | Icon | Trigger | Result | Source |
+| --- | --- | --- | --- | --- | --- | --- |
+| frame.options-status | Status | toggle | eye | click | Switches to or from status groups | renderer/sidebar/titlebar-view-toggles.tsx:59 |
+| frame.options-home | Home | toggle | folder | click | Changes Home visibility in the folder list | renderer/sidebar/titlebar-view-toggles.tsx:67 |
 
 ## Chat row
 
 Source: `apps/desktop/src/renderer/sidebar/sidebar.tsx#ChatRow`
-Opens from: every sidebar list: Pinned, folder, Chats, Status, Settled
-States: default (title, age when Updated is shown), selected (its pane is focused), working (spinner, "Working"), retrying (warning spinner, "Retrying"), waiting (bubble-question, "Waiting for you"), background (layers, "Running in background"), failed (warning, "Failed"), stopped (circle-ban, "Stopped"), unread (dot, "Unread"), settled (no mark), with-ask (second line with the question, or "Waiting for you in the background"), with-failure (second line with the failure text, such as "Rate limit reached. Try again shortly."), with-project (status mode: "{project} · {status}"), untitled ("New Chat"), renaming (inline field), archived (Restore replaces Archive), settleable (status mode: Settle replaces Pin in the hover actions; stopped or needs you, and the server supports it), dragging (see [Chat pane layout])
+Opens from: Pinned, folders, the flat list, status groups and Settled
+States: one line holds the mark, title, optional detail and age. Marks include working, retrying, waiting, running in the background, failed, stopped and unread. A question or failure takes priority over the status label. Status groups add the project. Hover or focus reveals Actions. Deleting shows a busy row.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| chat-row.open | {title} | row | state mark | click | Opens the chat in the focused pane, or focuses the pane that already shows it | renderer/sidebar/sidebar.tsx:409 |
-| chat-row.open-beside | {title} | row | state mark | ⌘ click, Ctrl click, or middle click | Opens the chat in a new pane to the right of the focused one; moves its pane there when it is already open | renderer/sidebar/sidebar.tsx:104 |
-| chat-row.warm | {title} | gesture | none | hover at rest, or pointer down | Loads the chat early; nothing visible | renderer/sidebar/sidebar.tsx:400 |
-| chat-row.rename-start | {title} | gesture | none | double click | Row becomes the rename field with the title selected | renderer/sidebar/sidebar.tsx:412 |
-| chat-row.rename-field | Rename {title} | field | state mark | type; Enter or blur saves, Escape cancels | Title changes, or the old title returns when empty, unchanged or cancelled | renderer/sidebar/sidebar.tsx:352 |
-| chat-row.drag | {title} | drag | none | drag 4 px or more with the primary button (not touch) | [Chat drag ghost] follows the pointer; panes show a drop preview | renderer/sidebar/sidebar.tsx:407 |
-| chat-row.pin | Pin {title} or Unpin {title}. Title "Pin" or "Unpin" | icon-button | pin or unpin | click (shown on hover or focus) | Chat moves into or out of Pinned | renderer/sidebar/sidebar.tsx:450 |
-| chat-row.settle | Settle {title}. Title "Settle" | icon-button | checkmark | click (shown on hover or focus, in status mode) | Chat becomes settled; if it was open, the next chat that needs you opens | renderer/sidebar/sidebar.tsx:459 |
-| chat-row.archive | Archive {title} or Restore {title}. Title "Archive" or "Restore" | icon-button | archive or unarchive | click (shown on hover or focus) | Row leaves the list. Archive shows the archived toast in [Toasts], and with one pane open on that chat the neighbouring chat opens | renderer/sidebar/sidebar.tsx:468 |
-| chat-row.menu | Options for {title} | gesture | none | right click | Opens [Chat row menu] | renderer/sidebar/sidebar.tsx:486 |
+| chat-row.open | {title} | row | state mark | click | Opens the chat or focuses the pane showing it | renderer/sidebar/sidebar.tsx:447 |
+| chat-row.open-beside | {title} | row | state mark | ⌘ click, Ctrl click or middle click | Opens or moves the chat to the right | renderer/sidebar/sidebar.tsx:113 |
+| chat-row.warm | {title} | gesture | none | hover at rest or pointer down | Starts loading the chat | renderer/sidebar/sidebar.tsx:438 |
+| chat-row.rename-start | {title} | gesture | none | double click | Selects the title in an inline field | renderer/sidebar/sidebar.tsx:450 |
+| chat-row.rename-field | Rename {title} | field | state mark | Enter, blur or Escape | Enter or blur saves a changed, nonempty title. Escape cancels. Enter and Escape return focus to the row | renderer/sidebar/sidebar.tsx:357 |
+| chat-row.drag | {title} | drag | none | drag with the primary button | Shows [Chat drag ghost] and a pane drop preview | renderer/sidebar/sidebar.tsx:442 |
+| chat-row.actions | Actions for {title} | icon-button | more-horizontal | click | Opens [Chat row menu] | renderer/sidebar/sidebar.tsx:474 |
+| chat-row.menu | Options for {title} | gesture | none | right click | Opens [Chat row menu] at the pointer | renderer/sidebar/sidebar.tsx:495 |
 
 ## Chat row menu
 
-Source: `apps/desktop/src/renderer/sidebar/sidebar.tsx#ChatRow`
-Opens from: right click on a [Chat row]
-States: default (Pin Chat, Archive Chat), pinned (Unpin Chat), archived (Restore Chat), settleable (adds Settle Chat)
+Source: `apps/desktop/src/renderer/sidebar/chat-menu.tsx#ChatMenuItems`
+Opens from: Actions or right click on a [Chat row]
+States: Open to the Side is disabled at the pane limit. Working, retrying and waiting disable Fork and moves. Pinned and archived rows reverse their actions.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| chat-menu.open-side | Open to the Side | context-item | split-right | click | Same as chat-row.open-beside | renderer/sidebar/sidebar.tsx:488 |
-| chat-menu.pin | Pin Chat or Unpin Chat | context-item | pin or unpin | click | Chat moves into or out of Pinned | renderer/sidebar/sidebar.tsx:492 |
-| chat-menu.rename | Rename Chat… | context-item | pencil | click | Row becomes the rename field | renderer/sidebar/sidebar.tsx:495 |
-| chat-menu.settle | Settle Chat | context-item | checkmark | click | Same as chat-row.settle | renderer/sidebar/sidebar.tsx:499 |
-| chat-menu.archive | Archive Chat or Restore Chat | context-item | archive or unarchive | click | Same as chat-row.archive | renderer/sidebar/sidebar.tsx:503 |
-| chat-menu.delete | Delete Chat… | context-item | trash | click | Opens [Delete Chat dialog] | renderer/sidebar/sidebar.tsx:507 |
+| chat-menu.open-side | Open to the Side | menu-item | split-right | click | Same as chat-row.open-beside | renderer/sidebar/sidebar.tsx:399 |
+| chat-menu.pin | Pin Chat or Unpin Chat | menu-item | pin or unpin | click | Changes whether the chat is pinned | renderer/sidebar/chat-menu.tsx:64 |
+| chat-menu.rename | Rename Chat… | menu-item | pencil | click | Selects the title in the row | renderer/sidebar/chat-menu.tsx:72 |
+| chat-menu.fork | Fork Chat | menu-item | fork | click | Creates and opens the copy | renderer/sidebar/chat-menu.tsx:76 |
+| chat-menu.continue | Continue On | menu-item | devices | hover or click | Lists destinations for a folder chat with another host available | renderer/hosts/move-chat.tsx:279 |
+| chat-menu.bring-changes | Bring Changes to {computer}… | menu-item | arrow-down | click | Brings remote changes back to this computer | renderer/hosts/move-chat.tsx:295 |
+| chat-menu.copy | Copy | menu-item | copy | hover or click | Opens a submenu for Title, Folder Path when present, and Chat ID | renderer/sidebar/chat-menu.tsx:87 |
+| chat-menu.settle | Settle Chat | menu-item | checkmark | click | Settles a stopped chat or one needing attention unless it is waiting for an answer | renderer/sidebar/chat-menu.tsx:104 |
+| chat-menu.archive | Archive Chat or Restore Chat | menu-item | archive or unarchive | click | Moves the row between live and archived chats. Archive offers Undo | renderer/sidebar/chat-menu.tsx:108 |
+| chat-menu.delete | Delete Chat… | menu-item | trash | click | Opens [Delete Chat dialog] | renderer/sidebar/chat-menu.tsx:116 |
 
 ## Folder row
 
-Source: `apps/desktop/src/renderer/sidebar/lists.tsx#WorkspaceRow`
-Opens from: the "Projects" list, one per folder, plus "Home" for chats outside every folder
-States: expanded (folder-open), collapsed (folder; the open chat's row stays visible), active (holds the focused chat or draft), pinned (pin glyph, "Pinned"), unavailable (dimmed, title "{path} (folder unavailable, saved chats are still available)", New Chat disabled), renaming (inline field), home (named "Home"; only shown while it lists a chat)
+Source: `apps/desktop/src/renderer/sidebar/lists.tsx#WorkspaceGroup`
+Opens from: Project or Updated grouping. Home holds chats outside folders.
+States: a pinned folder has a pin beside its name. A collapsed folder retains the selected chat. Unavailable folders are dimmed. The label has no left-click or keyboard action.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| folder-row.toggle | {name} | row | folder or folder-open; chevron-down on hover | click | Folds or unfolds the folder's chats | renderer/sidebar/lists.tsx:566 |
-| folder-row.new-chat | New Chat in {name} | icon-button | new-chat-folder | click (shown on hover or focus) | Unfolds the folder and opens [New chat screen] set to it | renderer/sidebar/lists.tsx:597 |
-| folder-row.rename-field | Rename {name} | field | folder | type; Enter or blur saves, Escape cancels | Folder name changes; a refusal shows "Couldn't change the folder." in [Toasts] | renderer/sidebar/lists.tsx:544 |
-| folder-row.menu | Options for {name} | gesture | none | right click | Opens [Folder row menu] | renderer/sidebar/lists.tsx:617 |
+| folder-row.rename-field | Rename {name} | field | none | Enter, blur or Escape | Enter or blur saves. Escape cancels | renderer/sidebar/lists.tsx:578 |
+| folder-row.menu | Options for {name} | gesture | none | right click | Opens [Folder row menu] | renderer/sidebar/lists.tsx:601 |
 
 ## Folder row menu
 
-Source: `apps/desktop/src/renderer/sidebar/lists.tsx#WorkspaceRow`
+Source: `apps/desktop/src/renderer/sidebar/lists.tsx#WorkspaceGroup`
 Opens from: right click on a [Folder row]
-States: folder (all items), home (no pin, rename or move items), unavailable (New Chat disabled), no-unread (Mark All as Read absent), no-chats (Archive All Chats… absent), at-edge (Move Up or Move Down disabled at the ends of the pinned or unpinned block)
+States: Home has Hide Home in place of Remove Folder and omits pin, rename and move. New Chat is disabled for unavailable folders. Move Up and Move Down stop at the edges of each pinned or unpinned group.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| folder-menu.new-chat | New Chat | context-item | new-chat-folder | click | Same as folder-row.new-chat | renderer/sidebar/lists.tsx:486 |
-| folder-menu.pin | Pin Folder or Unpin Folder | context-item | pin or unpin | click | Folder moves into or out of the pinned block and gains or loses the pin glyph | renderer/sidebar/lists.tsx:495 |
-| folder-menu.rename | Rename Folder… | context-item | pencil | click | Row becomes the rename field | renderer/sidebar/lists.tsx:501 |
-| folder-menu.move-up | Move Up | context-item | arrow-up | click | Folder swaps with the one above | renderer/sidebar/lists.tsx:504 |
-| folder-menu.move-down | Move Down | context-item | arrow-down | click | Folder swaps with the one below | renderer/sidebar/lists.tsx:511 |
-| folder-menu.mark-read | Mark All as Read | context-item | eye | click | Unread dots clear on the folder's chats | renderer/sidebar/lists.tsx:521 |
-| folder-menu.archive-all | Archive All Chats… | context-item | archive | click | Archives every chat in the folder at once, with no confirmation; one toast "{n} chats archived" with Undo | renderer/sidebar/lists.tsx:526 |
-| folder-menu.remove | Remove | context-item | trash | click | Folder: opens [Remove folder dialog], or removes at once after "Don't ask again". Home: the Home row is hidden | renderer/sidebar/lists.tsx:531 |
+| folder-menu.fold | Collapse Folder or Expand Folder | menu-item | collapse or expand | click | Folds or reveals the folder's rows | renderer/sidebar/lists.tsx:512 |
+| folder-menu.new-chat | New Chat | menu-item | new-chat-folder | click | Expands the folder and opens [New chat screen] there | renderer/sidebar/lists.tsx:516 |
+| folder-menu.pin | Pin Folder or Unpin Folder | menu-item | pin or unpin | click | Moves the folder into or out of the pinned group | renderer/sidebar/lists.tsx:525 |
+| folder-menu.rename | Rename Folder… | menu-item | pencil | click | Replaces the label with a field | renderer/sidebar/lists.tsx:531 |
+| folder-menu.move-up | Move Up | menu-item | arrow-up | click | Swaps with the folder above | renderer/sidebar/lists.tsx:534 |
+| folder-menu.move-down | Move Down | menu-item | arrow-down | click | Swaps with the folder below | renderer/sidebar/lists.tsx:541 |
+| folder-menu.mark-read | Mark All as Read | menu-item | eye | click | Clears unread marks when present | renderer/sidebar/lists.tsx:551 |
+| folder-menu.archive-all | Archive All Chats… | menu-item | archive | click | Reads all chats in the folder and opens [Archive folder chats dialog] | renderer/sidebar/lists.tsx:556 |
+| folder-menu.hide-home | Hide Home | menu-item | eye | click | Hides Home and offers Undo | renderer/sidebar/lists.tsx:562 |
+| folder-menu.remove | Remove Folder… or Remove Folder | menu-item | trash | click | Opens [Remove folder dialog] or removes immediately if confirmation is off | renderer/sidebar/lists.tsx:567 |
 
 ## Draft row
 
 Source: `apps/desktop/src/renderer/sidebar/sidebar.tsx#DraftRow`
-Opens from: top of the open folder's list, or of the Chats or Status list, for each unsent new chat
-States: default (dot labelled "Draft", age), selected (its pane is focused), untitled ("New Chat"), hidden (Archived is on, or the status or environment filter excludes drafts)
+Opens from: above chats in a folder or at the top of a flat or status list
+States: draft dot, title and age. Archived and status filters can hide drafts.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| draft-row.open | {title}. Title "Draft: {title}" | row | draft dot | click | Shows the draft in [New chat screen] | renderer/sidebar/sidebar.tsx:226 |
-| draft-row.delete | Delete Draft: {title} | icon-button | trash | click (shown on hover or focus) | Draft and its text go away with no confirmation; its pane closes, or becomes an empty new chat when it is the only pane | renderer/sidebar/sidebar.tsx:239 |
-| draft-row.menu-delete | Delete Draft, in the menu "Options for draft: {title}" | context-item | trash | right click, then click | Same as draft-row.delete | renderer/sidebar/sidebar.tsx:254 |
+| draft-row.open | Draft: {title} | row | draft dot | click | Shows the draft in [New chat screen] | renderer/sidebar/sidebar.tsx:220 |
+| draft-row.delete | Delete Draft: {title} | icon-button | trash | click on hover or focus | Discards the draft and offers Undo | renderer/sidebar/sidebar.tsx:235 |
+| draft-row.menu-delete | Delete Draft | context-item | trash | right click, then click | Same as draft-row.delete | renderer/sidebar/sidebar.tsx:246 |
 
 ## Sidebar view menu
 
-Source: `apps/desktop/src/renderer/sidebar/filter.tsx#WorkspaceControls`
-Opens from: Customize sidebar in the [Sidebar chat list] header
-States: default (no Reset), filtered (Reset shown, trigger pressed), by-status (Grouping and Collapse All Projects absent)
+Source: `apps/desktop/src/renderer/sidebar/filter.tsx#ViewMenu`
+Opens from: Customize sidebar in [Sidebar footer]
+States: the icon becomes a funnel when the menu is open or a filter or query is active. Status mode hides Grouping. Status and None hide Collapse All Projects. Reset appears for status and archive filters.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| view-menu.grouping | Grouping | menu-item | folder | hover or click | Opens a submenu with the four grouping choices | renderer/sidebar/filter.tsx:162 |
-| view-menu.grouping-none | None | select | list | click | Flat list headed "Chats"; menu stays open | renderer/sidebar/filter.tsx:170 |
-| view-menu.grouping-project | Project | select | folder | click | Folder rows headed "Projects"; menu stays open | renderer/sidebar/filter.tsx:173 |
-| view-menu.grouping-updated | Updated | select | clock | click | Folder rows with date labels; menu stays open | renderer/sidebar/filter.tsx:176 |
-| view-menu.grouping-environment | Environment | select | globe | click | Folder rows with a "Local" label; menu stays open | renderer/sidebar/filter.tsx:179 |
-| view-menu.sort | Sort | menu-item | chevron-up-down | hover or click | Opens a submenu with the three orders | renderer/sidebar/filter.tsx:187 |
-| view-menu.sort-created | Created | select | new-chat | click | Newest created first; menu stays open | renderer/sidebar/filter.tsx:195 |
-| view-menu.sort-updated | Updated | select | clock | click | Latest activity first; menu stays open | renderer/sidebar/filter.tsx:198 |
-| view-menu.sort-status | Status | select | status | click | Waiting and failed first, then working; menu stays open | renderer/sidebar/filter.tsx:201 |
-| view-menu.show | Show | menu-item | eye | hover or click | Opens a submenu with Home and Updated | renderer/sidebar/filter.tsx:208 |
-| view-menu.show-home | Home | toggle | none | click | Shows or hides the Home folder row | renderer/sidebar/filter.tsx:210 |
-| view-menu.show-updated | Updated | toggle | clock | click | Shows or hides the age on chat rows | renderer/sidebar/filter.tsx:215 |
-| view-menu.reset | Reset, beside the "Filters" label | menu-item | none | click | Clears every filter; menu stays open | renderer/sidebar/filter.tsx:236 |
-| view-menu.status | Status | menu-item | status | hover or click | Opens a submenu of statuses | renderer/sidebar/filter.tsx:246 |
-| view-menu.status-needs-you | Needs You | toggle | bubble-question mark | click | Adds or removes this status filter | renderer/sidebar/filter.tsx:249 |
-| view-menu.status-working | Working | toggle | spinner mark | click | Adds or removes this status filter | renderer/sidebar/filter.tsx:249 |
-| view-menu.status-stopped | Stopped | toggle | circle-ban | click | Adds or removes this status filter | renderer/sidebar/filter.tsx:249 |
-| view-menu.status-draft | Draft | toggle | draft | click | Adds or removes this status filter | renderer/sidebar/filter.tsx:249 |
-| view-menu.status-settled | Settled | toggle | checkmark | click | Adds or removes this status filter | renderer/sidebar/filter.tsx:249 |
-| view-menu.environment | Environment | menu-item | globe | hover or click | Opens a submenu of environments | renderer/sidebar/filter.tsx:273 |
-| view-menu.environment-cloud | Cloud | toggle | cloud | click | Alone, it always empties the list: every chat counts as Local | renderer/sidebar/filter.tsx:276 |
-| view-menu.environment-local | Local | toggle | computer | click | Filter turns on; no row changes, for the same reason | renderer/sidebar/filter.tsx:276 |
-| view-menu.archived | Archived | toggle | archive | click | List shows only archived chats, or the live ones again | renderer/sidebar/filter.tsx:297 |
-| view-menu.collapse-all | Collapse All Projects | menu-item | folder | click | Folds every folder row; with grouping None it folds the Chats section | renderer/sidebar/filter.tsx:308 |
+| view-menu.grouping | Grouping | menu-item | folder | hover or click | Opens the three grouping choices | renderer/sidebar/filter.tsx:164 |
+| view-menu.grouping-none | None | select | list | click | Shows a flat list | renderer/sidebar/filter.tsx:172 |
+| view-menu.grouping-project | Project | select | folder | click | Groups chats by folder | renderer/sidebar/filter.tsx:175 |
+| view-menu.grouping-updated | Updated | select | clock | click | Adds date labels inside folders | renderer/sidebar/filter.tsx:178 |
+| view-menu.sort | Sort | menu-item | chevron-up-down | hover or click | Opens the three sort orders | renderer/sidebar/filter.tsx:186 |
+| view-menu.sort-created | Created | select | new-chat | click | Newest created first | renderer/sidebar/filter.tsx:194 |
+| view-menu.sort-updated | Updated | select | clock | click | Latest activity first | renderer/sidebar/filter.tsx:197 |
+| view-menu.sort-status | Status | select | status | click | Waiting and failed first, then working | renderer/sidebar/filter.tsx:200 |
+| view-menu.show | Show | menu-item | eye | hover or click | Opens Home and Updated | renderer/sidebar/filter.tsx:207 |
+| view-menu.show-home | Home | toggle | none | click | Changes the same preference as Home in [Window frame] | renderer/sidebar/filter.tsx:209 |
+| view-menu.show-updated | Updated | toggle | clock | click | Shows or hides the age on chat rows | renderer/sidebar/filter.tsx:214 |
+| view-menu.reset | Reset | menu-item | none | click | Clears status and archive filters, keeping the title query | renderer/sidebar/filter.tsx:235 |
+| view-menu.status | Status | menu-item | status | hover or click | Opens the status filters | renderer/sidebar/filter.tsx:245 |
+| view-menu.status-needs-you | Needs You | toggle | bubble-question | click | Includes or excludes this status | renderer/sidebar/filter.tsx:248 |
+| view-menu.status-working | Working | toggle | spinner | click | Includes or excludes this status | renderer/sidebar/filter.tsx:248 |
+| view-menu.status-stopped | Stopped | toggle | circle-ban | click | Includes or excludes this status | renderer/sidebar/filter.tsx:248 |
+| view-menu.status-draft | Draft | toggle | draft | click | Includes or excludes this status | renderer/sidebar/filter.tsx:248 |
+| view-menu.status-settled | Settled | toggle | checkmark | click | Includes or excludes this status | renderer/sidebar/filter.tsx:248 |
+| view-menu.archived | Archived | toggle | archive | click | Switches between archived and live chats | renderer/sidebar/filter.tsx:271 |
+| view-menu.collapse-all | Collapse All Projects | menu-item | folder | click | Folds all folders and Home | renderer/sidebar/filter.tsx:282 |
 
 ## Settled section
 
 Source: `apps/desktop/src/renderer/sidebar/lists.tsx#SettledSection`
-Opens from: pinned under the list while Show by status is on
-States: hidden (no settled chats, or by-status is off), collapsed (default), expanded (own scroll area, 10 rows first), count-partial (count ends in "+" when older chats are not loaded)
+Opens from: above [Sidebar footer] in Status when there are settled chats
+States: collapsed or expanded with separate scrolling. Shows ten rows initially or enough to include the selection. The count ends in "+" when older chats remain unloaded.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| settled.toggle | Settled {n} or Settled {n}+ | toggle | chevron | click | Shows or hides the settled [Chat row] list | renderer/sidebar/lists.tsx:272 |
-| settled.show-more | Show {n} More | row | none | click | Reveals up to 8 more settled rows | renderer/sidebar/lists.tsx:291 |
-
-## Account menu
-
-Source: `apps/desktop/src/renderer/sidebar/profile-footer.tsx#ProfileFooter`
-Opens from: the footer row at the bottom of the sidebar
-States: signed-in (GitHub login and avatar), avatar-broken (user icon instead), signed-out (machine name, laptop icon), cli-missing (machine name, laptop icon), unknown-account (no GitHub group in the menu), no-machine-name ("This Mac" or "This Computer")
-
-| ID | Control | Kind | Icon | Trigger | Result | Source |
-| --- | --- | --- | --- | --- | --- | --- |
-| account.open | {GitHub login \| machine name \| This Mac \| This Computer} | row | avatar, user or laptop | click | Opens this menu above the row | renderer/sidebar/profile-footer.tsx:78 |
-| account.check-updates | Check for Updates… | menu-item | none | click | Opens one of the [Update dialogs] | renderer/sidebar/profile-footer.tsx:101 |
-| account.github-profile | {GitHub login}, under "GitHub" | menu-item | github | click | Opens the profile in the default browser | renderer/sidebar/profile-footer.tsx:45 |
-| account.github-sign-in | Sign In to GitHub…, under "GitHub" | menu-item | github | click | Opens the GitHub CLI login help page in the default browser | renderer/sidebar/profile-footer.tsx:47 |
-| account.github-install | Install GitHub CLI, under "GitHub" | menu-item | github | click | Opens cli.github.com in the default browser | renderer/sidebar/profile-footer.tsx:48 |
-| account.feedback | Give Feedback | menu-item | bubble-heart | click | Opens the GitHub new issue page in the default browser | renderer/sidebar/profile-footer.tsx:111 |
+| settled.toggle | Settled {n} or Settled {n}+ | toggle | chevron | click | Shows or hides the settled chats | renderer/sidebar/lists.tsx:296 |
+| settled.show-more | Show {n} More | row | none | click | Reveals the next settled chats | renderer/sidebar/lists.tsx:315 |
 
 ## Chat pane header
 
@@ -200,7 +204,7 @@ States: default (all items), pinned (Unpin Chat), subagent (Pin Chat disabled, t
 ## Chat pane layout
 
 Source: `apps/desktop/src/renderer/layout/pane-layout.tsx#PaneLayout`
-Opens from: the main area whenever [Customize] is not shown; panes stay as they were left per window
+Opens from: the main area of a Nyte window. Each window remembers its panes.
 States: loading (main area empty until the saved layout arrives), single, split (up to six panes, each at least 320 by 200 px), zoomed (one pane fills the area), resizing, drop-edge (half of the target pane highlighted), drop-center (whole target pane highlighted; also used when a split would not fit), drop-refused (no highlight over the pane that already shows the chat), layout-refused ("Couldn't change the layout." in [Toasts])
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
@@ -296,22 +300,25 @@ States: recent (no text: "Recent chats", then "Actions"), results ("Chats" and "
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| search.input | Search (placeholder "Search chats and actions…", hint ⌘K) | field | search | type | Results filter by words in title, folder and keywords | renderer/sidebar/chat-search.tsx:346 |
-| search.clear | None | shortcut | none | Enter with no results | Text clears | renderer/sidebar/chat-search.tsx:350 |
+| search.input | Search (placeholder "Search chats and actions…", hint ⌘K) | field | search | type | Results filter by words in title, folder and keywords | renderer/sidebar/chat-search.tsx:419 |
+| search.clear | None | shortcut | none | Enter with no results | Text clears | renderer/sidebar/chat-search.tsx:422 |
 | search.navigate | None | shortcut | none | Up and Down, then Enter | Moves the highlight; Enter runs it | packages/ui/src/command.tsx:284 |
-| search.close | None | shortcut | none | Escape, ⌘K again, or click outside | Palette closes | renderer/sidebar/chat-search.tsx:234 |
-| search.tab-all | All | tab | none | click | Chats, actions and settings | renderer/sidebar/chat-search.tsx:367 |
-| search.tab-chats | Chats | tab | none | click | Chats only | renderer/sidebar/chat-search.tsx:367 |
-| search.tab-actions | Actions | tab | none | click | New Chat and Open Folder… only | renderer/sidebar/chat-search.tsx:367 |
-| search.tab-settings | Settings | tab | none | click | Settings items only | renderer/sidebar/chat-search.tsx:367 |
-| search.chat | {title}, with age | row | state mark | click or Enter | Palette closes; chat opens in the focused pane | renderer/sidebar/chat-search.tsx:296 |
-| search.new-chat | New Chat (⌘N) | row | new-chat | click or Enter | Opens [New chat screen] | renderer/sidebar/chat-search.tsx:97 |
-| search.open-folder | Open Folder… (⌘O) | row | folder-open | click or Enter | Opens [Folder picker] | renderer/sidebar/chat-search.tsx:106 |
-| search.settings | Settings (⌘,) | row | settings | click or Enter | Opens [Settings window] | renderer/sidebar/chat-search.tsx:135 |
-| search.appearance | Appearance | row | canvas-grid | click or Enter | Opens [Settings window] on Appearance | renderer/sidebar/chat-search.tsx:143 |
-| search.providers | Providers | row | box-3d | click or Enter | Opens [Settings window] on the page titled Models | renderer/sidebar/chat-search.tsx:150 |
-| search.server | Server | row | server | click or Enter | Opens [Settings window] on the page titled Nyte Server | renderer/sidebar/chat-search.tsx:157 |
-| search.usage | Usage | row | trending | click or Enter | Opens [Settings window] on Usage | renderer/sidebar/chat-search.tsx:164 |
+| search.close | None | shortcut | none | Escape, ⌘K again, or click outside | Palette closes | renderer/sidebar/chat-search.tsx:273 |
+| search.tab-all | All | tab | none | click | Chats, actions and settings | renderer/sidebar/chat-search.tsx:436 |
+| search.tab-chats | Chats | tab | none | click | Chats only | renderer/sidebar/chat-search.tsx:436 |
+| search.tab-actions | Actions | tab | none | click | New Chat, Open Folder… and Restart Onboarding | renderer/sidebar/chat-search.tsx:436 |
+| search.tab-settings | Settings | tab | none | click | Settings items only | renderer/sidebar/chat-search.tsx:436 |
+| search.chat | {title}, with age | row | state mark | click or Enter | Palette closes; chat opens in the focused pane | renderer/sidebar/chat-search.tsx:381 |
+| search.new-chat | New Chat (⌘N) | row | new-chat | click or Enter | Opens [New chat screen] | renderer/sidebar/chat-search.tsx:103 |
+| search.open-folder | Open Folder… (⌘O) | row | folder-open | click or Enter | Opens [Folder picker] | renderer/sidebar/chat-search.tsx:112 |
+| search.restart-onboarding | Restart Onboarding | row | sparkle | click or Enter | Opens onboarding again | renderer/sidebar/chat-search.tsx:124 |
+| search.settings | Settings (⌘,) | row | settings | click or Enter | Opens [Settings window] | renderer/sidebar/chat-search.tsx:153 |
+| search.appearance | Appearance | row | canvas-grid | click or Enter | Opens [Settings window] on Appearance | renderer/sidebar/chat-search.tsx:162 |
+| search.providers | Providers | row | box-3d | click or Enter | Opens [Settings window] on the page titled Models | renderer/sidebar/chat-search.tsx:169 |
+| search.server | Server | row | server | click or Enter | Opens [Settings window] on the page titled Nyte Server | renderer/sidebar/chat-search.tsx:176 |
+| search.usage | Usage | row | trending | click or Enter | Opens [Settings window] on Usage | renderer/sidebar/chat-search.tsx:181 |
+| search.mcp | MCP Servers | row | mcp | click or Enter | Opens [Settings window] on MCP Servers | renderer/sidebar/chat-search.tsx:184 |
+| search.skills | Skills | row | skills | click or Enter | Opens [Settings window] on Skills | renderer/sidebar/chat-search.tsx:191 |
 
 ## Window frame
 
@@ -321,20 +328,23 @@ States: sidebar-open (200 to 420 px wide, 250 by default), sidebar-hidden, sideb
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| frame.toggle-sidebar | Hide sidebar or Show sidebar, with ", a chat needs you" added in attention. Tooltip "Hide Sidebar" or "Show Sidebar" with ⌘B, or Ctrl B | toggle | PanelToggleIcon left | click | Sidebar slides away or back | renderer/chrome/titlebar.tsx:31 |
+| frame.toggle-sidebar | Hide sidebar or Show sidebar, with ", a chat needs you" added in attention. Tooltip "Hide Sidebar" or "Show Sidebar" with ⌘B, or Ctrl B | toggle | PanelToggleIcon left | click | Sidebar slides away or back | renderer/chrome/titlebar.tsx:32 |
 | frame.switch-nyte | Nyte, in the group "Window" (tooltip ⌃⇧1) | toggle | moon | click | Already here; nothing happens | renderer/shell/window-switch.tsx:15 |
 | frame.switch-code | Nyte Code, in the group "Window" (tooltip ⌃⇧2) | toggle | code-brackets | click | Opens or raises the [Nyte Code window] for the chat's folder; without a folder, [Folder picker] first | renderer/shell/window-switch.tsx:16 |
-| frame.resize-sidebar | Resize sidebar | drag | none | drag | Sidebar width follows; Escape cancels | renderer/shell/layout.tsx:108 |
-| frame.resize-sidebar-step | Resize sidebar | shortcut | none | Left and Right (16 px), Shift with them (64 px), Home (200 px), End (420 px) | Sidebar width changes | renderer/shell/layout.tsx:114 |
-| frame.resize-sidebar-reset | Resize sidebar | gesture | none | double click | Width returns to 250 px | renderer/shell/layout.tsx:125 |
-| frame.float-sidebar | None | gesture | none | hover within 8 px of the left edge while the sidebar is hidden | Sidebar floats in; leaves when the pointer goes 24 px past it or out of the window | renderer/sidebar/rail.tsx:66 |
+| frame.sidebar-status | Show by status | toggle | eye | click | Switches between Status and the saved grouping | renderer/sidebar/titlebar-view-toggles.tsx:22 |
+| frame.sidebar-home | Show Home | toggle | folder | click | Changes whether Home appears in folder views | renderer/sidebar/titlebar-view-toggles.tsx:36 |
+| frame.sidebar-options | Sidebar view options | icon-button | more-horizontal | click | Opens [Sidebar view options] below 242 px with the window switch or 193 px without it | renderer/chrome/titlebar.tsx:82 |
+| frame.resize-sidebar | Resize sidebar | drag | none | drag | Sidebar width follows; Escape cancels | renderer/shell/layout.tsx:105 |
+| frame.resize-sidebar-step | Resize sidebar | shortcut | none | Left and Right (16 px), Shift with them (64 px), Home (200 px), End (420 px) | Sidebar width changes | renderer/shell/layout.tsx:118 |
+| frame.resize-sidebar-reset | Resize sidebar | gesture | none | double click | Width returns to 250 px | renderer/shell/layout.tsx:128 |
+| frame.float-sidebar | None | gesture | none | hover within 8 px of the left edge while the sidebar is hidden | Sidebar floats in; leaves when the pointer goes 24 px past it or out of the window | renderer/sidebar/rail.tsx:70 |
 | frame.move-window | None | drag | none | drag the top band or a header | Window moves | renderer/shell/layout.tsx:83 |
 
 ## Keyboard shortcuts in a Nyte window
 
 Source: `apps/desktop/src/renderer/shell/use-window-commands.ts#useWindowCommands`
 Opens from: any focus in a Nyte window. The [Nyte window menu bar] binds most of the same keys; this handler also accepts Ctrl on macOS, except for the split keys
-States: panes-shown (all apply), customize-shown (split and close do nothing)
+States: the focused pane receives pane commands
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -386,7 +396,7 @@ States: macos (app menu first), other-platforms (About, updates, Settings and Qu
 | menubar.view.focus-composer | View > Focus Composer | menu-item | none | click or CommandOrControl+L | Focused pane's composer takes focus | main/app-menu-template.ts:144 |
 | menubar.view.next-chat | View > Next Chat | menu-item | none | click or Shift+CommandOrControl+] | Opens the chat below in the visible sidebar rows | main/app-menu-template.ts:150 |
 | menubar.view.previous-chat | View > Previous Chat | menu-item | none | click or Shift+CommandOrControl+[ | Opens the chat above | main/app-menu-template.ts:155 |
-| menubar.view.next-needing-you | View > Next Chat That Needs You | menu-item | none | click or Shift+CommandOrControl+J | Opens the next blocked chat, then the next unread one | main/app-menu-template.ts:160 |
+| menubar.view.next-needing-you | View > Next Chat That Needs You | menu-item | none | click or Shift+CommandOrControl+J | Opens the next blocked chat, then the next unread one | main/app-menu-template.ts:78 |
 | menubar.view.actual-size | View > Actual Size | menu-item | none | click or CommandOrControl+0 | Zoom returns to 100% | main/app-menu-template.ts:166 |
 | menubar.view.zoom-in | View > Zoom In | menu-item | none | click or CommandOrControl+Plus | Zoom grows by 10%, up to 200% | main/app-menu-template.ts:171 |
 | menubar.view.zoom-out | View > Zoom Out | menu-item | none | click or CommandOrControl+- | Zoom shrinks by 10%, down to 50% | main/app-menu-template.ts:176 |
@@ -502,28 +512,39 @@ States: asking (title "Trust Folder", the path, "This folder has its own AGENTS.
 | trust.not-now | Not Now | button | none | click, Escape, or click outside | Dialog closes; folder stays untrusted | renderer/screens/folder-trust.tsx:127 |
 | trust.accept | Trust Folder | button | none | click | Dialog closes; chats there use the folder's instructions and skills | renderer/screens/folder-trust.tsx:128 |
 
+## Archive folder chats dialog
+
+Source: `apps/desktop/src/renderer/sidebar/chats-section.tsx#WorkspaceFolders`
+Opens from: Archive All Chats… in [Folder row menu]
+States: shows the chat count, pinned count for multiple chats and up to three names of running chats. These keep running when archived.
+
+| ID | Control | Kind | Icon | Trigger | Result | Source |
+| --- | --- | --- | --- | --- | --- | --- |
+| archive-folder.cancel | Cancel | button | none | click or Escape | Leaves chats in place | renderer/sidebar/chats-section.tsx:258 |
+| archive-folder.confirm | Archive Chat or Archive {n} Chats | button | none | click | Archives the chats in the folder, including pinned chats | renderer/sidebar/chats-section.tsx:259 |
+
 ## Delete Chat dialog
 
-Source: `apps/desktop/src/renderer/sidebar/sidebar.tsx#ChatRow`
+Source: `apps/desktop/src/renderer/sidebar/delete-chat.tsx#useDeleteChat`
 Opens from: Delete Chat… in the [Chat row menu]
-States: confirming ("The chat and its history are deleted. This can't be undone."), failed (dialog already closed; "Couldn't delete the chat." in [Toasts])
+States: "Delete this chat?" warns that deletion is permanent. A running chat also warns that the agent, subagents and commands will stop. Failure shows "Couldn't delete the chat." in [Toasts].
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
 | delete-chat.cancel | Cancel (focused first) | button | none | click or Escape | Dialog closes; focus returns to the row | packages/ui/src/alert-dialog.tsx:59 |
-| delete-chat.confirm | Delete Chat | button | none | click | Row goes away | renderer/sidebar/sidebar.tsx:521 |
+| delete-chat.confirm | Delete Chat or Stop and Delete | button | none | click | Closes the dialog and starts deletion | renderer/sidebar/delete-chat.tsx:60 |
 
 ## Remove folder dialog
 
 Source: `apps/desktop/src/renderer/sidebar/chats-section.tsx#WorkspaceFolders`
-Opens from: Remove in the [Folder row menu] of a folder, unless "Don't ask again" was chosen
-States: confirming (title "Remove {name}", "The folder leaves the sidebar. Its chats stay and move to Home, and the files on disk stay."), pending (buttons busy, cannot close), busy ("A chat in this folder is still working. Stop it, then try again."), error ("Couldn't remove this folder. Try again."). With confirmation off, the last two show as "Couldn't remove {name}" in [Toasts]
+Opens from: Remove Folder… in [Folder row menu] when confirmation is on
+States: asks "Remove {name}?" and explains that chats move to Home and files stay on disk. Removal waits for running chats and subagents to stop. Errors appear in the dialog or in [Toasts] when confirmation is off.
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
 | remove-folder.dont-ask | Don't ask again | toggle | checkbox | click | Kept once Remove Folder is pressed; later removals skip this dialog | packages/ui/src/alert-dialog.tsx:48 |
 | remove-folder.cancel | Cancel (focused first) | button | none | click or Escape | Dialog closes | packages/ui/src/alert-dialog.tsx:59 |
-| remove-folder.confirm | Remove Folder | button | none | click | Folder row goes away; its chats list under Home | renderer/sidebar/chats-section.tsx:224 |
+| remove-folder.confirm | Remove Folder | button | none | click | Folder row goes away; its chats list under Home | renderer/sidebar/chats-section.tsx:281 |
 
 ## About dialog
 
@@ -578,7 +599,7 @@ States: waiting (body "Needs your answer", with sound), failed (body "Failed", w
 ## Update dialogs
 
 Source: `apps/desktop/src/main/updates/update-controller.ts#createUpdateController`
-Opens from: the update item in a menu bar, the [Menu bar extra] or the [Account menu]; native message boxes
+Opens from: the update item in a menu bar or the [Menu bar extra]
 States: up-to-date ("Nyte {version} is up to date"), ready ("Nyte {version} is ready to install", with "Nyte restarts without stopping {n} running chats and {n} jobs."), staged-build (same title, "Built from {commit}. The server keeps running."), check-failed ("Couldn't check for updates" and the cause), download-failed ("Couldn't download Nyte {version}" and the cause), unavailable ("Updates unavailable" and the reason: development build, NYTE_OFFLINE, or not the AppImage)
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
@@ -667,7 +688,7 @@ States: page (arrow keys with ⌘ also go back and forward on macOS), panel (the
 ## Sign-in panels
 
 Source: `apps/desktop/src/renderer/account/sign-in-panels.tsx#signInPanel`
-Opens from: a running sign-in in [Settings window] (Models) or [Customize] (MCP servers); the page also opens in the default browser by itself
+Opens from: a running sign-in in [Settings window] (Models or MCP Servers); the page also opens in the default browser by itself
 States: choice ("{message}" or "Choose how to sign in"), prompt ("{message}"), device-code ("Enter this code on {address}", plus the provider's instructions), browser ("Nyte connects on its own once you sign in."), browser-with-code ("Sign in at {host}, then paste the code it shows or the address it ends on."), sending (button busy, field disabled), sent ("Finishing sign-in…"), copied ("Sign-in code copied", screen reader only), copy-failed ("Couldn’t copy the code. Select it and copy it yourself."), send-failed ("Couldn't send that. Try again." or "Couldn't send your choice. Try again." in [Toasts]), open-failed ("Couldn't open {host}." or a longer hint in [Toasts])
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
@@ -732,7 +753,6 @@ States: open, closing, height-limited (list scrolls past 260 px, or when the pan
 
 ## Not reachable
 
-- Search palette "Customize" action (`renderer/sidebar/chat-search.tsx:168`): `App` never passes `onOpenCustomize`, so the item is never built.
 - Menu command `settings` (`renderer/app.tsx:384`) from the native menu: the menu opens Settings itself. Only the renderer's own ⌘, handler still sends it.
 - `pane.collapse` for chat panes (`renderer/layout/pane-actions.ts:68`): no chat control or key sends it. The terminal uses it in the workbench.
 - Menu bar extra, Dock badge and Dock bounce on Windows and Linux: macOS only (`main/index.ts:924`).
@@ -741,13 +761,13 @@ States: open, closing, height-limited (list scrolls past 260 px, or when the pan
 
 ## Open questions
 
-- Archive All Chats… ends in an ellipsis but asks nothing. Should it confirm, or lose the ellipsis?
+- At 60% zoom, Home is fully clipped at the default 250 px sidebar width. Should the header measure the space after the Mac window controls before choosing its layout?
 - Search shows ⌘O beside Open Folder…, but nothing in a Nyte window binds it; only Nyte Code does. Bind it, or drop the hint?
 - [New chat screen] mounts its own Trust Folder dialog host while `App` mounts one too, so both draw the same prompt at once. Which one stays?
-- "No chats yet" shows in a folder whose chats are all pinned. Should it say something else, or nothing?
-- Every chat counts as Local, so the Cloud filter always empties the list and Environment grouping has one group. Ship them, or leave them out of the design?
+- A long title leaves 34 px for "Publish 0.5.0?" at the default width. Should pending questions take priority over the title?
+- Folder headers only respond to right click. Should the header itself toggle the folder and expose a keyboard action?
 - Side Chat has no visible button: only ⌘J and /sidechat open it. Is that intended?
 - Forking from a message creates a chat without opening it; Fork Chat in the pane menu opens the copy. Which is right?
 - On macOS with every window closed, New Chat, Search, About and Nyte Code in the menu bar do nothing. Should they open a window first, or be disabled?
 - About opens the custom dialog from a Nyte window, but the system panel from Nyte Code and Settings. Should all three match?
-- A failed rename, pin, fork, settle or archive shows nothing. Should these use an error toast like delete does?
+- Both eye buttons change the same preference. Should one remain, with the attention count?

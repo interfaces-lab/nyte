@@ -7,13 +7,12 @@ Nyte in Elyx. Nothing here ships: no build, deploy, lint or format reads this fo
 | `nds/` | NDS: tokens, the boards that show them, and the controls to place on a screen | `packages/ui` |
 | `brand/` | The mark, the working moon, the ring and the moon icon: what each means, how to draw it, and every place that does. The proposed brand page for nyte.sh | The boards, and `apps/web` for the site's parts |
 | `usage/` | Settings > Usage redesign: the page, every limit state, and light and heavy use | The boards |
+| `code/` | Parameter changes and moving a declaration to a file in Nyte Code | The boards |
+| [`desktop/`](desktop/screens/sidebar.elyx) | Current desktop sidebar, including its menus and width limits | `apps/desktop/src/renderer` |
 | `mobile/ios/` | iOS redesign: every screen of the app in the new design | The boards |
-| `coverage/` | Every surface and action in both apps, and which layer draws each | The apps' source |
-| `prototypes/desktop/` | Prototype of a desktop redesign, drawn by the patched app | `prototypes/desktop/kit/redesign.patch` |
+| `coverage/` | Inventory of desktop and iOS surfaces and actions | The apps' source |
+| [`prototypes/lab/`](prototypes/lab/screens/lab.elyx) | Lab, Projects, Review Panel and Sidebar Spacing and Motion | The boards |
 | `prototypes/onboarding/` | Prototype of first run: the chosen design, and the directions explored before it | The boards |
-| `prototypes/capture/` | Not an Elyx project: the capturer, sample data and scenes the prototypes and `coverage/` read | `apps/desktop` |
-
-A board in `prototypes/` is not the app. Its windows are captures of the app, or of a patched copy of it, from when its kit last ran.
 
 ## Review
 
@@ -28,20 +27,23 @@ Git tracks what people write. The boards in `nds/foundations/` are written by it
 
 ## Rules
 
-- `mobile/ios/` is the redesign, and every screen in it holds redesign decisions. The iOS chat as it ships is not drawn here: its last boards are in commit `849652f04d`. `prototypes/desktop/` holds them in its patch and `kit/scenes.mjs`, and its boards are generated.
+- The iOS redesign lives in `mobile/ios/`. The last boards of the shipped chat are in commit `849652f04d`.
 - Draw a desktop control with the shipped component. Take one from `nds/components/controls.tsx`, or add it to `nds/kit/primitives.tsx`. Elyx can't import `packages/ui/src` directly, since it doesn't run the StyleX compiler.
-- Don't draw what code already shows, or keep a capture of the app outside `prototypes/`. A component's variants, examples and rules belong on the docs site, and a shipped screen is the app itself.
+- Use NDS roles for colours and OKLCH for literals. Rebuild generated palettes from CSS. Normalizing those palettes in Elyx clips colours outside the project gamut.
+- Build screens from editable Elyx layers and components. Never use screenshots, PNGs or captured app markup as screens or backgrounds. Keep exported renders out of the project.
+- Review shipped screens in the app. A component's variants, examples and rules belong on the docs site.
 - Take icons from Central Icons and file icons from `FileTypeIcon`. Do not copy SVGs in: Central Icons are licensed, and this repository is public.
 
 ## Setup
 
-Build the kits after a clone, and after changing the code they draw. `elyx` is in `/Applications/Elyx.app/Contents/Resources/bin` when it is not on your `PATH`.
+Build NDS first, then resolve the onboarding theme colours against its stylesheet. `elyx` is in `/Applications/Elyx.app/Contents/Resources/bin` when it is not on your `PATH`.
 
 ```sh
 design/nds/kit/build.sh
-design/prototypes/desktop/kit/build.sh
 design/prototypes/onboarding/kit/build.sh
 ```
+
+Run `node --test design/coverage/check.test.mjs design/nds/kit/*.test.mjs design/prototypes/lab/screens.test.mjs` to check coverage parsing, a clean build, the toggle icons and Lab layout.
 
 The iOS boards need their glyphs, which can't be redistributed and so are ignored by git too. From `design/mobile/ios`, on a Mac:
 
@@ -51,53 +53,33 @@ node scripts/provider-icons.mjs
 for script in scripts/*-symbols.swift; do swift "$script"; done
 ```
 
-## Prototype scenes
+## Desktop sidebar
 
-The redesign and onboarding kits run the app's renderer in headless Chromium against a sample server, bring it to a state, and keep the markup for Elyx. A scene is sample data, the clicks that reach a state, and where each action's control is:
+[Current sidebar](desktop/screens/sidebar.elyx) follows the Mac desktop with reduced transparency at an 800 px window height. The four rows cover list modes, filtering, row actions and width limits. Switch appearance for dark mode. [Sidebar Spacing and Motion](prototypes/lab/screens/sidebar.elyx) is a separate 240 px experiment.
 
-```js
-{
-  ...base,                                     // the usual server and Mac bridge, from sample.mjs
-  name: "chat-row-menu",                       // unique; the layer's name
-  surface: "desktop-shell/Chat row menu",      // its section in coverage/
-  doc: "Right click on a chat.",               // optional: what the board can't show
-  server: withServer({ watch: {}, call: {} }), // answers that differ
-  steps: (page) => page.getByText("Benchmark cold start").click({ button: "right" }),
-  actions: {
-    "chat-menu.pin": (page) => page.getByRole("menuitem", { name: "Pin Chat" }),
-    "chat-row.next": null,                     // a shortcut or gesture with no control
-  },
-}
-```
+The board records three issues measured in Electron.
 
-- An action whose control is not drawn is an error.
-- `markup` draws what macOS draws, such as the menu bar. `pictures` lists selectors to keep as images, such as a terminal's canvas. `serve` answers requests outside the socket, and null leaves one waiting.
+- [The header](../apps/desktop/src/renderer/chrome/titlebar.tsx) assumes a 93 px window inset. At 60% zoom the inset grows to 155 CSS px. The default 250 px sidebar clips Home completely and leaves 14 px of Status. At 200 px and normal zoom even the compact button loses 2 px. Choose the layout from the space left after the window controls and switch.
+- [Chat rows](../apps/desktop/src/renderer/chrome/sidebar.stylex.ts) share one line between title and detail. With a long title, “Publish 0.5.0?” gets 34 px at the default width. Reserve space for the pending question first.
+- [Folder headers](../apps/desktop/src/renderer/sidebar/lists.tsx) only expose Collapse Folder through right click. Give the label a keyboard-accessible disclosure action.
 
-## Desktop prototype
+## Lab
 
-`prototypes/desktop/kit/redesign.patch` changes `apps/desktop`. The kit puts it on a copy of the last commit, so neither the app on disk nor unfinished work there matters, and captures the states in `kit/scenes.mjs` with `prototypes/capture`. A hunk that no longer fits the app stops the build.
+Open [Lab](prototypes/lab/screens/lab.elyx) for the rail, inspector and 1280 × 800 stage. Edit a prototype on its own board.
 
-To change the redesign, apply the patch in a worktree, edit the app there, and write the patch again from that worktree's root:
+- [Projects](prototypes/lab/screens/projects.elyx) follows a question from the group chat into a thread, the handoff timeline and the recap. [Project layouts](prototypes/lab/screens/project-layouts.elyx) compares the alternatives.
+- [Review Panel](prototypes/lab/screens/review-panel.elyx) shows the same history, commits and working tree in Nyte and Nyte Code. The Mac layout reserves 93 px for the window controls. Choose `platform=web` for Lab's original inset.
+- [Sidebar Spacing and Motion](prototypes/lab/screens/sidebar.elyx) shows the positions before and after pinning, folding, hiding and revealing the sidebar.
 
-```sh
-git add -N apps/desktop && git diff -- apps/desktop > <repository>/design/prototypes/desktop/kit/redesign.patch
-```
+Switch appearance on any board. The NDS build supplies Nyte's Inter Variable font. [Lab text styles](prototypes/lab/components/type.elyx) pair each NDS size with its line height. Use `text-base` for 13 px controls, `text-lg` for 15 px messages and `text-sm` for 12 px metadata.
 
-### Changes as a review page
-
-`prototypes/desktop/screens/changes-review.elyx` is a design that is not in the patch yet. `prototypes/desktop/kit/changes-review/scenes.mjs` holds its decisions: a scene is the patched app in a state, and `sketch.js` draws what the design adds into the page with the app's own parts. On the board, a frame's doc is the decision and where it stands, and the doc of the layer inside it is what building it takes. A row is a step of a review, and the last row is what was drawn and not taken.
-
-```sh
-node design/prototypes/desktop/kit/changes-review/board.mjs               # every scene, then the board
-node design/prototypes/desktop/kit/changes-review/board.mjs comment-sent  # one scene
-node design/prototypes/desktop/kit/changes-review/board.mjs --write       # the board, after changing only docs
-```
+The boards open without the local `packages/lab` checkout. That checkout runs the interactions and motion.
 
 ## Onboarding prototype
 
-`prototypes/onboarding/screens/sentence.elyx` is the design to build: setup as two short lines, where clicking a pill brings the rest of its line into focus. `components/sentence.tsx` draws them, and its props are the states. `screens/explored/` holds the directions not taken, `shipped.elyx` for what the app does today, and `board.elyx`, which compares them all.
+`prototypes/onboarding/screens/sentence.elyx` holds the chosen first-run design. Clicking a pill reveals the rest of its line. The props of `components/sentence.tsx` control each state. `screens/explored/board.elyx` compares the alternatives.
 
-The windows behind a design are the app, captured by `prototypes/onboarding/kit/capture.mjs` in the states `kit/scenes.mjs` lists. `kit/story.mjs` holds the sample chats every direction uses. `kit/looks.mjs` reads the app's five themes into `tokens/look.elyx`, and a screen wears one with `@with-context(look=claude, appearance=dark)`.
+`kit/story.mjs` supplies sample chats. `kit/looks.mjs` reads the desktop theme presets and NDS styles to generate Elyx tokens and the colours for code components. Use `@with-context(look=claude, appearance=dark)` to set a screen's theme.
 
 ## Brand
 
@@ -109,13 +91,13 @@ The windows behind a design are the app, captured by `prototypes/onboarding/kit/
 
 ## Coverage
 
-Each surface in `coverage/*.md` lists its states and actions by ID. A desktop scene claims them in `surface` and `actions`. An iOS layer claims them in `meta`, and a claim with no surface takes the first one its file names:
+Each surface in `coverage/*.md` lists its actions by ID. Only `meta` on an Elyx layer counts toward coverage. An action with no surface uses the first surface named in its file.
 
 ```elyx
 meta: {surface: "ios-chat/Chat options menu", actions: "chat-menu.rename chat-menu.pin"}
 ```
 
-`node design/coverage/check.mjs` counts what is drawn, and fails on a claim that names nothing.
+`node design/coverage/check.mjs` reports how many surfaces and actions the boards cover. It fails if a layer names an unknown surface or action. Use `--missing` to list uncovered actions.
 
 ## Left to do
 

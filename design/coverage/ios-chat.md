@@ -677,19 +677,20 @@ States, under the title: connecting ("Connecting…"), reconnecting ("Reconnecti
 
 Source: `apps/ios/src/terminal/terminal-header.tsx#TerminalMenu`
 Opens from: Terminal options in [Terminal]
-States: running-shell (every item), exited-shell (no Stop or size), agent-job (Select Text…, Send Output to Chat, Text Size)
+States: running-shell (every item), exited-shell (no Stop or size), agent-job (Select Text…, Refresh Screen, Send Output to Chat, Text Size)
 
 | ID | Control | Kind | Icon | Trigger | Result | Source |
 | --- | --- | --- | --- | --- | --- | --- |
 | terminal-menu.rename | Rename… | menu-item | pencil | click | Asks for a name; empty takes it away | apps/ios/src/terminal/terminal-header.tsx:93 |
 | terminal-menu.select-text | Select Text… | menu-item | text.cursor | click | Opens [Terminal text sheet] | apps/ios/src/terminal/terminal-header.tsx:97 |
-| terminal-menu.send-output | Send Output to Chat | menu-item | text.bubble | click | Sends the last 200 lines; only in a chat's terminal | apps/ios/src/terminal/terminal-header.tsx:101 |
-| terminal-menu.larger | Text Size › Larger | menu-item | textformat.size.larger | click | One point larger, kept for every terminal | apps/ios/src/terminal/terminal-header.tsx:109 |
-| terminal-menu.smaller | Text Size › Smaller | menu-item | textformat.size.smaller | click | One point smaller, kept for every terminal | apps/ios/src/terminal/terminal-header.tsx:116 |
-| terminal-menu.default-size | Text Size › Default Size | menu-item | arrow.counterclockwise | click | Back to 11.5 points | apps/ios/src/terminal/terminal-header.tsx:123 |
-| terminal-menu.give-back | Use {host}’s Size | menu-item | macbook | click | Returns the size to the other device; keyboard hides | apps/ios/src/terminal/terminal-header.tsx:132 |
-| terminal-menu.stop | Stop | menu-item | stop.circle | click | The note under the title shows the exit | apps/ios/src/terminal/terminal-header.tsx:144 |
-| terminal-menu.close | Close Terminal | menu-item | xmark.circle | click | Stops and removes it, then turns to the next; no confirmation | apps/ios/src/terminal/terminal-header.tsx:150 |
+| terminal-menu.refresh | Refresh Screen | menu-item | arrow.clockwise | click | Refreshes the terminal display | apps/ios/src/terminal/terminal-header.tsx:100 |
+| terminal-menu.send-output | Send Output to Chat | menu-item | text.bubble | click | Sends the last 200 lines; only in a chat's terminal | apps/ios/src/terminal/terminal-header.tsx:104 |
+| terminal-menu.larger | Text Size › Larger | menu-item | textformat.size.larger | click | One point larger, kept for every terminal | apps/ios/src/terminal/terminal-header.tsx:111 |
+| terminal-menu.smaller | Text Size › Smaller | menu-item | textformat.size.smaller | click | One point smaller, kept for every terminal | apps/ios/src/terminal/terminal-header.tsx:118 |
+| terminal-menu.default-size | Text Size › Default Size | menu-item | arrow.counterclockwise | click | Back to 11.5 points | apps/ios/src/terminal/terminal-header.tsx:125 |
+| terminal-menu.give-back | Use {host}’s Size | menu-item | macbook | click | Returns the size to the other device; keyboard hides | apps/ios/src/terminal/terminal-header.tsx:134 |
+| terminal-menu.stop | Stop | menu-item | stop.circle | click | The note under the title shows the exit | apps/ios/src/terminal/terminal-header.tsx:147 |
+| terminal-menu.close | Close Terminal | menu-item | xmark.circle | click | Stops and removes it, then turns to the next; no confirmation | apps/ios/src/terminal/terminal-header.tsx:152 |
 
 ## Terminal key bar
 
