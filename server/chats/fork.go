@@ -108,6 +108,7 @@ func readOriginal(ctx context.Context, from store.Reader, p forkParams, source s
 
 var copyMark = regexp.MustCompile(` copy(?: (\d{1,6}))?$`)
 
+// copyTitle marks a title as a copy's, as Finder does: "Plan copy", then "Plan copy 2".
 func copyTitle(title string) string {
 	if title == "" {
 		return ""

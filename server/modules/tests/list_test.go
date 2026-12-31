@@ -181,6 +181,7 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 			file + " lines 30, 33 (its tests are named from a table when the file runs)",
 		}
 		slices.Sort(gaps)
+		// vitest has another text between the names.
 		if runner == "vitest" {
 			for i := range want {
 				names, run, _ := strings.Cut(want[i], " ^")
@@ -191,6 +192,7 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 				want[i] = names + " ^" + run
 			}
 		}
+		// node has no test.skipIf.
 		if runner != "node" {
 			want = append(want, "31-31 skipped if ^skipped if$")
 		}
@@ -198,6 +200,7 @@ func TestTheTestsOfAScriptAreItsCallsWithTheNamesOfTheirGroups(t *testing.T) {
 		left := unchecked(got.Answer)
 		slices.Sort(left)
 		differ(t, "what is not listed of "+file, left, gaps)
+		// node runs a test named adds in a group with the one outside it.
 		if also := map[string][]string{"node": {"outer > adds"}}[runner]; len(got.Tests) == 0 || !slices.Equal(got.Tests[0].Also, also) {
 			t.Errorf("the first test of %s is %+v, want it to say that it runs %q too", file, got.Tests, also)
 		}

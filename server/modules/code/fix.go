@@ -88,6 +88,7 @@ func (q *query) findingsAt(server *language.Server, file string, at position, co
 		}
 		named := item.codeString()
 		from, here, to := place{at: item.Range.Start}, place{at: at}, place{at: item.Range.End}
+		// Match by code or by source (gopls names analyzers as source with a shared code).
 		if code != "" && named != code && item.Source != code || comparePlaces(from, here) > 0 || comparePlaces(here, to) > 0 {
 			continue
 		}

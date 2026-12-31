@@ -14,6 +14,9 @@ import (
 	"sync"
 )
 
+// conn speaks the Debug Adapter Protocol to one adapter. A message is framed
+// as a language server's is, with a Content-Length header, and is a request,
+// a response or an event, numbered by seq.
 type conn struct {
 	adapter string
 	to      io.WriteCloser

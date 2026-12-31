@@ -170,6 +170,8 @@ func gh(ctx context.Context, dir string, within time.Duration, input []byte, arg
 		return ghExit{}, err
 	}
 	if !g.whole {
+		// gh runs git status, only to warn of changes. An empty work tree has no
+		// submodule whose status git would ask for.
 		none, err := os.MkdirTemp("", "nyte-gh-")
 		if err != nil {
 			return ghExit{}, err
@@ -388,6 +390,7 @@ func pullRequest(ctx context.Context, dir string, into GitHubRepository, head st
 		if len(listed) == 0 {
 			return nil, nil
 		}
+		// gh lists the newest first, and its own view takes an open one before it.
 		read = listed[max(0, slices.IndexFunc(listed, func(p readPull) bool { return p.State == "OPEN" }))]
 	} else if json.Unmarshal(out.stdout, &read) != nil {
 		return nil, errUnread

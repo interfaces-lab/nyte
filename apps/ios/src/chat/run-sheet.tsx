@@ -90,6 +90,7 @@ export function RunSheetScreen({ chat, turn }: { chat: IdChat; turn: IdEntry }) 
       <Screen
         top={load.kind === "content" ? "under-header" : "inset"}
         centered={load.kind !== "content"}
+        // WARNING: a form sheet sizes its list by the views before it, so a painted page here leaves the list no height. The route paints the page.
         background="transparent"
         page="grouped"
         bottom={load.kind === "content" ? "none" : "inset"}

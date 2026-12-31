@@ -182,6 +182,7 @@ func (r *repository) destination(ctx context.Context, head Repository) (Push, bo
 			push.Old = strings.TrimSpace(string(old))
 		}
 	} else if remote, ref := r.setting(ctx, "branch."+head.Branch+".remote"), r.setting(ctx, "branch."+head.Branch+".merge"); remote != "" && remote != "." && ref != "" {
+		// Git names no upstream for an address, or for a branch that isn't fetched.
 		push.Remote, push.Ref, tracks = remote, ref, true
 	} else if remotes, err := r.remotes(ctx); err != nil {
 		return Push{}, false, err
@@ -339,6 +340,8 @@ func withoutUser(address string) string {
 	return address
 }
 
+// pushed reads what git push --porcelain printed for ref. git prints a line for
+// each address, but none for one it can't reach, and then it stops.
 func pushed(exit supervisor.Exit, ref string, addresses []address) (Outcome, string) {
 	outcome, detail, to := Outcome(""), "", ""
 	took, refused := map[string]bool{}, map[string]string{}

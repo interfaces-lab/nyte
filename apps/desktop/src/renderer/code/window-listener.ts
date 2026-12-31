@@ -41,6 +41,7 @@ export function listenForWindowKeys(keys: WindowKeys): () => void {
     keys.run(command);
   };
 
+  // WARNING: the code editor has these keys too and prevents them, so the window takes them first.
   window.addEventListener("keydown", takeBeforeEditor, { capture: true, signal: listeners.signal });
   window.addEventListener("keydown", takeRest, { signal: listeners.signal });
 

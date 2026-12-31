@@ -42,6 +42,9 @@ const (
 	maxWriteBatch         = 64
 	sharedPragmas         = "_pragma=busy_timeout(5000)&_pragma=temp_store(MEMORY)&_pragma=mmap_size(67108864)"
 
+	// Every commit empties a reader's cache, so a big one barely speeds up reads, and the
+	// allocator SQLite runs on here rounds each 4 KB page it caches up to
+	// 8 KB: a pool of readers at 32 MB each held a gigabyte.
 	writerCache = "_pragma=cache_size(-32000)"
 	readerCache = "_pragma=cache_size(-2000)"
 
@@ -947,6 +950,8 @@ func (w *waiters[K]) wake(key K) {
 
 const maxCachedStmts = 128
 
+// statements prepares each query once on what it runs over: a connection, or
+// the pool, which prepares it again on each connection it uses.
 type statements struct {
 	over     db.DBTX
 	costs    *costs
@@ -1025,6 +1030,9 @@ func (c *statements) QueryRowContext(ctx context.Context, query string, args ...
 	return c.over.QueryRowContext(ctx, query, args...)
 }
 
+// writeDBTX runs the writer's statements unaffected by a write's context, which
+// would otherwise interrupt a statement of the transaction other writes share.
+// A write whose context ends fails before its next statement instead.
 type writeDBTX struct {
 	*stmtConn
 }

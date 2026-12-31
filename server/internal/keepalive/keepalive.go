@@ -30,6 +30,8 @@ const (
 
 var started = time.Now()
 
+// asleep returns how much longer the wall clock has run than the monotonic
+// clock, which stops while the machine sleeps on macOS and Linux.
 func asleep() time.Duration {
 	now := time.Now()
 	return now.Round(0).Sub(started.Round(0)) - now.Sub(started)

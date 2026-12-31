@@ -35,6 +35,7 @@ func TestTheProgramBehindAShimIsFound(t *testing.T) {
 	shims.Use()
 	finds(t, "tool", filepath.Join(shims.Real, "tool"))
 
+	// mise's shims are links to mise.
 	bin, tool := t.TempDir(), filepath.Join(t.TempDir(), "tool")
 	program(t, tool, "")
 	program(t, filepath.Join(bin, "mise"), `[ "$PWD $1 $2" = "/ which tool" ] && echo '`+tool+`'`)
@@ -111,6 +112,7 @@ func TestAScriptIsStartedWithTheInterpreterBehindItsShim(t *testing.T) { //nolin
 		}
 	}
 
+	// nodenv's shims are scripts that run it.
 	manager, behind := t.TempDir(), filepath.Join(t.TempDir(), "agent")
 	program(t, behind, "")
 	program(t, filepath.Join(manager, "nodenv"), `[ "$PWD $1 $2" = "/ which agent" ] && echo '`+behind+`'`)

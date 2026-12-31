@@ -100,6 +100,8 @@ func readGoTest(in io.Reader, src source) (report, error) {
 		for _, t := range p.tests {
 			own := slices.DeleteFunc(joined(t.said), func(s goSaid) bool { return s.kind == "frame" || goFrame.MatchString(s.text) })
 			outcome := map[string]Outcome{"pass": Passed, "skip": Skipped, "fail": Failed, "": Failed}[t.ended]
+			// go test ends a benchmark with a line of its result, and with
+			// no event.
 			var result []string
 			for _, said := range own {
 				if found := goBenched.FindStringSubmatch(strings.TrimSpace(said.text)); found != nil && t.ended == "" {
@@ -126,6 +128,7 @@ func readGoTest(in io.Reader, src source) (report, error) {
 				failed++
 				f := goFailed(src, suite, t.name, own)
 				if t.ended == "" && len(f.message) == 0 {
+					// go test says nothing of a test whose code ends the process.
 					f.message = []string{"the process ended while the test ran, as os.Exit ends it"}
 				}
 				r.failures = append(r.failures, f)
@@ -143,6 +146,8 @@ func readGoTest(in io.Reader, src source) (report, error) {
 		if slices.ContainsFunc(p.said, func(s goSaid) bool { return strings.Contains(s.text, "\t(cached)") }) {
 			r.cached = append(r.cached, suite)
 		}
+		// A test binary writes its coverage as it exits, which one that a
+		// panic or a timeout ends does not get to.
 		if p.ended == "fail" && !slices.ContainsFunc(p.said, func(s goSaid) bool { return strings.HasPrefix(s.text, "coverage: ") }) {
 			r.unmeasured = append(r.unmeasured, suite)
 		}

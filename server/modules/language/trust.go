@@ -486,12 +486,17 @@ func (g *guard) typescript(program string) string {
 	return ""
 }
 
+// trustedTypeScript has tsc and tsgo run the content mappers a tsconfig.json
+// names: programs of the project's that make TypeScript of its other files.
+// typescript-language-server has a TypeScript without them.
 func trustedTypeScript(program string, row *server) {
 	if filepath.Base(program) != "typescript-language-server" {
 		row.options = merged(row.options, api.JSONObject(`{"runExternalCode": true}`))
 	}
 }
 
+// guardPython names the owner's Python to pyright, which otherwise asks the one
+// a shim finds for the folder, and basedpyright the one in its .venv.
 func guardPython(g *guard, _ string, row *server) (why string) {
 	for _, name := range []string{"python3", "python"} {
 		found := g.find(name)

@@ -172,6 +172,10 @@ const (
 	exitCodeToFileInArg0     = `echo $? >\"$0\"`
 )
 
+// node is js-debug's launch request for the shell text run, given words, as
+// they are written in a JSON array. node listens for its debugger on a port
+// of this machine, and tells whatever asks there the secret it takes to
+// connect, unless it is told not to.
 func node(run, words string) api.JSONObject {
 	script := inspectorURLOnlyOnStderr + "; " + run + "; " + exitCodeToFileInArg0
 	return api.JSONObject(`{"type": "pwa-node", "request": "launch", "name": "nyte", "cwd": "{dir}", "console": "internalConsole", "outputCapture": "std",

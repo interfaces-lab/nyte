@@ -651,6 +651,9 @@ func (in *instance) answer(ctx context.Context, request message) {
 		in.mu.Unlock()
 	case "window/workDoneProgress/create", "window/showMessageRequest",
 		"workspace/semanticTokens/refresh", "workspace/codeLens/refresh",
+		// typescript-language-server asks to start renaming what a refactor
+		// named, such as an extracted constant, once it has applied it.
+		// Only the editor could, and it isn't asked; the refactor stands.
 		"_typescript.rename":
 	default:
 		reply.Result, reply.Error = nil, &rpcError{Code: methodNotFound, Message: request.Method + " is not supported"}

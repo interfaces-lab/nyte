@@ -61,6 +61,8 @@ func (w *Workspace) stage(ctx context.Context, _ api.Owner, p stageParams) (writ
 		return w.applyHunk(ctx, string(p.Folder), p.Paths, *p.Hunk, stageHunk)
 	}
 	return withWrites(ctx, w, string(p.Folder), func(r *repository, st *status) (written, error) {
+		// git add refuses a path that is in neither the index nor the folder,
+		// as a staged deletion and the old name of a staged rename are.
 		paths := slices.DeleteFunc(slices.Clone(p.Paths), func(path string) bool {
 			file, listed := st.file(path)
 			if listed {
@@ -241,6 +243,7 @@ func (w *Workspace) unstage(ctx context.Context, _ api.Owner, p stageParams) (wr
 	if p.Hunk != nil {
 		return w.applyHunk(ctx, string(p.Folder), p.Paths, *p.Hunk, unstageHunk)
 	}
+	// git restore --staged refuses a conflicted file that HEAD doesn't have.
 	return w.change(ctx, string(p.Folder), append([]string{"reset", "-q", "--"}, p.Paths...)...)
 }
 
@@ -375,6 +378,9 @@ func (w *Workspace) change(ctx context.Context, folder string, args ...string) (
 	return withWrites(ctx, w, folder, func(r *repository, _ *status) (written, error) { return r.change(ctx, args...) })
 }
 
+// withWrites runs one change to a repository at a time, with the status it
+// starts from. git holds no lock while a commit's hooks run, so a branch
+// switched meanwhile would get the commit.
 func withWrites(ctx context.Context, w *Workspace, folder string, fn func(*repository, *status) (written, error)) (written, error) {
 	return withRepo(ctx, w, folder, func(r *repository) (written, error) {
 		select {

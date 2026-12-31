@@ -42,6 +42,8 @@ var migratedWithoutServerID = sync.OnceValues(func() ([]byte, error) {
 })
 
 // Database returns the path of a new, empty database that is already migrated.
+// SQLite allocates under one lock, so tests that each migrate their own wait on
+// each other.
 func Database(tb testing.TB) string {
 	tb.Helper()
 

@@ -61,6 +61,7 @@ func Install(tb testing.TB, dir, command string, env ...string) {
 }
 
 // InstallAt installs the fake as the file, such as in a folder of the PATH.
+// Asked for its version it says one, as typescript-language-server does.
 func InstallAt(tb testing.TB, file string, env ...string) {
 	tb.Helper()
 	self, err := os.Executable()

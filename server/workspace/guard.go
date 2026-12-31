@@ -156,6 +156,8 @@ func guardFor(ctx context.Context, dir string, env, args []string) (guard, error
 	return made, nil
 }
 
+// outsideSubmodules keeps a command from asking for a submodule's status, which
+// git does by running git there, with the submodule's own config.
 func outsideSubmodules(args []string) []string {
 	if !slices.Contains([]string{"status", "diff", "diff-index", "diff-files"}, commandOf(args)) || slices.Contains(args, "--ignore-submodules=all") {
 		return args
@@ -344,9 +346,13 @@ func (s *settings) take(ctx context.Context, g Git) error {
 		}
 	}
 	setting(&text, "lfs", "", "storage", storage, true)
+	// Git runs itself in a submodule, whose config is another, and cleans up in
+	// the background, where the links would be in its way.
 	setting(&text, "submodule", "", "recurse", "false", true)
 	setting(&text, "gc", "", "auto", "0", true)
 	setting(&text, "maintenance", "", "auto", "false", true)
+	// A repository on this machine runs its own hooks when it is pushed to, and
+	// the remote can be the repository itself.
 	setting(&text, "protocol", "file", "allow", "never", true)
 	setting(&text, "protocol", "ext", "allow", "never", true)
 

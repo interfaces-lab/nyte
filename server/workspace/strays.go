@@ -123,6 +123,8 @@ func sameFile(a, b string) bool {
 	return err == nil && os.SameFile(one, other)
 }
 
+// sparing has git switch refuse to write over an ignored file, which it
+// otherwise does without a word.
 func sparing(args []string) []string {
 	if commandOf(args) != "switch" {
 		return args

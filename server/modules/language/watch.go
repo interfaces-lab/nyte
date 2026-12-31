@@ -109,6 +109,11 @@ func (in *instance) unregister(params jsontext.Value) {
 	}
 }
 
+// A path that is there is changed, and then created when the system says it
+// was made or moved in there: the system may say so of a file made a moment
+// before, and a server that took it for new alone would miss that it changed.
+// Changed goes first because tsc --lsp drops a change that follows a create in
+// the same batch.
 func (in *instance) changedOnDisk(events []workspace.DiskEvent) {
 	in.mu.Lock()
 	var watchers []watcher

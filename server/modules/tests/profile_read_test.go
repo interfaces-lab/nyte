@@ -75,6 +75,7 @@ func TestTheOtherKindsOfGoProfileAreReadWithTheMeasurePprofShows(t *testing.T) {
 		every                  bool
 		share                  float64
 	}{
+		// pprof: 1855.64MB flat, 82.93%, of alloc_space, which go test names as the default.
 		{"go-heap.pprof", "alloc_space", "bytes", "internal/bytealg.MakeNoZero", false, 82.93},
 		{"go-block.pprof", "delay", "nanoseconds", "runtime.chanrecv1", true, 100},
 		{"go-mutex.pprof", "delay", "nanoseconds", "sync.(*Mutex).Unlock", true, 100},

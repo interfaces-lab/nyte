@@ -5,6 +5,10 @@ import Network
 /// 127.0.0.1 only: Network.framework won't share a port between 127.0.0.1 and ::1 without address
 /// reuse, which would also let it bind over another app's port. A browser that tries ::1 for
 /// `localhost` falls back to it.
+///
+/// iOS may close the listening socket while the app is suspended. The listener then resets the
+/// connections it had accepted, says `stopped`, and accepts nothing until `listen` is called again.
+/// `stop` ends a listener that is still starting too, and fails its `listen`.
 final class LoopbackListener: SharedObject {
   private final class Link {
     let connection: NWConnection

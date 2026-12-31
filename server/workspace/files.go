@@ -407,6 +407,7 @@ func IgnoredIn(ctx context.Context, dir string) (map[string]bool, bool, error) {
 		return nil, false, err
 	}
 
+	// git ls-files run from inside an ignored folder fails, so ask from the top.
 	var paths []string
 	prefix := ""
 	if rel != "." {

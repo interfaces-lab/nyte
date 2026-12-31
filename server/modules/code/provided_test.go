@@ -91,6 +91,8 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 	if one := call("code.fix", coded); !strings.Contains(diffs(one), "-\tys := xs[1:len(xs)]\n+\tys := xs[1:]\n") {
 		t.Errorf("the finding named by its code plans %+v, want its one fix", one)
 	}
+	// One fix is taken, which gopls has for an analyzer's finding only once
+	// it was brought to finish checking.
 	single := finding("interface{}")
 	single["plan"] = true
 	only := call("code.fix", single)
@@ -102,6 +104,9 @@ func TestGoplsFixesWhatItFindsFormatsAndPutsImportsInOrder(t *testing.T) {
 	}
 	sameFiles(t, "after fixes were listed and planned", files(t, dir), before)
 
+	// gopls writes default as the code of a finding its analyzer puts in no
+	// category, which says nothing: the finding is listed without a code,
+	// and one that has a code keeps it.
 	var named []string
 	for _, d := range owner.Call("code.check", params{"folder": dir, "paths": []string{"vet.go", "im/roll.go"}, "severity": "hint"}).Decode[checked]("").Diagnostics {
 		named = append(named, fmt.Sprintf("%s:%d %s(%s)", d.Path, d.Line, d.Source, d.Code))

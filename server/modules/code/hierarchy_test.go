@@ -449,6 +449,7 @@ func TestGoplsAnswersTheHierarchiesOfAWorkspace(t *testing.T) {
 		"lib/lib.go:13:15 method Text.Read",
 		"lib/lib.go:15:6 function helper",
 	}, callees.Answer, code.Answer{State: code.Complete, Provider: "gopls", Checked: "3 calls in Use that gopls names a function for"})
+	// gopls lists no call for a function that calls only what it was passed.
 	relay := owner.Call("code.callees", params{"folder": dir, "symbol": "Relay"}).Decode[calling]("")
 	differ(t, "the callees of Relay", titles(relay.Callees), nil, relay.Answer, code.Answer{
 		State: code.Partial, Provider: "gopls", Checked: "0 calls in Relay that gopls names a function for",

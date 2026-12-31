@@ -3,8 +3,12 @@ packages:
   - packages/*
   - "!packages/lab"
 catalog:
+  # oxlint --type-check runs its type-aware rules through the tsrs binary.
   tsrs: latest
   typescript: ^7.1.2
+# The TUI bundle resolves @opentui/core's native module per libc, and a bundle
+# built for the wrong one cannot fall back at runtime. Installing both variants
+# for this machine's platform keeps the musl target buildable.
 supportedArchitectures:
   libc:
     - current
@@ -17,6 +21,9 @@ allowBuilds:
   esbuild: true
   react-native-enriched-markdown: true
 minimumReleaseAge: 0
+# React Native libraries peer-depend on react without declaring @types/react,
+# so TypeScript can't find it from their store folder and their JSX types
+# collapse. This links each @types package next to its peer dependents.
 addMissingPeerTypes: true
 # pdf.js draws with it only under Node; the renderer uses the DOM canvas.
 ignoredOptionalDependencies:

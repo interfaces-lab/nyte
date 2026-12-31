@@ -91,6 +91,7 @@ var upgradeReaders = map[string]func(text string, fixes []offer) Upgrade{
 }
 
 var vulnerabilityReaders = map[string]func(result jsontext.Value) ([]Vulnerability, error){
+	// govulncheck emits module, package, and function traces; keep the highest reach.
 	"govulncheck": func(result jsontext.Value) ([]Vulnerability, error) {
 		var answer struct {
 			Result struct {

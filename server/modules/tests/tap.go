@@ -76,6 +76,8 @@ func readTAP(in io.Reader, src source) (report, error) {
 		}
 		if located && src.local(t.name) == at {
 			f.kind, f.name = Ran, ""
+			// Of a file that did not load node says that it failed, and
+			// what it printed says why.
 			if thrown := slices.IndexFunc(t.said, tapThrown.MatchString); thrown >= 0 {
 				f.says = t.said[thrown]
 			}

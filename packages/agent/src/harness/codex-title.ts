@@ -54,6 +54,7 @@ export function codexTitles(options: {
             model: model.id,
             ephemeral: true,
             threadSource: "thread_title",
+            // WARNING: without this the thread gets the owner's instructions, MCP servers and Codex's own tools.
             isolatedDynamicTools: true,
             dynamicTools: [],
             environments: [],

@@ -57,9 +57,11 @@ type Profile struct {
 	Bench  string     `json:"bench,omitzero" jsonschema:"what is added to {profile} for benchmarks selected by name, with {pattern}; the runner has none when absent"`
 	Long   string     `json:"long,omitzero" jsonschema:"what is added to {profile} to run each benchmark for longer, with {seconds}"`
 	Alone  string     `json:"alone,omitzero" jsonschema:"what {run} is when benchmarks are asked for and no tests"`
-	Tests  []string   `json:"tests,omitzero" jsonschema:"the names of the files that hold tests, as globs: a profile is captured of the one folder that holds some"`
-	One    string     `json:"one,omitzero" jsonschema:"what {paths} is for that folder, with {path} relative to the package"`
-	Own    string     `json:"own,omitzero" jsonschema:"what {paths} is when that folder is the package's own"`
+	// A runner that profiles one package at a time, as go test does, names
+	// the files that make a folder one, and how that folder is written.
+	Tests []string `json:"tests,omitzero" jsonschema:"the names of the files that hold tests, as globs: a profile is captured of the one folder that holds some"`
+	One   string   `json:"one,omitzero" jsonschema:"what {paths} is for that folder, with {path} relative to the package"`
+	Own   string   `json:"own,omitzero" jsonschema:"what {paths} is when that folder is the package's own"`
 }
 
 // Captures is one kind of profile and the option that captures it.
@@ -102,6 +104,7 @@ var Runners = []Runner{
 		Folder:  "{path}/", File: "{path}",
 		Run: "-t {pattern}",
 		Finds: &Finds{
+			// vitest had a space between the names until version 5.
 			Files: []string{"*.test.*", "*.spec.*"}, Spans: scriptSpans, One: "^{name}$", Between: "(?: > | )",
 			Test:  scriptCall("test|it", "only|skip|todo|concurrent|sequential|shuffle|fails|skipIf|runIf"),
 			Group: scriptCall("describe|suite", "only|skip|todo|concurrent|sequential|shuffle|fails|skipIf|runIf"),
@@ -113,6 +116,8 @@ var Runners = []Runner{
 			Reader:  "lcov",
 			Profile: "{tmp}/coverage/lcov.info",
 		},
+		// vitest --execArgv=--cpu-prof writes a .cpuprofile, with the lines
+		// of the code vite made of each file.
 		Unprofiled: "it runs each file as vite rewrites it, so a profile's lines would not be the file's",
 	},
 	{

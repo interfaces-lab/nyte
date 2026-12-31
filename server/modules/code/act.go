@@ -25,10 +25,11 @@ import (
 )
 
 var (
-	acts               = operation{"actions", "textDocument/codeAction", "codeActionProvider"}
-	commands           = operation{"commands", "workspace/executeCommand", "executeCommandProvider"}
-	formats            = "textDocument/formatting"
-	resolving          = "codeAction/resolve"
+	acts      = operation{"actions", "textDocument/codeAction", "codeActionProvider"}
+	commands  = operation{"commands", "workspace/executeCommand", "executeCommandProvider"}
+	formats   = "textDocument/formatting"
+	resolving = "codeAction/resolve"
+	// gopls-specific interactive resolve requests not yet in LSP.
 	questions, lookups = "command/resolve", "interactive/listEnum"
 	rounds             = 8
 )
@@ -554,6 +555,7 @@ func filled(arguments string, values map[string]any) ([]jsontext.Value, error) {
 	return made, nil
 }
 
+// gopls puts the summary on line 1 and blockers on later lines.
 func refusalLines(err error) string {
 	var parts []string
 	for line := range strings.Lines(err.Error()) {

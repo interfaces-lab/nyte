@@ -29,6 +29,8 @@ import (
 )
 
 const (
+	// runWithin is how long a call's commands may take together when it
+	// names no timeout: as long as go test gives one package.
 	runWithin    = 10 * time.Minute
 	messageLines = 12
 	lineBytes    = 400

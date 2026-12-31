@@ -537,6 +537,7 @@ func (q *query) outline(server *language.Server, file string) ([]symbol, error) 
 		Start position `json:"start"`
 		End   position `json:"end"`
 	}
+	// Servers return nested documentSymbols or flat SymbolInformation rows.
 	type documentSymbol struct {
 		Name           string `json:"name"`
 		Detail         string `json:"detail"`

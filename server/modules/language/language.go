@@ -144,9 +144,12 @@ var servers = []server{
 		scope:     perWorkspace,
 		loads:     loadsRoot,
 		diagnoses: []string{"go"},
-		uncoded:   "default",
-		unparsed:  "syntax",
-		guard:     guardGo,
+		// gopls names the analyzer that found a thing as the finding's
+		// source, and the analyzer's category for it as its code: default
+		// where the analyzer has none.
+		uncoded:  "default",
+		unparsed: "syntax",
+		guard:    guardGo,
 		harmless: []string{
 			"gopls.add_dependency", "gopls.add_import", "gopls.add_test", "gopls.apply_fix", "gopls.change_signature",
 			"gopls.check_upgrades", "gopls.diagnose_files", "gopls.edit_go_directive", "gopls.extract_to_new_file",
@@ -185,10 +188,12 @@ var servers = []server{
 				Parameter: `^[\pL_][\pL\pN_]*`,
 			},
 			"signature.unused": {Kinds: []string{"refactor.rewrite.removeUnusedParam"}},
-			"settle":           {Command: "gopls.diagnose_files", Arguments: `[{"Files": "${uris}"}]`},
-			"fix":              {Kinds: []string{"quickfix"}},
-			"fix.all":          {Kinds: []string{"source.fixAll"}},
-			"imports":          {Kinds: []string{"source.organizeImports"}},
+			// gopls has a fix for what an analyzer finds only once it has
+			// checked the file's package in full, which this has it do.
+			"settle":  {Command: "gopls.diagnose_files", Arguments: `[{"Files": "${uris}"}]`},
+			"fix":     {Kinds: []string{"quickfix"}},
+			"fix.all": {Kinds: []string{"source.fixAll"}},
+			"imports": {Kinds: []string{"source.organizeImports"}},
 			"implement": {
 				Kinds: []string{"refactor.rewrite.implementInterface"}, Answers: map[string]string{"interface": "interface", "typeParam": "type_arguments"},
 			},
@@ -242,11 +247,14 @@ var servers = []server{
 			"_typescript.applyRenameFile", "_typescript.applyWorkspaceEdit", "_typescript.goToSourceDefinition",
 			"_typescript.organizeImports", "_typescript.selectRefactoring",
 		},
+		// The TypeScript servers format with 4 spaces unless told otherwise.
 		formatting: jsontext.Value(`{"tabSize": 4, "insertSpaces": true}`),
 		operations: map[string]Operation{
-			"fix":       {Kinds: []string{"quickfix"}, Leaves: indents},
-			"fix.all":   {Kinds: []string{"source.fixAll.ts"}, Leaves: indents},
-			"imports":   {Kinds: []string{"source.organizeImports.ts"}},
+			"fix":     {Kinds: []string{"quickfix"}, Leaves: indents},
+			"fix.all": {Kinds: []string{"source.fixAll.ts"}, Leaves: indents},
+			"imports": {Kinds: []string{"source.organizeImports.ts"}},
+			// A class that says it implements an interface and lacks a
+			// member of it has finding 2420, and the fix for that adds them.
 			"implement": {Kinds: []string{"quickfix"}, Finding: "2420", Leaves: indents},
 		},
 	},
@@ -255,7 +263,10 @@ var servers = []server{
 		commands:  [][]string{{"rust-analyzer"}},
 		languages: map[string]string{".rs": "rust"},
 		markers:   []string{"Cargo.toml"},
-		runs:      "runs its build scripts and macros, and the programs its Rust settings name",
+		// rust-analyzer.toml and .cargo/config.toml name programs whatever
+		// the client says, and rustup starts what rust-toolchain.toml names.
+		runs: "runs its build scripts and macros, and the programs its Rust settings name",
+		// Cargo.toml above may be that of the workspace the package is in.
 		loadsFrom: []string{"rust-toolchain", "rust-toolchain.toml", ".cargo", "Cargo.toml"},
 		upward:    reachAll,
 	},

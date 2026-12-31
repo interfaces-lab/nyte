@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+// junitSuite is a testsuites or a testsuite element. Runners nest them
+// differently: vitest has one testsuite for each file, bun nests one for each
+// describe block inside the file's, and node puts a file's tests outside any.
 type junitSuite struct {
 	Name   string       `xml:"name,attr"`
 	File   string       `xml:"file,attr"`

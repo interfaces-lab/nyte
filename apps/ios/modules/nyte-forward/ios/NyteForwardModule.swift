@@ -2,6 +2,13 @@ import ExpoModulesCore
 import SafariServices
 import UIKit
 
+/// `end` and `close` are asynchronous like `write`, so they reach the listener after the writes made
+/// before them. As synchronous functions they could overtake a write and cut a page's last bytes.
+///
+/// `browse` shows the page in Safari inside the app, which keeps the app in front, and so its
+/// listeners up, while the page is open. It answers once the page is up, also when one already is:
+/// a second tap on a link opens nothing more.
+///
 /// A page that is open when the app leaves the front keeps its forwards for as long as iOS lets a
 /// background task run, about half a minute: long enough to switch apps and back, or to load the
 /// page in Safari from the sheet's button. After that iOS suspends the app and the page stops

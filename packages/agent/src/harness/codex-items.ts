@@ -102,6 +102,7 @@ export function readFileChangeEdits(
     const own = find(to);
 
     if (after === undefined) return [];
+    // WARNING: the diff is against the turn's start, and the owner may have accepted what an earlier patch left.
     const earlierPatchLeft = written.get(to);
 
     if (

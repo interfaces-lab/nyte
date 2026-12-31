@@ -42,6 +42,7 @@ export async function startServer(): Promise<TestServer> {
   const dir = mkdtempSync("/tmp/nyte-t-");
   const binary = process.env.NYTE_BIN ?? join(dir, "nyte");
   if (process.env.NYTE_BIN === undefined) {
+    // WARNING: a build to a new path links nyte again, in 1 GB of memory. The lock lets one build serve every test file.
     execFileSync(
       "lockf",
       [

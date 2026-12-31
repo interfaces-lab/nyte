@@ -212,6 +212,7 @@ func TestAJSDebugSessionIsSteppedSetPausedAndItsBreakpointsChanged(t *testing.T)
 	if stop := paused.Session.Stop; stop == nil || stop.Reason != "pause" {
 		t.Fatalf("the pause answered %+v with %+v", paused.Answer, paused.Session)
 	}
+	// The port node listens on for its debugger does not say how to connect.
 	url := value(t, call("debug.evaluate", params{"session": id, "expressions": []string{"process.getBuiltinModule('inspector').url()"}}).Values, "process.getBuiltinModule('inspector').url()")
 	port, _, _ := strings.Cut(strings.TrimPrefix(url, "'ws://"), "/")
 	asked, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+port+"/json/list", nil)

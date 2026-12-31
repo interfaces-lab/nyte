@@ -939,6 +939,8 @@ func (s *session) tell(ctx context.Context, p *part) error {
 	return nil
 }
 
+// set tells a part the breakpoints of one file, all of them each time, as
+// the protocol has it, and takes what it says of each.
 func (s *session) set(ctx context.Context, p *part, file string) error {
 	type asked struct {
 		Line         int    `json:"line"`

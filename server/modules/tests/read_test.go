@@ -146,6 +146,8 @@ func TestGoTestEventsOfABenchmarkAreReadAsHowOftenItRanAndNotAsATest(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
+	// go test ends a benchmark with a line of its result and no event, so in
+	// a package that passed it is neither running nor failed.
 	differ(t, "the tests that passed", r.ended(Passed), []string{". TestSum"})
 	differ(t, "the failures", r.rows(), nil)
 	if len(r.benchmarks) != 1 || r.benchmarks[0].name != "BenchmarkSum" || r.benchmarks[0].suite != "." || r.benchmarks[0].runs < 1 || !strings.HasSuffix(r.benchmarks[0].each, " ns/op") {
@@ -319,6 +321,8 @@ func TestTAPIsReadWithItsSubtestsAndTheirDiagnostics(t *testing.T) {
 		"test scripts/calc.test.mjs:10:12 [scripts/calc.test.mjs] calc > compares wrongly | Expected values to be strictly deep-equal:\n+ actual - expected\n\n  {\n+   a: 1,\n-   a: 2,\n    b: [\n      1,\n      2\n    ]\n  } | +26",
 		"test scripts/calc.test.mjs:14:11 [scripts/calc.test.mjs] calc > throws <&> fails | boom \"quoted\" | +13",
 	})
+	// The suite calc failed because its tests did, so it is not a failure of
+	// its own, and node gives no file for a test that passed.
 	differ(t, "the tests that passed", r.ended(Passed), []string{" calc > adds", " fine", " top level passes"})
 	differ(t, "the tests skipped", r.ended(Skipped), []string{" calc > is skipped"})
 }

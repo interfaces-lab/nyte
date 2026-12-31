@@ -291,6 +291,7 @@ func TestGoplsPlansWhatItsCommandLinePrints(t *testing.T) {
 	_, theirHunks, _ := strings.Cut(string(again), "\n+++ b/price.go\n")
 	_, ours, _ := strings.Cut(plan.Changes[0].Diff, "\n+++ b/price.go\n")
 	if strip := func(diff string) string {
+		// git names the function a hunk is in after its range.
 		var lines []string
 		for line := range strings.SplitSeq(diff, "\n") {
 			if at := strings.Index(line, " @@"); strings.HasPrefix(line, "@@") && at > 0 {

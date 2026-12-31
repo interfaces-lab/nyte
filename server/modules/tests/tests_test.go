@@ -127,6 +127,8 @@ func TestAFailedGoTestIsARowWithItsPlaceAndMessageAndTheOthersAreCounted(t *test
 		t.Errorf("the same tests answered\n%s\nand then\n%s", a, b)
 	}
 
+	// Without fresh, go test answers the second call from its cache, and the
+	// run says for which suites.
 	owner.Call("tests.run", params{"folder": dir, "paths": []string{"sub"}}).AssertOK()
 	cached := owner.Call("tests.run", params{"folder": dir, "paths": []string{"sub"}}).Decode[ran]("")
 	if len(cached.Runs) != 1 || cached.Runs[0].Command != "go test -json ./sub/..." || !slices.Equal(cached.Runs[0].Suites, []tests.Suite{{Name: "sub", Counts: tests.Counts{Passed: 1}, Cached: true}}) {
@@ -464,6 +466,7 @@ func TestANameNoTestThatRanHasIsNotAnsweredAsPassed(t *testing.T) {
 		t.Errorf("a package with no tests answers %+v, want it complete", got.Answer)
 	}
 
+	// node --test names a file it picked no test in as a test that passed.
 	dir = tree(t, map[string]string{
 		"own.marker": "", "a.test.js": "",
 		"run.sh":          "printf 'TAP version 13\\nok 1 - adds\\nok 2 - a.test.js\\n' > \"$1\"\n",

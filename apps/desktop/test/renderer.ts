@@ -40,6 +40,7 @@ async function openHost(): Promise<ChildProcess> {
   return child;
 }
 
+// WARNING: Vitest ends this process with SIGTERM, so it can never remove its own folder on the way out. The next run does.
 function removeEndedRunsFixtures(): void {
   for (const name of readdirSync(tmpdir())) {
     const pid = /^nyte-fixtures-(\d+)$/u.exec(name)?.[1];

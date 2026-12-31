@@ -122,6 +122,7 @@ export function GlassSurface(
   }
 
   const corners = props.variant === "compact" ? surface.pill : surface.expanded;
+  // WARNING: strict-dom elements are position static and paint under the backdrop unless a positioned View holds them.
   return (
     <View style={[surface.capsule, corners, !props.suppressed && fill]}>
       <GlassView

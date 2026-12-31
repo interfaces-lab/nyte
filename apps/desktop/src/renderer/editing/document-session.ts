@@ -146,6 +146,7 @@ export function createDocumentSession(input: {
 
   const mayBeAnotherServer = (): boolean => link !== input.connection.state.get();
 
+  // WARNING: the editor writes every line break of a text as the first one, and the server keeps each. latestText is then the text, not the editor's.
   const setText = (next: string): void => {
     latestText = next;
     lineBreak = firstLineBreak(next) ?? lineBreak;

@@ -222,6 +222,7 @@ export async function readCodexRollout(file: string, folder: string): Promise<Tr
     writer.tool({ id, ...made });
   };
 
+  // WARNING: a rollout of Codex now saves each item it completes, the owner's messages among them, beside the model's own records of the same calls, so only one of the two is read. An older one has a few such items at most, and never a message.
   const savesCompletedItems = text
     .split("\n")
     .some(

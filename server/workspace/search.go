@@ -269,6 +269,11 @@ func parseRG(line string) (string, []Match) {
 	return m.Data.Path.Text, matches
 }
 
+// parseGitGrep reads a line of git grep -z --line-number --column, which
+// gives the column of a line's first match and not its length. For a query
+// taken as written, the length is the query's, and the line's other matches
+// are found here, with --word-regexp's rule that a word is ASCII letters,
+// digits and underscores. A regex is left at its first match, with no length.
 func (p searchParams) parseGitGrep() searchLineParser {
 	queryLen := 0
 	var others *regexp.Regexp
@@ -305,6 +310,8 @@ func (p searchParams) parseGitGrep() searchLineParser {
 	}
 }
 
+// wordByte says b is a letter, digit or underscore in ASCII, as git grep
+// --word-regexp reads a word.
 func wordByte(b byte) bool {
 	return b == '_' || '0' <= b && b <= '9' || 'a' <= b|0x20 && b|0x20 <= 'z'
 }

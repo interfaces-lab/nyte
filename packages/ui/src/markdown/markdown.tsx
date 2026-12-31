@@ -114,6 +114,7 @@ const styledElements = {
 // WARNING: cite paths in the HTML Words writes. Words strips whatever is patched onto a streaming block.
 function proseComponents(cite: CiteFile, schemes: readonly string[]): Components {
   const linkBeforeItsCode = {
+    // WARNING: keep `a` before `inlineCode`, so code inside a link is marked and stays uncited.
     a: (html: string) => linkHook(html, cite, schemes),
     inlineCode: (html: string) => codeHook(html, cite),
   };
@@ -124,6 +125,7 @@ function proseComponents(cite: CiteFile, schemes: readonly string[]): Components
     img: imageIsland,
   };
 
+  // WARNING: keep `table` last. Words applies components in order, so its cells arrive styled.
   return { ...tableCells, table: tableIsland };
 }
 

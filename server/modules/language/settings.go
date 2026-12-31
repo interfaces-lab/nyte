@@ -6,6 +6,7 @@ import (
 	"strings"
 )
 
+// moveDeclaration has gopls offer to move a declaration to another file.
 const goplsSettings = `{
 	"moveDeclaration": true,
 	"semanticTokens": true,
@@ -57,6 +58,8 @@ const typescriptOptions = `{
 	}
 }`
 
+// tsc --lsp asks for js/ts, typescript, javascript and editor.
+// typescript-language-server reads completions from the settings pushed to it.
 const typescriptSettings = `{
 	"completions": {"completeFunctionCalls": true},
 	"js/ts": {
