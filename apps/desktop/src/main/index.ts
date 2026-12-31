@@ -817,6 +817,7 @@ void Promise.all([app.whenReady(), earlyProxy]).then(async ([, startedProxy]) =>
       browserHost?.surfaces.windowZoomed(window);
     },
     openSettings,
+    openPath: (path) => openWith.add(path),
   });
   unsaved.handOut();
   unregisterSettingsVerbs = registerSettingsVerbs({

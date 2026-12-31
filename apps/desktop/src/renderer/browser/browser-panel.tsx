@@ -1,5 +1,5 @@
 import { hairline } from "@nyte-ai/ui/styles/hairline.stylex";
-import { control, row, space } from "@nyte-ai/ui/styles/schema.stylex";
+import { control, inset, row, space } from "@nyte-ai/ui/styles/schema.stylex";
 import { create, keyframes, props } from "@stylexjs/stylex";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent, ReactElement, RefObject } from "react";
@@ -12,7 +12,7 @@ import type {
   BrowserNavigationAction,
 } from "../../shared/browser-contract.ts";
 import { NO_DESIGN, NO_EMULATION, webUrl } from "../../shared/browser-contract.ts";
-import { pageUrl } from "../../shared/file-preview.ts";
+import { pageUrl, previewPage } from "../../shared/file-preview.ts";
 import { repeatsWhenHeld, resolveBrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import type { BrowserShortcut } from "../../shared/browser-shortcuts.ts";
 import { Banner } from "@nyte-ai/ui/banner";
@@ -129,7 +129,6 @@ const styles = create({
     paddingBlock: space.s1_5,
     color: { default: role.contentSecondary, "[data-selected]": role.contentPrimary },
   },
-  historyAddress: { fontSize: type.fontXs, lineHeight: type.leadingXs },
   message: {
     display: "flex",
     maxWidth: 360,
@@ -139,8 +138,6 @@ const styles = create({
   },
   messageTitle: {
     color: role.contentPrimary,
-    fontSize: type.fontBase,
-    lineHeight: type.leadingBase,
     fontWeight: type.weightSemibold,
   },
   messageDetail: {
@@ -151,10 +148,8 @@ const styles = create({
     alignItems: "center",
     gap: space.s1,
     flexShrink: 0,
-    paddingInline: space.s1_5,
+    paddingInline: inset.chipInline,
     color: role.contentSecondary,
-    fontSize: type.fontSm,
-    lineHeight: type.leadingSm,
   },
 });
 
@@ -306,6 +301,7 @@ export function BrowserPanel({
   const currentUrl = stateUrl ?? (blank ? "" : url);
   const hasPage = state !== undefined && state.url !== "";
   const onWeb = hasPage && webUrl(state.url) !== undefined;
+  const opensOutside = onWeb || (hasPage && previewPage(state.url) !== undefined);
   const design = state?.design ?? NO_DESIGN;
   const showSurface = visible && hasPage && state.error === undefined;
 
@@ -646,7 +642,7 @@ export function BrowserPanel({
         {hasPage && (
           <ShieldMenu surface={surface} state={state} onChanged={() => navigate("reload")} />
         )}
-        {onWeb ? (
+        {opensOutside ? (
           <ButtonLink
             href={currentUrl}
             target="_blank"
@@ -671,7 +667,7 @@ export function BrowserPanel({
         />
         {agentActive && (
           <span
-            {...props(styles.agentBadge)}
+            {...props(text.sm, styles.agentBadge)}
             title="An agent is driving this page"
             aria-label="Agent active"
           >
@@ -765,12 +761,12 @@ export function BrowserPanel({
         >
           {!hasPage && failure === undefined && (
             <div {...props(styles.message)}>
-              <span {...props(styles.messageTitle)}>Type an address or a search</span>
+              <span {...props(text.base, styles.messageTitle)}>Type an address or a search</span>
             </div>
           )}
           {showSurface && !here && (
             <div {...props(styles.message)}>
-              <span {...props(styles.messageTitle)}>Shown in another window</span>
+              <span {...props(text.base, styles.messageTitle)}>Shown in another window</span>
               <Button variant="outline" onClick={() => bringGuestHere(surface)}>
                 Show Here
               </Button>
@@ -778,7 +774,7 @@ export function BrowserPanel({
           )}
           {state?.error !== undefined && state.error.untrustedHost === undefined && (
             <div role="alert" {...props(styles.message)}>
-              <span {...props(styles.messageTitle)}>This page did not load</span>
+              <span {...props(text.base, styles.messageTitle)}>This page did not load</span>
               <span {...props(text.sm, styles.messageDetail)}>
                 {state.error.description} ({String(state.error.code)})
               </span>
@@ -789,7 +785,7 @@ export function BrowserPanel({
           )}
           {state?.error?.untrustedHost !== undefined && (
             <div role="alert" {...props(styles.message)}>
-              <span {...props(styles.messageTitle)}>This connection isn’t private</span>
+              <span {...props(text.base, styles.messageTitle)}>This connection isn’t private</span>
               <span {...props(text.sm, styles.messageDetail)}>
                 {state.error.untrustedHost} uses a certificate this computer doesn’t trust, which is
                 usual for a dev server. Continue only if you run it.
@@ -831,7 +827,7 @@ export function BrowserPanel({
                       </Row.Leading>
                       <Row.Body>
                         <Row.Label>{entry.title || displayAddress(entry.url)}</Row.Label>
-                        <Row.Description xstyle={styles.historyAddress}>
+                        <Row.Description xstyle={text.xs}>
                           {displayAddress(entry.url)}
                         </Row.Description>
                       </Row.Body>

@@ -34,6 +34,7 @@ function createBrowserFallback(): ShellBridge {
       return Promise.resolve();
     },
     revealInFolder: () => Promise.resolve(),
+    openPath: () => Promise.reject(new Error("Only the Nyte app opens files.")),
     setTheme: () => Promise.resolve(),
     windowReady: () => undefined,
     setUnsaved: () => undefined,

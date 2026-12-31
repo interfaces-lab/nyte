@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { testRenderer } from "../../../test/renderer.ts";
 
-test("a Browser tab is shared, shown at a phone's size, and commented on without losing the words", async () => {
+test("a Browser tab is shared, shown at a phone's size, commented on without losing the words, and a previewed file opens outside", async () => {
   const output = await testRenderer(new URL("./browser-panel.browser-test.tsx", import.meta.url));
 
   const source = { kind: "browser", url: "https://a.test/" };
@@ -28,5 +28,6 @@ test("a Browser tab is shared, shown at a phone's size, and commented on without
       },
     ],
     said: "Phone 390 × 844",
+    opensPreview: true,
   });
 });

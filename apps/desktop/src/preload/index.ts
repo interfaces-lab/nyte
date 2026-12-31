@@ -27,6 +27,7 @@ const shell: ShellBridge = {
   pathForFile: (file) => webUtils.getPathForFile(file),
   openExternal: (url) => ipcRenderer.invoke(SHELL_CHANNELS.openExternal, url),
   revealInFolder: (path) => ipcRenderer.invoke(SHELL_CHANNELS.revealInFolder, path),
+  openPath: (path) => ipcRenderer.invoke(SHELL_CHANNELS.openPath, path),
   setTheme: (theme) => ipcRenderer.invoke(SHELL_CHANNELS.setTheme, theme),
   newWindow: (url) => ipcRenderer.invoke(SHELL_CHANNELS.newWindow, url),
   setWindowTitle: (title) => ipcRenderer.send(SHELL_CHANNELS.setWindowTitle, title),

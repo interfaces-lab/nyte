@@ -30,6 +30,13 @@ export function previewFile(url: string): PreviewFile | undefined {
   }
 }
 
+/** The file a preview address shows, when it is an HTML page a system browser can open. */
+export function previewPage(url: string): PreviewFile | undefined {
+  const file = previewFile(url);
+
+  return file !== undefined && /\.html?$/iu.test(file.path) ? file : undefined;
+}
+
 export function pageUrl(input: string): string | undefined {
   return webUrl(input) ?? (previewFile(input) === undefined ? undefined : input);
 }

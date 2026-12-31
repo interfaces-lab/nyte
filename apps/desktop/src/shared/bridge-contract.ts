@@ -164,6 +164,8 @@ export interface ShellBridge {
   pathForFile(file: File): string;
   openExternal(url: string): Promise<void>;
   revealInFolder(path: string): Promise<void>;
+  /** Opens a file or folder the way one opened from Finder opens, in the app General names. */
+  openPath(path: string): Promise<void>;
   setTheme(theme: ShellTheme): Promise<void>;
   newWindow(url?: string): Promise<void>;
   setWindowTitle(title: string): void;
@@ -220,6 +222,7 @@ export const SHELL_CHANNELS = {
   pickFolder: "nyte-shell:pick-folder",
   openExternal: "nyte-shell:open-external",
   revealInFolder: "nyte-shell:reveal-in-folder",
+  openPath: "nyte-shell:open-path",
   setTheme: "nyte-shell:set-theme",
   newWindow: "nyte-shell:new-window",
   setWindowTitle: "nyte-shell:set-window-title",

@@ -21,6 +21,7 @@ function everyVerb() {
     onWindowReady: vi.fn(),
     onUnsaved: vi.fn(),
     openSettings: vi.fn(),
+    openPath: vi.fn(),
     keepTheme: vi.fn(() => Promise.resolve()),
     createCode: vi.fn(() => new BrowserWindow({ show: false })),
     openNyte: vi.fn(),
@@ -48,6 +49,7 @@ function everyVerb() {
     onUnsaved: asked.onUnsaved,
     onZoomUpdated: () => undefined,
     openSettings: asked.openSettings,
+    openPath: asked.openPath,
   };
   const codePorts = { create: asked.createCode, openNyte: asked.openNyte, home: "" };
   const stops = [
@@ -83,6 +85,7 @@ function everyVerb() {
 const ARGUMENTS: Readonly<Record<string, readonly unknown[]>> = {
   [SHELL_CHANNELS.openExternal]: ["https://example.com/"],
   [SHELL_CHANNELS.revealInFolder]: ["/etc/passwd"],
+  [SHELL_CHANNELS.openPath]: ["/etc/passwd"],
   [SHELL_CHANNELS.setTheme]: ["dark"],
   "nyte-shell:open-settings": ["general"],
   [HOSTS_CHANNELS.show]: ["air"],

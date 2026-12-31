@@ -4,6 +4,7 @@ import { TooltipProvider } from "@nyte-ai/ui/tooltip";
 import { createRoot } from "react-dom/client";
 import "../theme/tokens.stylex.ts";
 import { NO_DESIGN, NO_EMULATION } from "../../shared/browser-contract.ts";
+import { previewUrl } from "../../shared/file-preview.ts";
 import type {
   BrowserBridge,
   BrowserDesignPick,
@@ -91,7 +92,7 @@ function fakePage() {
       ]),
   };
 
-  return { bridge, hear, asked };
+  return { bridge, hear, asked, change };
 }
 
 function type(text: string): Promise<void> {
@@ -140,7 +141,7 @@ const box = (element: Element) => {
 
 export async function run(): Promise<string> {
   applyDisplayMode("light");
-  const { bridge, hear, asked } = fakePage();
+  const { bridge, hear, asked, change } = fakePage();
   const added: unknown[] = [];
   const stopReceiving = receiveChatExcerpts((excerpt) => {
     if ("reference" in excerpt) added.push(excerpt.reference);
@@ -219,6 +220,17 @@ export async function run(): Promise<string> {
     bar.click();
     await until(() => guest.clientWidth !== PHONE.width, "the page to fill the tab again");
 
+    const preview = previewUrl({ folder: "/repo", path: "site/index.html" });
+
+    await change({ url: preview, secure: "none" });
+    await until(
+      () => document.querySelector('[title="Secure connection"]') === null,
+      "the preview page",
+    );
+    const opensPreview = document
+      .querySelector('a[aria-label="Open in system browser"]')
+      ?.getAttribute("href");
+
     return JSON.stringify({
       shared,
       asked,
@@ -228,6 +240,7 @@ export async function run(): Promise<string> {
       underPick: popup.y >= pickBottom && popup.y < pickBottom + 20,
       added,
       said,
+      opensPreview: opensPreview === preview,
     });
   } finally {
     stopReceiving();

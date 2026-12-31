@@ -1,6 +1,9 @@
 import { BrowserWindow, dialog, ipcMain, nativeTheme, Notification, shell } from "electron";
 import type { IpcMainEvent } from "electron";
+import { isAbsolute, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { SHELL_CHANNELS } from "../shared/bridge-contract.ts";
+import { previewPage } from "../shared/file-preview.ts";
 import type { ShellAppInfo, ShellTheme, ShellUpdateStatus } from "../shared/bridge-contract.ts";
 import { systemAccentColor, watchAccentColor } from "./accent-color.ts";
 import { showNotification } from "./alerts.ts";
@@ -16,12 +19,17 @@ export interface OsVerbsOptions {
   readonly keepTheme: (theme: ShellTheme) => Promise<void>;
   readonly onZoomUpdated: (window: BrowserWindow, factor: number) => void;
   readonly openSettings: (page?: string, from?: BrowserWindow) => void;
+  readonly openPath: (path: string) => void;
 }
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
 
+/** The URL the system may open for `input`: an http or https page, or the local file of a previewed HTML page. */
 export function safeExternalUrl(input: string): string {
+  const page = previewPage(input);
+
+  if (page !== undefined) return pathToFileURL(join(page.folder, page.path)).href;
   const parsed = new URL(input);
 
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
@@ -85,6 +93,13 @@ export function registerOsVerbs(options: OsVerbsOptions): () => void {
       throw new TypeError("Path must be a non-empty string");
     }
     shell.showItemInFolder(targetPath);
+  });
+
+  handle(SHELL_CHANNELS.openPath, (_event, targetPath: unknown) => {
+    if (typeof targetPath !== "string" || !isAbsolute(targetPath)) {
+      throw new TypeError("Path must be an absolute path");
+    }
+    options.openPath(targetPath);
   });
 
   handle(SHELL_CHANNELS.setTheme, (_event, theme: unknown) => {
